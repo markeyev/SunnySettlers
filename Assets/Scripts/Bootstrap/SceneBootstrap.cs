@@ -42,7 +42,7 @@ namespace SunnySettlers.Bootstrap
 
             var terrObj = new GameObject("TerritorySystem");
             var terr = terrObj.AddComponent<TerritorySystem>();
-            terr.Initialize();
+            terr.Initialize(world);
 
             var dirObj = new GameObject("SettlementDirector");
             var director = dirObj.AddComponent<SettlementDirector>();
@@ -70,7 +70,7 @@ namespace SunnySettlers.Bootstrap
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = Palette.FogMist;
-            RenderSettings.fogDensity = 0.0038f;
+            RenderSettings.fogDensity = 0.0018f;
         }
 
         private void EnsureMainCamera()

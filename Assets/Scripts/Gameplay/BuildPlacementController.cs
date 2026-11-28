@@ -175,11 +175,17 @@ namespace SunnySettlers.Gameplay
             HoverIsValid = validSpot && canAfford && hasSoldiers;
             HoverIsAssault = isAssault && HoverIsValid;
 
+            int stoneLeft = _director.GetRemainingStoneInZone(zone);
             if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (!validSpot) HoverStatusText = reason;
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
             else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({_director.GetAvailableSoldiers(Faction.Blue).Count} ready)";
-            else if (bType == BuildingType.DefenseTower) HoverStatusText = $"Click to claim Neutral Zone ({zone.x},{zone.y})";
+            else if (bType == BuildingType.DefenseTower)
+                HoverStatusText = stoneLeft > 0
+                    ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{stoneLeft} Stone!]"
+                    : $"Click to claim Neutral Zone ({zone.x},{zone.y})";
+            else if (bType == BuildingType.StoneQuarry)
+                HoverStatusText = $"Click to place Stone Quarry in Zone ({zone.x},{zone.y}) — {stoneLeft} Stone left";
             else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);

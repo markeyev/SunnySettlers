@@ -13,13 +13,13 @@ namespace SunnySettlers.CameraRig
         private Vector3 _focusPoint = GameConfig.BlueTownHallPos + new Vector3(4f, 0f, 3f);
         private float _yaw = 32f;
         private float _pitch = 42f;
-        private float _distance = 27f;
+        private float _distance = 30f;
         private float _titleOrbitYaw = 28f;
 
-        public void FocusOn(Vector3 worldPos, float distance = 25f, float yaw = 32f, float pitch = 40f)
+        public void FocusOn(Vector3 worldPos, float distance = 28f, float yaw = 32f, float pitch = 40f)
         {
             _focusPoint = new Vector3(worldPos.x, 0f, worldPos.z);
-            _distance = Mathf.Clamp(distance, 12f, 52f);
+            _distance = Mathf.Clamp(distance, 14f, 82f);
             _yaw = yaw;
             _pitch = Mathf.Clamp(pitch, 24f, 65f);
             ApplyTransformImmediate();
@@ -76,7 +76,7 @@ namespace SunnySettlers.CameraRig
                 moveInput.Normalize();
                 Vector3 fwd = Quaternion.Euler(0f, _yaw, 0f) * Vector3.forward;
                 Vector3 right = Quaternion.Euler(0f, _yaw, 0f) * Vector3.right;
-                float panSpeed = Mathf.Lerp(16f, 34f, (_distance - 12f) / 40f);
+                float panSpeed = Mathf.Lerp(20f, 58f, (_distance - 14f) / 68f);
                 _focusPoint += (fwd * moveInput.z + right * moveInput.x) * (panSpeed * dt);
             }
 
@@ -92,12 +92,12 @@ namespace SunnySettlers.CameraRig
                 float scroll = mouse.scroll.ReadValue().y;
                 if (Mathf.Abs(scroll) > 0.01f)
                 {
-                    _distance = Mathf.Clamp(_distance - scroll * 0.025f, 12f, 52f);
+                    _distance = Mathf.Clamp(_distance - scroll * 0.035f, 14f, 82f);
                 }
             }
 
-            _focusPoint.x = Mathf.Clamp(_focusPoint.x, -36f, 36f);
-            _focusPoint.z = Mathf.Clamp(_focusPoint.z, -36f, 36f);
+            _focusPoint.x = Mathf.Clamp(_focusPoint.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+            _focusPoint.z = Mathf.Clamp(_focusPoint.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
             _focusPoint.y = 0f;
         }
 

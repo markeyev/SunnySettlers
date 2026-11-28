@@ -13,11 +13,22 @@ namespace SunnySettlers.Core
         public static readonly Color MeadowGrass = Hex("#7CB342");
         public static readonly Color MeadowAlt = Hex("#6BA037");
         public static readonly Color MeadowHighlight = Hex("#94C954");
+        public static readonly Color HighlandGrass = Hex("#809E56");
+        public static readonly Color LimestoneSlab = Hex("#C9C7BE");
+        public static readonly Color AutumnGold = Hex("#E5A93B");
+        public static readonly Color BushGreen = Hex("#4B8B32");
         public static readonly Color DirtTrail = Hex("#D8B886");
+        public static readonly Color ClayPath = Hex("#CFA974");
         public static readonly Color SandCoast = Hex("#EED9A4");
         public static readonly Color WaterShallow = Hex("#4FC3F7");
         public static readonly Color WaterDeep = Hex("#1E88E5");
+        public static readonly Color RiverTurquoise = Hex("#38B6DF");
         public static readonly Color WaterFoam = Hex("#E1F5FE");
+        public static readonly Color MushroomRed = Hex("#E24B42");
+        public static readonly Color FlowerLavender = Hex("#B388FF");
+        public static readonly Color LighthouseCream = Hex("#FFF4DF");
+        public static readonly Color SailWhite = Hex("#FFFDF7");
+        public static readonly Color RubbleGrey = Hex("#8B9099");
 
         // Architecture & Props
         public static readonly Color TimberLight = Hex("#D9A066");

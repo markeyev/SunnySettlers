@@ -502,15 +502,28 @@ namespace SunnySettlers.Gameplay
             return fallback;
         }
 
-        public ResourceNode FindNearestResource(ResourceType resType, Vector3 fromPos)
+        public int GetRemainingStoneInZone(Vector2Int zone) => Territory != null ? Territory.CountRemainingStoneInZone(zone) : 0;
+
+        public ResourceNode FindNearestResource(Faction gathererFaction, ResourceType resType, Vector3 fromPos)
         {
             ResourceNode best = null;
-            float bestDist = float.MaxValue;
+            float bestDist = resType == ResourceType.Stone ? GameConfig.StoneGatherMaxRange : GameConfig.WoodGatherMaxRange;
             var nodes = World.ResourceNodes;
             for (int i = 0; i < nodes.Count; i++)
             {
                 ResourceNode node = nodes[i];
                 if (node == null || node.Type != resType || !node.IsAvailable) continue;
+
+                Faction zoneOwner = Territory.GetOwnerAt(node.transform.position);
+                if (resType == ResourceType.Stone)
+                {
+                    if (zoneOwner != gathererFaction) continue;
+                }
+                else
+                {
+                    if (zoneOwner != gathererFaction && zoneOwner != Faction.None) continue;
+                }
+
                 float d = Vector3.Distance(fromPos, node.transform.position);
                 if (d < bestDist)
                 {

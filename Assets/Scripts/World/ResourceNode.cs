@@ -21,7 +21,7 @@ namespace SunnySettlers.World
         private bool _isFelling;
         private Vector3 _baseScale;
 
-        public void InitializeTree(bool isPine, float scale)
+        public void InitializeTree(bool isPine, float scale, bool isAutumn = false)
         {
             Type = ResourceType.Wood;
             _maxAmount = 3;
@@ -34,7 +34,9 @@ namespace SunnySettlers.World
 
             Material barkMat = Palette.GetLit("TreeBark", Palette.BarkBrown, 0.18f, 0f, "wood");
             Material leafDeep = Palette.GetLit("LeafDeep", Palette.FoliageDeep, 0.22f, 0f);
-            Material leafBright = Palette.GetLit("LeafBright", Palette.FoliageBright, 0.25f, 0f);
+            Material leafBright = isAutumn
+                ? Palette.GetLit("LeafAutumn", Palette.AutumnGold, 0.26f, 0f)
+                : Palette.GetLit("LeafBright", Palette.FoliageBright, 0.25f, 0f);
 
             ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "Trunk", new Vector3(0f, 0.65f, 0f), new Vector3(0.34f, 0.68f, 0.34f), Vector3.zero, barkMat);
 
@@ -53,10 +55,10 @@ namespace SunnySettlers.World
             }
         }
 
-        public void InitializeStone(float scale)
+        public void InitializeStone(int stoneAmount, float scale)
         {
             Type = ResourceType.Stone;
-            _maxAmount = 6;
+            _maxAmount = Mathf.Max(1, stoneAmount);
             RemainingAmount = _maxAmount;
 
             _visualRoot = new GameObject("StoneVisual").transform;
@@ -66,12 +68,22 @@ namespace SunnySettlers.World
 
             Material rockLight = Palette.GetLit("OutcropLight", Palette.StoneLight, 0.22f, 0f, "stone");
             Material rockDark = Palette.GetLit("OutcropDark", Palette.StoneDark, 0.18f, 0f, "stone");
+            Material limeMat = Palette.GetLit("OutcropLime", Palette.LimestoneSlab, 0.20f, 0f, "stone");
+            Material rubbleMat = Palette.GetLit("OutcropRubble", Palette.RubbleGrey, 0.14f, 0f, "stone");
 
-            _rockChunks = new Transform[4];
-            _rockChunks[0] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "Rock0", new Vector3(0f, 0.48f, 0f), new Vector3(1.35f, 0.95f, 1.25f), new Vector3(8f, 18f, -6f), rockLight).transform;
-            _rockChunks[1] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "Rock1", new Vector3(-0.62f, 0.36f, 0.38f), new Vector3(0.85f, 0.72f, 0.85f), new Vector3(-12f, 40f, 14f), rockDark).transform;
-            _rockChunks[2] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "Rock2", new Vector3(0.68f, 0.32f, -0.35f), new Vector3(0.78f, 0.64f, 0.72f), new Vector3(16f, -22f, 8f), rockLight).transform;
-            _rockChunks[3] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "Rock3", new Vector3(0.18f, 0.82f, 0.24f), new Vector3(0.65f, 0.56f, 0.65f), new Vector3(24f, 35f, 12f), rockDark).transform;
+            // Permanent excavated stone pad remains visible once quarry is mined dry
+            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "RubbleBase", new Vector3(0f, 0.06f, 0f), new Vector3(2.35f, 0.12f, 2.20f), Vector3.zero, rubbleMat);
+            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RubbleChipA", new Vector3(-0.72f, 0.14f, -0.58f), new Vector3(0.32f, 0.16f, 0.28f), new Vector3(4f, 22f, -5f), rockDark);
+            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RubbleChipB", new Vector3(0.74f, 0.13f, 0.56f), new Vector3(0.28f, 0.14f, 0.30f), new Vector3(-6f, 40f, 8f), limeMat);
+
+            // 6 progressive granite blocks hidden one by one as the finite deposit is depleted
+            _rockChunks = new Transform[6];
+            _rockChunks[0] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk0", new Vector3(-0.56f, 0.34f, -0.32f), new Vector3(0.76f, 0.60f, 0.72f), new Vector3(8f, 18f, -6f), rockLight).transform;
+            _rockChunks[1] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk1", new Vector3(0.58f, 0.32f, -0.38f), new Vector3(0.74f, 0.56f, 0.68f), new Vector3(14f, -22f, 8f), limeMat).transform;
+            _rockChunks[2] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk2", new Vector3(-0.48f, 0.38f, 0.44f), new Vector3(0.82f, 0.68f, 0.78f), new Vector3(-12f, 40f, 14f), rockDark).transform;
+            _rockChunks[3] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk3", new Vector3(0.46f, 0.42f, 0.38f), new Vector3(0.86f, 0.76f, 0.80f), new Vector3(10f, 52f, -9f), rockLight).transform;
+            _rockChunks[4] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk4", new Vector3(-0.08f, 0.62f, -0.04f), new Vector3(1.10f, 0.92f, 1.04f), new Vector3(6f, 14f, -4f), rockDark).transform;
+            _rockChunks[5] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk5", new Vector3(0.14f, 0.98f, 0.10f), new Vector3(0.68f, 0.62f, 0.66f), new Vector3(22f, 35f, 12f), limeMat).transform;
         }
 
         public void HitVisualFeedback(Vector3 hitFrom)
@@ -89,30 +101,43 @@ namespace SunnySettlers.World
             if (!IsAvailable) return false;
             RemainingAmount--;
 
-            if (Type == ResourceType.Stone && _visualRoot != null)
+            if (Type == ResourceType.Stone)
             {
-                float ratio = Mathf.Max(0.32f, (float)RemainingAmount / _maxAmount);
-                _visualRoot.localScale = _baseScale * ratio;
+                if (_rockChunks != null && _rockChunks.Length > 0)
+                {
+                    float frac = (float)RemainingAmount / Mathf.Max(1, _maxAmount);
+                    int visibleChunks = RemainingAmount <= 0 ? 0 : Mathf.Clamp(Mathf.CeilToInt(frac * _rockChunks.Length), 1, _rockChunks.Length);
+                    for (int i = 0; i < _rockChunks.Length; i++)
+                    {
+                        if (_rockChunks[i] != null)
+                        {
+                            bool shouldShow = i < visibleChunks;
+                            if (_rockChunks[i].gameObject.activeSelf && !shouldShow)
+                            {
+                                FloatingFeedback.SpawnBurst(_rockChunks[i].position + Vector3.up * 0.25f, Palette.StoneLight, 8, 2.9f, 0.14f);
+                            }
+                            _rockChunks[i].gameObject.SetActive(shouldShow);
+                        }
+                    }
+                }
+
+                if (RemainingAmount <= 0)
+                {
+                    FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, "Stone Depleted!", Palette.StoneLight, 0.9f);
+                }
+                return true;
             }
 
             if (RemainingAmount <= 0)
             {
-                if (Type == ResourceType.Wood)
-                {
-                    StartCoroutine(FellTreeRoutine());
-                }
-                else
-                {
-                    if (_visualRoot != null) _visualRoot.gameObject.SetActive(false);
-                    _regrowTimer = 50f;
-                }
+                StartCoroutine(FellTreeRoutine());
             }
             return true;
         }
 
         private void Update()
         {
-            if (RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f)
+            if (Type == ResourceType.Wood && RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f)
             {
                 _regrowTimer -= Time.deltaTime;
                 if (_regrowTimer <= 0f)

@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.4.0 (2026-11-28)
+### Major World & Resource Overhaul
+- **3× Bigger Map (`5 × 5 = 25 Zones`, `130m × 130m` playable plateau)**: Expanded island size cleanly from `3 × 3` to `5 × 5` zones (`26m × 26m` each), with zoomed camera bounds (`14m–82m`) and tuned atmospheric haze for wide strategic overviews.
+- **Handcrafted Toy Diorama Biomes & Landmarks**:
+  - **Winding Turquoise River & 3 Wooden Arch Bridges**: Flows diagonally across the island with foam ripples, sandy banks, reeds, stone abutments, and 3 arched timber bridges.
+  - **Rocky Highland Zones**: Distinct highland grass tint, limestone shelves, and stepped granite cliff peaks marking stone-bearing territory.
+  - **Forest Glades & Meadow Details**: Clustered pines, round oaks, autumn-gold trees, multi-color wildflowers, hay bales, mossy fallen logs, berry bushes, red-capped toy mushrooms, and branching country trails.
+  - **Coastal Scenery**: Sandy coves, rocky outcrops, 4 offshore toy islets (including a glowing Lighthouse Islet), and 3 animated sailboats cruising around the island.
+- **Finite, Non-Respawning Strategic Stone (`16–30` per stone zone)**:
+  - Stone now exists only in both Heartlands (`18` stone each) and `9` Rocky Highland zones (`16–30` stone each; central Heartstone Peak has `30`). The other `14` meadow/forest zones contain `0` stone.
+  - Stone outcrops never respawn once depleted: 6 progressive granite blocks chip away cleanly down to a permanent excavated rubble pad.
+  - Stonemasons only harvest stone inside zones your kingdom owns, and building tooltips show exact remaining stone (`N Stone left`) before placing a quarry or claiming a neutral highland zone.
+
 ## v0.3.0 (2026-11-28)
 ### Highlights — Combat Balance, Tower Defense & Fair Pacing
 - **Defense Tower & Town Hall Arrow Defense**: Completed Defense Towers (`16m` range) and Town Halls (`17.5m` range) now actively fire arrows (`15` damage every `2.0s`) at invading enemy soldiers inside their zone, giving defenders a meaningful home-turf advantage.

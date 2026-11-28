@@ -8,17 +8,17 @@ namespace SunnySettlers.Core
     /// </summary>
     public static class GameConfig
     {
-        public const float IslandHalfExtent = 42f;
-        public const float PlayableHalfExtent = 36f;
+        public const float IslandHalfExtent = 74f;
+        public const float PlayableHalfExtent = 65f;
 
-        // Discrete 3 x 3 = 9 Zones (each 24m x 24m across [-36, +36])
-        public const int ZoneGridCount = 3;
-        public const float ZoneSize = 24f;
-        public const float ZoneOrigin = -36f;
+        // Discrete 5 x 5 = 25 Zones (each 26m x 26m across [-65, +65])
+        public const int ZoneGridCount = 5;
+        public const float ZoneSize = 26f;
+        public const float ZoneOrigin = -65f;
         public const int TotalZones = ZoneGridCount * ZoneGridCount;
 
-        public static readonly Vector3 BlueTownHallPos = new Vector3(-24f, 0f, -24f);
-        public static readonly Vector3 RedTownHallPos = new Vector3(24f, 0f, 24f);
+        public static readonly Vector3 BlueTownHallPos = new Vector3(-52f, 0f, -52f);
+        public static readonly Vector3 RedTownHallPos = new Vector3(52f, 0f, 52f);
 
         public const int StartingWood = 10;
         public const int StartingStone = 8;
@@ -68,6 +68,8 @@ namespace SunnySettlers.Core
 
         public const float WorkerMoveSpeed = 4.0f;
         public const float HunterStalkRange = 8.0f;
+        public const float StoneGatherMaxRange = 30.0f;
+        public const float WoodGatherMaxRange = 28.0f;
 
         public static readonly BuildingType[] BuildableOrder =
         {
@@ -95,7 +97,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 12f,
                     MaxHp = 320f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Heart of your kingdom. Controls Zone (0,0) and stores resources."
+                    ShortSummary = "Heart of your kingdom. Controls your Heartland zone and stores resources."
                 }
             },
             {
@@ -131,7 +133,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.5f,
                     MaxHp = 160f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Mines granite boulders into Stone blocks."
+                    ShortSummary = "Mines finite granite deposits (16-30 per rocky zone). Never respawns!"
                 }
             },
             {

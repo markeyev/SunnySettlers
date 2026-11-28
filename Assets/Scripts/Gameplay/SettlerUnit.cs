@@ -354,7 +354,7 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.Idle)
             {
-                _gatherNode = _director.FindNearestResource(targetType, HomeBuilding.transform.position);
+                _gatherNode = _director.FindNearestResource(Owner, targetType, HomeBuilding.transform.position);
                 if (_gatherNode != null)
                 {
                     _phase = SubPhase.MoveToTarget;

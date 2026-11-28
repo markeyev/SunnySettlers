@@ -18,16 +18,35 @@ namespace SunnySettlers.World
         private readonly bool[,] _zoneContested = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
 
         private Transform _borderVisualRoot;
+        private DioramaWorldBuilder _world;
 
         public int BlueZoneCount { get; private set; }
         public int RedZoneCount { get; private set; }
         public float BluePercent => (BlueZoneCount / (float)GameConfig.TotalZones) * 100f;
         public float RedPercent => (RedZoneCount / (float)GameConfig.TotalZones) * 100f;
 
-        public void Initialize()
+        public void Initialize(DioramaWorldBuilder world = null)
         {
+            _world = world;
             _borderVisualRoot = new GameObject("TerritoryBorders").transform;
             _borderVisualRoot.SetParent(transform, false);
+        }
+
+        public int CountRemainingStoneInZone(Vector2Int zone)
+        {
+            if (_world == null) return 0;
+            int total = 0;
+            var nodes = _world.ResourceNodes;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                ResourceNode node = nodes[i];
+                if (node == null || node.Type != ResourceType.Stone || !node.IsAvailable) continue;
+                if (WorldToZone(node.transform.position) == zone)
+                {
+                    total += node.RemainingAmount;
+                }
+            }
+            return total;
         }
 
         public Vector2Int WorldToZone(Vector3 worldPos)
@@ -178,6 +197,12 @@ namespace SunnySettlers.World
                 return false;
             }
 
+            if (_world != null && _world.IsBlockedByLandmark(worldPos, spec.FootprintRadius, out string landmarkReason))
+            {
+                reason = landmarkReason;
+                return false;
+            }
+
             // Footprint clearance against existing buildings
             if (buildings != null)
             {
@@ -203,6 +228,11 @@ namespace SunnySettlers.World
             {
                 if (zoneOwner == builderFaction)
                 {
+                    if (type == BuildingType.StoneQuarry && _world != null && CountRemainingStoneInZone(zone) <= 0)
+                    {
+                        reason = $"No Stone in Zone ({zone.x},{zone.y})! Build in a rocky highland zone.";
+                        return false;
+                    }
                     return true;
                 }
                 reason = zoneOwner == enemyFaction

@@ -55,19 +55,19 @@ namespace SunnySettlers.Gameplay
             if (barracks < 1 && TryBuildInOwnedZone(BuildingType.Barracks)) return;
             if (woodcutters < 2 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
 
-            // Calmly claim adjacent unowned neutral zones (Heartland + up to 2 neutral zones)
-            if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < 3 && econ.CanAfford(2, 3))
+            // Calmly claim adjacent unowned neutral zones (Heartland + up to 4 neutral zones on the 25-zone map)
+            if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < 5 && econ.CanAfford(2, 3))
             {
                 if (TryClaimAdjacentNeutralZone())
                 {
-                    _expandCooldown = 70f;
+                    _expandCooldown = 55f;
                     return;
                 }
             }
 
             // Deliberate, non-spammy assault on an adjacent Blue zone once Red has a garrisoned army
             int idleSoldiers = _director.GetAvailableSoldiers(Faction.Red).Count;
-            if (_matchElapsed >= 180f && _assaultCooldown <= 0f && idleSoldiers >= 4 && econ.CanAfford(2, 3))
+            if (_matchElapsed >= 210f && _assaultCooldown <= 0f && idleSoldiers >= 4 && econ.CanAfford(2, 3))
             {
                 if (TryLaunchAdjacentAssaultOnBlue())
                 {
@@ -84,11 +84,12 @@ namespace SunnySettlers.Gameplay
                 {
                     Vector2Int z = new Vector2Int(gx, gz);
                     if (_director.Territory.GetZoneOwner(z) != Faction.Red) continue;
+                    if (type == BuildingType.StoneQuarry && _director.GetRemainingStoneInZone(z) <= 0) continue;
                     Vector3 center = _director.Territory.GetZoneCenter(z);
 
                     for (int attempt = 0; attempt < 14; attempt++)
                     {
-                        Vector3 candidate = center + new Vector3(Random.Range(-8f, 8f), 0f, Random.Range(-8f, 8f));
+                        Vector3 candidate = center + new Vector3(Random.Range(-8.5f, 8.5f), 0f, Random.Range(-8.5f, 8.5f));
                         if (_director.TryPlaceBuilding(Faction.Red, type, candidate, out _))
                         {
                             return true;
@@ -101,24 +102,36 @@ namespace SunnySettlers.Gameplay
 
         private bool TryClaimAdjacentNeutralZone()
         {
-            for (int gx = GameConfig.ZoneGridCount - 1; gx >= 0; gx--)
-            {
-                for (int gz = GameConfig.ZoneGridCount - 1; gz >= 0; gz--)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != Faction.None) continue;
-                    if (!_director.Territory.IsZoneAdjacentToFaction(z, Faction.Red)) continue;
+            // Prefer neutral rocky highland zones with finite stone when Red's owned stone reserve is low
+            int ownedStoneLeft = 0;
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                    if (_director.Territory.GetZoneOwner(new Vector2Int(x, z)) == Faction.Red)
+                        ownedStoneLeft += _director.GetRemainingStoneInZone(new Vector2Int(x, z));
+            bool prioritizeStone = ownedStoneLeft < 10;
 
-                    Vector3 center = _director.Territory.GetZoneCenter(z);
-                    for (int attempt = 0; attempt < 10; attempt++)
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int gx = GameConfig.ZoneGridCount - 1; gx >= 0; gx--)
+                {
+                    for (int gz = GameConfig.ZoneGridCount - 1; gz >= 0; gz--)
                     {
-                        Vector3 candidate = center + new Vector3(Random.Range(-5f, 5f), 0f, Random.Range(-5f, 5f));
-                        if (_director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, candidate, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out _)
-                            && !isAssault)
+                        Vector2Int z = new Vector2Int(gx, gz);
+                        if (_director.Territory.GetZoneOwner(z) != Faction.None) continue;
+                        if (!_director.Territory.IsZoneAdjacentToFaction(z, Faction.Red)) continue;
+                        if (pass == 0 && prioritizeStone && _director.GetRemainingStoneInZone(z) <= 0) continue;
+
+                        Vector3 center = _director.Territory.GetZoneCenter(z);
+                        for (int attempt = 0; attempt < 10; attempt++)
                         {
-                            if (_director.TryPlaceBuilding(Faction.Red, BuildingType.DefenseTower, candidate, out _))
+                            Vector3 candidate = center + new Vector3(Random.Range(-5f, 5f), 0f, Random.Range(-5f, 5f));
+                            if (_director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, candidate, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out _)
+                                && !isAssault)
                             {
-                                return true;
+                                if (_director.TryPlaceBuilding(Faction.Red, BuildingType.DefenseTower, candidate, out _))
+                                {
+                                    return true;
+                                }
                             }
                         }
                     }
