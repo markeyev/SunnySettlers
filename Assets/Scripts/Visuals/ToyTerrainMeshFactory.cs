@@ -444,9 +444,9 @@ namespace SunnySettlers.Visuals
                 float sin = Mathf.Sin(theta);
                 verts[i * 2] = new Vector3(cos * innerRadius, height, sin * innerRadius);
                 verts[i * 2 + 1] = new Vector3(cos * outerRadius, height, sin * outerRadius);
-                float u = i / (float)segments;
-                uvs[i * 2] = new Vector2(u, 0f);
-                uvs[i * 2 + 1] = new Vector2(u, 1f);
+                float v = (i / (float)segments) * 14f;
+                uvs[i * 2] = new Vector2(0f, v);
+                uvs[i * 2 + 1] = new Vector2(1f, v);
             }
 
             int ti = 0;
@@ -470,6 +470,644 @@ namespace SunnySettlers.Visuals
             mesh.RecalculateBounds();
             MeshCache[key] = mesh;
             return mesh;
+        }
+
+        /// <summary>
+        /// Builds a tapered, slightly curving tree trunk with flared buttress roots below y=0.
+        /// </summary>
+        public static Mesh CreateTaperedTrunkMesh(
+            int seed,
+            float baseRadius,
+            float topRadius,
+            float height,
+            int radialSegs = 8,
+            int heightSegs = 5,
+            float bend = 0.14f,
+            float rootFlare = 1.55f)
+        {
+            string key = $"trunk:{seed}:{baseRadius:F2}:{topRadius:F2}:{height:F2}:{radialSegs}:{heightSegs}:{bend:F2}:{rootFlare:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            radialSegs = Mathf.Max(5, radialSegs);
+            heightSegs = Mathf.Max(2, heightSegs);
+
+            float bendAngle = HashFloat(seed, 1) * Mathf.PI * 2f;
+            float rootPhase = HashFloat(seed, 2) * Mathf.PI * 2f;
+            Vector3 bendDir = new Vector3(Mathf.Cos(bendAngle), 0f, Mathf.Sin(bendAngle));
+
+            int ringVerts = radialSegs + 1;
+            int totalVerts = (heightSegs + 1) * ringVerts + 1; // +1 top cap center
+            Vector3[] verts = new Vector3[totalVerts];
+            Vector2[] uvs = new Vector2[totalVerts];
+            List<int> tris = new List<int>(heightSegs * radialSegs * 6 + radialSegs * 3);
+
+            for (int hs = 0; hs <= heightSegs; hs++)
+            {
+                float t = hs / (float)heightSegs;
+                float y = Mathf.Lerp(-0.08f, height, t);
+                float baseR = Mathf.Lerp(baseRadius, topRadius, Mathf.Pow(t, 0.88f));
+                float flareT = Mathf.Pow(1f - t, 3.2f);
+                Vector3 center = bendDir * (bend * t * t);
+
+                for (int rs = 0; rs <= radialSegs; rs++)
+                {
+                    float u = rs / (float)radialSegs;
+                    float theta = u * Mathf.PI * 2f;
+                    float rootRib = 1f + (rootFlare - 1f) * flareT * (0.65f + 0.35f * Mathf.Cos(4f * theta + rootPhase));
+                    float r = baseR * rootRib;
+
+                    int idx = hs * ringVerts + rs;
+                    verts[idx] = center + new Vector3(Mathf.Cos(theta) * r, y, Mathf.Sin(theta) * r);
+                    uvs[idx] = new Vector2(u * 2f, t * height * 0.85f);
+                }
+            }
+
+            Vector3 topCenter = bendDir * bend + Vector3.up * height;
+            int topCenterIdx = totalVerts - 1;
+            verts[topCenterIdx] = topCenter;
+            uvs[topCenterIdx] = new Vector2(0.5f, height * 0.85f);
+
+            for (int hs = 0; hs < heightSegs; hs++)
+            {
+                int row0 = hs * ringVerts;
+                int row1 = (hs + 1) * ringVerts;
+                for (int rs = 0; rs < radialSegs; rs++)
+                {
+                    int v00 = row0 + rs;
+                    int v10 = row0 + rs + 1;
+                    int v01 = row1 + rs;
+                    int v11 = row1 + rs + 1;
+
+                    tris.Add(v00); tris.Add(v01); tris.Add(v11);
+                    tris.Add(v00); tris.Add(v11); tris.Add(v10);
+                }
+            }
+
+            int topRow = heightSegs * ringVerts;
+            for (int rs = 0; rs < radialSegs; rs++)
+            {
+                tris.Add(topCenterIdx); tris.Add(topRow + rs + 1); tris.Add(topRow + rs);
+            }
+
+            Mesh mesh = new Mesh { name = $"M_Trunk_{seed}" };
+            mesh.vertices = verts;
+            mesh.triangles = tris.ToArray();
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a clean 6-sided tapered wooden branch extending from (0,0,0) along +Y.
+        /// </summary>
+        public static Mesh CreateBranchMesh(float baseRadius, float tipRadius, float length, int radialSegs = 6)
+        {
+            string key = $"branch:{baseRadius:F2}:{tipRadius:F2}:{length:F2}:{radialSegs}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            radialSegs = Mathf.Max(5, radialSegs);
+            int ringVerts = radialSegs + 1;
+            Vector3[] verts = new Vector3[ringVerts * 2 + 1];
+            Vector2[] uvs = new Vector2[ringVerts * 2 + 1];
+            List<int> tris = new List<int>(radialSegs * 9);
+
+            for (int rs = 0; rs <= radialSegs; rs++)
+            {
+                float u = rs / (float)radialSegs;
+                float theta = u * Mathf.PI * 2f;
+                float c = Mathf.Cos(theta);
+                float s = Mathf.Sin(theta);
+                verts[rs] = new Vector3(c * baseRadius, -0.02f, s * baseRadius);
+                verts[ringVerts + rs] = new Vector3(c * tipRadius, length, s * tipRadius);
+                uvs[rs] = new Vector2(u, 0f);
+                uvs[ringVerts + rs] = new Vector2(u, length);
+            }
+            int tipCenterIdx = verts.Length - 1;
+            verts[tipCenterIdx] = new Vector3(0f, length, 0f);
+            uvs[tipCenterIdx] = new Vector2(0.5f, length);
+
+            for (int rs = 0; rs < radialSegs; rs++)
+            {
+                int v00 = rs;
+                int v10 = rs + 1;
+                int v01 = ringVerts + rs;
+                int v11 = ringVerts + rs + 1;
+                tris.Add(v00); tris.Add(v01); tris.Add(v11);
+                tris.Add(v00); tris.Add(v11); tris.Add(v10);
+                tris.Add(tipCenterIdx); tris.Add(v11); tris.Add(v01);
+            }
+
+            Mesh mesh = new Mesh { name = "M_Branch" };
+            mesh.vertices = verts;
+            mesh.triangles = tris.ToArray();
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a sculpted drooping multi-frond pine bough tier with faceted normals and closed underside.
+        /// </summary>
+        public static Mesh CreatePineBoughTierMesh(int seed, float radius, float height, int lobes = 9, float droop = 0.22f)
+        {
+            string key = $"pine:{seed}:{radius:F2}:{height:F2}:{lobes}:{droop:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            lobes = Mathf.Max(6, lobes);
+            int rimCount = lobes * 2;
+            float phase = HashFloat(seed, 5) * Mathf.PI * 2f;
+
+            Vector3 topApex = new Vector3(0f, height, 0f);
+            Vector3 botCenter = new Vector3(0f, -0.04f, 0f);
+            Vector3[] midRing = new Vector3[rimCount];
+            Vector3[] outerRing = new Vector3[rimCount];
+
+            for (int i = 0; i < rimCount; i++)
+            {
+                float theta = (i / (float)rimCount) * Mathf.PI * 2f + phase;
+                bool isTip = (i % 2) == 0;
+                float rJitter = 1f + HashSigned(seed, 30 + i) * 0.12f;
+                float outerR = radius * (isTip ? 1.12f : 0.72f) * rJitter;
+                float outerY = isTip ? -droop * (0.85f + HashFloat(seed, 60 + i) * 0.3f) : 0.05f;
+                float midR = radius * (isTip ? 0.56f : 0.42f);
+                float midY = height * (isTip ? 0.48f : 0.54f);
+
+                float c = Mathf.Cos(theta);
+                float s = Mathf.Sin(theta);
+                midRing[i] = new Vector3(c * midR, midY, s * midR);
+                outerRing[i] = new Vector3(c * outerR, outerY, s * outerR);
+            }
+
+            List<Vector3> verts = new List<Vector3>(rimCount * 12);
+            List<Vector2> uvs = new List<Vector2>(rimCount * 12);
+
+            void AddTri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                uvs.Add(new Vector2(a.x * 0.6f + 0.5f, a.z * 0.6f + a.y * 0.4f));
+                uvs.Add(new Vector2(b.x * 0.6f + 0.5f, b.z * 0.6f + b.y * 0.4f));
+                uvs.Add(new Vector2(c.x * 0.6f + 0.5f, c.z * 0.6f + c.y * 0.4f));
+            }
+
+            for (int i = 0; i < rimCount; i++)
+            {
+                int next = (i + 1) % rimCount;
+                // Upper cone (mid -> apex)
+                AddTri(midRing[i], topApex, midRing[next]);
+                // Lower flared fronds (outer -> mid)
+                AddTri(outerRing[i], midRing[i], midRing[next]);
+                AddTri(outerRing[i], midRing[next], outerRing[next]);
+                // Enclosed bottom
+                AddTri(botCenter, outerRing[i], outerRing[next]);
+            }
+
+            int[] tris = new int[verts.Count];
+            for (int i = 0; i < tris.Length; i++) tris[i] = i;
+
+            Mesh mesh = new Mesh { name = $"M_PineTier_{seed}" };
+            mesh.vertices = verts.ToArray();
+            mesh.triangles = tris;
+            mesh.uv = uvs.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds an asymmetric multi-lobed broadleaf foliage cluster with crisp faceted normals.
+        /// </summary>
+        public static Mesh CreateCanopyClusterMesh(int seed, float rx, float ry, float rz, float lumpiness = 0.24f)
+        {
+            string key = $"canopy:{seed}:{rx:F2}:{ry:F2}:{rz:F2}:{lumpiness:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            List<Vector3> unitVerts = new List<Vector3>(BaseIcoVerts);
+            List<int> tris = new List<int>(80 * 3);
+            Dictionary<long, int> midCache = new Dictionary<long, int>();
+
+            for (int t = 0; t < BaseIcoTris.Length; t += 3)
+            {
+                int a = BaseIcoTris[t];
+                int b = BaseIcoTris[t + 1];
+                int c = BaseIcoTris[t + 2];
+                int ab = GetMidPoint(a, b, unitVerts, midCache);
+                int bc = GetMidPoint(b, c, unitVerts, midCache);
+                int ca = GetMidPoint(c, a, unitVerts, midCache);
+
+                tris.Add(a); tris.Add(ab); tris.Add(ca);
+                tris.Add(b); tris.Add(bc); tris.Add(ab);
+                tris.Add(c); tris.Add(ca); tris.Add(bc);
+                tris.Add(ab); tris.Add(bc); tris.Add(ca);
+            }
+
+            float p1 = HashFloat(seed, 1) * 6.28318f;
+            float p2 = HashFloat(seed, 2) * 6.28318f;
+            float p3 = HashFloat(seed, 3) * 6.28318f;
+
+            Vector3[] displaced = new Vector3[unitVerts.Count];
+            for (int i = 0; i < unitVerts.Count; i++)
+            {
+                Vector3 d = unitVerts[i];
+                float billow =
+                    Mathf.Sin(d.x * 3.2f + p1) * Mathf.Cos(d.z * 3.4f + p2) * 0.55f +
+                    Mathf.Sin(d.y * 3.8f + d.x * 2.3f + p3) * 0.35f +
+                    HashSigned(seed, 80 + i) * 0.20f;
+
+                Vector3 p = d * (1f + billow * lumpiness);
+                float yScale = p.y < 0f ? ry * 0.72f : ry;
+                displaced[i] = new Vector3(p.x * rx, p.y * yScale, p.z * rz);
+            }
+
+            int triCount = tris.Count;
+            Vector3[] flatVerts = new Vector3[triCount];
+            Vector2[] flatUvs = new Vector2[triCount];
+            int[] flatTris = new int[triCount];
+
+            for (int i = 0; i < triCount; i += 3)
+            {
+                Vector3 v0 = displaced[tris[i]];
+                Vector3 v1 = displaced[tris[i + 1]];
+                Vector3 v2 = displaced[tris[i + 2]];
+                flatVerts[i] = v0;
+                flatVerts[i + 1] = v1;
+                flatVerts[i + 2] = v2;
+
+                Vector3 n = Vector3.Cross(v1 - v0, v2 - v0);
+                float ax = Mathf.Abs(n.x), ay = Mathf.Abs(n.y), az = Mathf.Abs(n.z);
+                flatUvs[i] = TriplanarUv(v0, ax, ay, az, 0.7f);
+                flatUvs[i + 1] = TriplanarUv(v1, ax, ay, az, 0.7f);
+                flatUvs[i + 2] = TriplanarUv(v2, ax, ay, az, 0.7f);
+
+                flatTris[i] = i;
+                flatTris[i + 1] = i + 1;
+                flatTris[i + 2] = i + 2;
+            }
+
+            Mesh mesh = new Mesh { name = $"M_Canopy_{seed}" };
+            mesh.vertices = flatVerts;
+            mesh.triangles = flatTris;
+            mesh.uv = flatUvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a natural arched riverside reed clump of slender 3-sided prism blades.
+        /// </summary>
+        public static Mesh CreateReedClumpMesh(int seed, float spread = 0.34f, float height = 0.78f, int bladeCount = 7)
+        {
+            string key = $"reeds:{seed}:{spread:F2}:{height:F2}:{bladeCount}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector2> uvs = new List<Vector2>();
+            List<int> tris = new List<int>();
+
+            for (int b = 0; b < bladeCount; b++)
+            {
+                float ang = (b / (float)bladeCount) * Mathf.PI * 2f + HashFloat(seed, b) * 0.6f;
+                float lean = spread * (0.55f + HashFloat(seed, 20 + b) * 0.75f);
+                float bh = height * (0.72f + HashFloat(seed, 40 + b) * 0.45f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 side = new Vector3(-dir.z, 0f, dir.x);
+
+                Vector3 root = dir * (spread * 0.25f) + Vector3.up * -0.02f;
+                Vector3 mid = root + dir * (lean * 0.42f) + Vector3.up * (bh * 0.56f);
+                Vector3 tip = root + dir * lean + Vector3.up * bh;
+
+                float bwBase = 0.042f;
+                float bwMid = 0.028f;
+                int baseIdx = verts.Count;
+
+                // Front-back triangular prism so blades read cleanly from every camera angle
+                Vector3 bL = root - side * bwBase;
+                Vector3 bR = root + side * bwBase;
+                Vector3 bBk = root - dir * bwBase;
+                Vector3 mL = mid - side * bwMid;
+                Vector3 mR = mid + side * bwMid;
+                Vector3 mBk = mid - dir * bwMid;
+
+                verts.Add(bL); verts.Add(bR); verts.Add(bBk);
+                verts.Add(mL); verts.Add(mR); verts.Add(mBk);
+                verts.Add(tip);
+
+                uvs.Add(new Vector2(0f, 0f)); uvs.Add(new Vector2(1f, 0f)); uvs.Add(new Vector2(0.5f, 0f));
+                uvs.Add(new Vector2(0f, 0.55f)); uvs.Add(new Vector2(1f, 0.55f)); uvs.Add(new Vector2(0.5f, 0.55f));
+                uvs.Add(new Vector2(0.5f, 1f));
+
+                // Lower quad strips
+                tris.Add(baseIdx + 0); tris.Add(baseIdx + 3); tris.Add(baseIdx + 4);
+                tris.Add(baseIdx + 0); tris.Add(baseIdx + 4); tris.Add(baseIdx + 1);
+
+                tris.Add(baseIdx + 1); tris.Add(baseIdx + 4); tris.Add(baseIdx + 5);
+                tris.Add(baseIdx + 1); tris.Add(baseIdx + 5); tris.Add(baseIdx + 2);
+
+                tris.Add(baseIdx + 2); tris.Add(baseIdx + 5); tris.Add(baseIdx + 3);
+                tris.Add(baseIdx + 2); tris.Add(baseIdx + 3); tris.Add(baseIdx + 0);
+
+                // Taper to tip
+                tris.Add(baseIdx + 3); tris.Add(baseIdx + 6); tris.Add(baseIdx + 4);
+                tris.Add(baseIdx + 4); tris.Add(baseIdx + 6); tris.Add(baseIdx + 5);
+                tris.Add(baseIdx + 5); tris.Add(baseIdx + 6); tris.Add(baseIdx + 3);
+            }
+
+            Mesh mesh = new Mesh { name = $"M_Reeds_{seed}" };
+            mesh.vertices = verts.ToArray();
+            mesh.triangles = tris.ToArray();
+            mesh.uv = uvs.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a continuous opaque sandy riverbank & stony riverbed channel along centerline.
+        /// </summary>
+        public static Mesh CreateRiverChannelMesh(
+            Vector3[] centerline,
+            float bankOuterHalfW,
+            float bankCrestHalfW,
+            float channelHalfW,
+            float bankHeight = 0.026f,
+            float bedDepth = -0.04f)
+        {
+            int n = centerline.Length;
+            float[] arcDist = ComputeArcDistances(centerline);
+
+            Vector3[] verts = new Vector3[n * 7];
+            Vector2[] uvs = new Vector2[n * 7];
+            int[] tris = new int[(n - 1) * 6 * 6];
+
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 right = ComputeRibbonRight(centerline, i);
+                Vector3 c = centerline[i];
+                int row = i * 7;
+
+                verts[row + 0] = c - right * bankOuterHalfW + Vector3.up * -0.020f;
+                verts[row + 1] = c - right * bankCrestHalfW + Vector3.up * bankHeight;
+                verts[row + 2] = c - right * channelHalfW + Vector3.up * 0.004f;
+                verts[row + 3] = c + Vector3.up * bedDepth;
+                verts[row + 4] = c + right * channelHalfW + Vector3.up * 0.004f;
+                verts[row + 5] = c + right * bankCrestHalfW + Vector3.up * bankHeight;
+                verts[row + 6] = c + right * bankOuterHalfW + Vector3.up * -0.020f;
+
+                float vCoord = arcDist[i] * 0.20f;
+                uvs[row + 0] = new Vector2(0.00f, vCoord);
+                uvs[row + 1] = new Vector2(0.16f, vCoord);
+                uvs[row + 2] = new Vector2(0.30f, vCoord);
+                uvs[row + 3] = new Vector2(0.50f, vCoord);
+                uvs[row + 4] = new Vector2(0.70f, vCoord);
+                uvs[row + 5] = new Vector2(0.84f, vCoord);
+                uvs[row + 6] = new Vector2(1.00f, vCoord);
+            }
+
+            int ti = 0;
+            for (int i = 0; i < n - 1; i++)
+            {
+                int r0 = i * 7;
+                int r1 = (i + 1) * 7;
+                for (int q = 0; q < 6; q++)
+                {
+                    int bl = r0 + q, br = r0 + q + 1;
+                    int tl = r1 + q, tr = r1 + q + 1;
+                    tris[ti++] = bl; tris[ti++] = tl; tris[ti++] = tr;
+                    tris[ti++] = bl; tris[ti++] = tr; tris[ti++] = br;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "M_RiverChannel" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a continuous translucent river surface ribbon whose UVs scroll smoothly downstream.
+        /// </summary>
+        public static Mesh CreateRiverWaterMesh(
+            Vector3[] centerline,
+            float waterHalfW,
+            float centerY = 0.048f,
+            float edgeY = 0.015f,
+            float uvLengthScale = 0.18f)
+        {
+            int n = centerline.Length;
+            float[] arcDist = ComputeArcDistances(centerline);
+
+            Vector3[] verts = new Vector3[n * 5];
+            Vector2[] uvs = new Vector2[n * 5];
+            int[] tris = new int[(n - 1) * 4 * 6];
+
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 right = ComputeRibbonRight(centerline, i);
+                Vector3 c = centerline[i];
+                int row = i * 5;
+
+                verts[row + 0] = c - right * waterHalfW + Vector3.up * edgeY;
+                verts[row + 1] = c - right * (waterHalfW * 0.55f) + Vector3.up * (centerY * 0.88f);
+                verts[row + 2] = c + Vector3.up * centerY;
+                verts[row + 3] = c + right * (waterHalfW * 0.55f) + Vector3.up * (centerY * 0.88f);
+                verts[row + 4] = c + right * waterHalfW + Vector3.up * edgeY;
+
+                float vCoord = arcDist[i] * uvLengthScale;
+                uvs[row + 0] = new Vector2(0.00f, vCoord);
+                uvs[row + 1] = new Vector2(0.22f, vCoord);
+                uvs[row + 2] = new Vector2(0.50f, vCoord);
+                uvs[row + 3] = new Vector2(0.78f, vCoord);
+                uvs[row + 4] = new Vector2(1.00f, vCoord);
+            }
+
+            int ti = 0;
+            for (int i = 0; i < n - 1; i++)
+            {
+                int r0 = i * 5;
+                int r1 = (i + 1) * 5;
+                for (int q = 0; q < 4; q++)
+                {
+                    int bl = r0 + q, br = r0 + q + 1;
+                    int tl = r1 + q, tr = r1 + q + 1;
+                    tris[ti++] = bl; tris[ti++] = tl; tris[ti++] = tr;
+                    tris[ti++] = bl; tris[ti++] = tr; tris[ti++] = br;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "M_RiverSurface" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a clean subdivided horizontal water surface grid centered at (0,0,0).
+        /// </summary>
+        public static Mesh CreateWaterPlaneMesh(float sizeX, float sizeZ, int segX, int segZ, float uvTiles)
+        {
+            string key = $"wplane:{sizeX:F1}:{sizeZ:F1}:{segX}:{segZ}:{uvTiles:F1}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            segX = Mathf.Max(1, segX);
+            segZ = Mathf.Max(1, segZ);
+            int cols = segX + 1;
+            int rows = segZ + 1;
+            Vector3[] verts = new Vector3[cols * rows];
+            Vector2[] uvs = new Vector2[cols * rows];
+            int[] tris = new int[segX * segZ * 6];
+
+            for (int iz = 0; iz <= segZ; iz++)
+            {
+                float tz = iz / (float)segZ;
+                float z = (tz - 0.5f) * sizeZ;
+                for (int ix = 0; ix <= segX; ix++)
+                {
+                    float tx = ix / (float)segX;
+                    float x = (tx - 0.5f) * sizeX;
+                    int idx = iz * cols + ix;
+                    verts[idx] = new Vector3(x, 0f, z);
+                    uvs[idx] = new Vector2(tx * uvTiles, tz * uvTiles);
+                }
+            }
+
+            int ti = 0;
+            for (int iz = 0; iz < segZ; iz++)
+            {
+                for (int ix = 0; ix < segX; ix++)
+                {
+                    int bl = iz * cols + ix;
+                    int br = bl + 1;
+                    int tl = (iz + 1) * cols + ix;
+                    int tr = tl + 1;
+                    tris[ti++] = bl; tris[ti++] = tl; tris[ti++] = tr;
+                    tris[ti++] = bl; tris[ti++] = tr; tris[ti++] = br;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "M_WaterPlane" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a continuous organic rounded-square shoreline surf foam ribbon around +/-halfExtent.
+        /// </summary>
+        public static Mesh CreateCoastalFoamMesh(float halfExtent, float bandWidth, float height = 0.02f, int segsPerSide = 28)
+        {
+            string key = $"foam:{halfExtent:F1}:{bandWidth:F2}:{height:F3}:{segsPerSide}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            int totalPts = segsPerSide * 4;
+            Vector3[] loop = new Vector3[totalPts];
+            int idx = 0;
+
+            // Traverse CCW around island perimeter in XZ so outward right = (tangent.z, 0, -tangent.x)
+            for (int i = 0; i < segsPerSide; i++)
+            {
+                float t = i / (float)segsPerSide;
+                float z = Mathf.Lerp(-halfExtent, halfExtent, t);
+                loop[idx++] = new Vector3(halfExtent + Mathf.Sin(t * Mathf.PI * 5f) * 0.45f, 0f, z);
+            }
+            for (int i = 0; i < segsPerSide; i++)
+            {
+                float t = i / (float)segsPerSide;
+                float x = Mathf.Lerp(halfExtent, -halfExtent, t);
+                loop[idx++] = new Vector3(x, 0f, halfExtent + Mathf.Sin(t * Mathf.PI * 5f + 1.2f) * 0.45f);
+            }
+            for (int i = 0; i < segsPerSide; i++)
+            {
+                float t = i / (float)segsPerSide;
+                float z = Mathf.Lerp(halfExtent, -halfExtent, t);
+                loop[idx++] = new Vector3(-halfExtent + Mathf.Sin(t * Mathf.PI * 5f + 2.4f) * 0.45f, 0f, z);
+            }
+            for (int i = 0; i < segsPerSide; i++)
+            {
+                float t = i / (float)segsPerSide;
+                float x = Mathf.Lerp(-halfExtent, halfExtent, t);
+                loop[idx++] = new Vector3(x, 0f, -halfExtent + Mathf.Sin(t * Mathf.PI * 5f + 3.6f) * 0.45f);
+            }
+
+            float halfBand = bandWidth * 0.5f;
+            Vector3[] verts = new Vector3[(totalPts + 1) * 2];
+            Vector2[] uvs = new Vector2[(totalPts + 1) * 2];
+            int[] tris = new int[totalPts * 6];
+            float cumDist = 0f;
+
+            for (int i = 0; i <= totalPts; i++)
+            {
+                int cur = i % totalPts;
+                int prev = (cur - 1 + totalPts) % totalPts;
+                int next = (cur + 1) % totalPts;
+                if (i > 0) cumDist += Vector3.Distance(loop[prev], loop[cur]);
+
+                Vector3 tangent = (loop[next] - loop[prev]).normalized;
+                Vector3 outward = new Vector3(tangent.z, 0f, -tangent.x);
+
+                int row = i * 2;
+                verts[row + 0] = loop[cur] - outward * halfBand + Vector3.up * height;
+                verts[row + 1] = loop[cur] + outward * halfBand + Vector3.up * height;
+
+                float vCoord = cumDist * 0.12f;
+                uvs[row + 0] = new Vector2(0f, vCoord);
+                uvs[row + 1] = new Vector2(1f, vCoord);
+            }
+
+            int ti = 0;
+            for (int i = 0; i < totalPts; i++)
+            {
+                int r0 = i * 2;
+                int r1 = (i + 1) * 2;
+                tris[ti++] = r0; tris[ti++] = r1; tris[ti++] = r1 + 1;
+                tris[ti++] = r0; tris[ti++] = r1 + 1; tris[ti++] = r0 + 1;
+            }
+
+            Mesh mesh = new Mesh { name = "M_CoastalFoam" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        private static float[] ComputeArcDistances(Vector3[] pts)
+        {
+            float[] dist = new float[pts.Length];
+            for (int i = 1; i < pts.Length; i++)
+            {
+                dist[i] = dist[i - 1] + Vector3.Distance(pts[i - 1], pts[i]);
+            }
+            return dist;
+        }
+
+        private static Vector3 ComputeRibbonRight(Vector3[] pts, int i)
+        {
+            Vector3 t = i == 0
+                ? pts[1] - pts[0]
+                : (i == pts.Length - 1 ? pts[i] - pts[i - 1] : pts[i + 1] - pts[i - 1]);
+            t.y = 0f;
+            if (t.sqrMagnitude < 0.0001f) t = Vector3.forward;
+            t.Normalize();
+            return new Vector3(t.z, 0f, -t.x);
         }
 
         private static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)

@@ -59,9 +59,31 @@ namespace SunnySettlers.Core
         public static readonly Color FoliageBright = Hex("#63A838");
         public static readonly Color FoliageDeep = Hex("#3C7228");
         public static readonly Color BarkBrown = Hex("#6E472B");
+        public static readonly Color BarkDeep = Hex("#4E3524");
+        public static readonly Color BarkWarm = Hex("#6B4A32");
+        public static readonly Color BirchBark = Hex("#DDD6C7");
+        public static readonly Color PineDeep = Hex("#244B27");
+        public static readonly Color PineMid = Hex("#356832");
+        public static readonly Color PineTip = Hex("#4E843C");
+        public static readonly Color OakDeep = Hex("#316125");
+        public static readonly Color OakMid = Hex("#4B8431");
+        public static readonly Color OakSunlit = Hex("#6FA53E");
+        public static readonly Color AutumnAmber = Hex("#DA8A2A");
+        public static readonly Color AutumnRusset = Hex("#B84A26");
+        public static readonly Color AutumnGoldLeaf = Hex("#EAB83E");
+        public static readonly Color ReedGreen = Hex("#4E7B33");
+        public static readonly Color CattailBrown = Hex("#684126");
         public static readonly Color DeerTan = Hex("#C88E56");
         public static readonly Color DeerBelly = Hex("#F2DFC4");
         public static readonly Color AntlerIvory = Hex("#E8D5B7");
+
+        // Water & Beds
+        public static readonly Color RiverBedDark = Hex("#2C5654");
+        public static readonly Color RiverBedSand = Hex("#C2A777");
+        public static readonly Color RiverWaterClear = Hex("#2CA6C2");
+        public static readonly Color OceanShallowClear = Hex("#36B8D2");
+        public static readonly Color OceanDeepRich = Hex("#0E4A7A");
+        public static readonly Color WaterFoamBright = Hex("#EFFBFF");
 
         // Factions
         public static readonly Color TeamBlue = Hex("#2979FF");
@@ -212,9 +234,16 @@ namespace SunnySettlers.Core
             return mat;
         }
 
-        public static Material GetTransparent(string key, Color color)
+        public static Material GetTransparent(
+            string key,
+            Color color,
+            float smoothness = 0.35f,
+            string pattern = null,
+            Vector2? uvScale = null,
+            int renderQueueOffset = 0)
         {
-            string cacheKey = $"trans:{key}:{ColorUtility.ToHtmlStringRGBA(color)}";
+            string uvTag = uvScale.HasValue ? $"{uvScale.Value.x:F2}x{uvScale.Value.y:F2}" : "1x1";
+            string cacheKey = $"trans:{key}:{ColorUtility.ToHtmlStringRGBA(color)}:{smoothness:F2}:{pattern ?? "none"}:{uvTag}:{renderQueueOffset}";
             if (MaterialCache.TryGetValue(cacheKey, out Material cached) && cached != null)
             {
                 return cached;
@@ -228,11 +257,30 @@ namespace SunnySettlers.Core
             mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
             mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
             mat.SetInt("_ZWrite", 0);
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             mat.DisableKeyword("_ALPHATEST_ON");
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.renderQueue = (int)RenderQueue.Transparent;
+            mat.renderQueue = (int)RenderQueue.Transparent + renderQueueOffset;
             mat.SetColor("_BaseColor", color);
-            mat.SetFloat("_Smoothness", 0.35f);
+            mat.SetFloat("_Smoothness", smoothness);
+
+            if (!string.IsNullOrEmpty(pattern))
+            {
+                Texture2D tex = GetPatternTexture(pattern);
+                if (tex != null)
+                {
+                    mat.SetTexture("_BaseMap", tex);
+                }
+            }
+            else
+            {
+                mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            }
+
+            if (uvScale.HasValue)
+            {
+                mat.SetTextureScale("_BaseMap", uvScale.Value);
+            }
 
             MaterialCache[cacheKey] = mat;
             return mat;
@@ -468,6 +516,106 @@ namespace SunnySettlers.Core
                         {
                             float v = ((x / 16) % 2 == 0) ? 1.0f : 0.76f;
                             col = new Color(v, v, v, 1f);
+                            break;
+                        }
+                        case "bark":
+                        {
+                            float furrow = Mathf.Sin(x * 0.38f + ValueNoise(x, y, 16, 1009) * 3.8f);
+                            float ridge = furrow > 0.1f ? 0.08f : -0.18f;
+                            float knot = ValueNoise(x, y, 8, 1013) - 0.5f;
+                            float v = Mathf.Clamp01(0.86f + ridge + knot * 0.14f + fine * 0.06f);
+                            col = new Color(v, v * 0.94f, v * 0.88f, 1f);
+                            break;
+                        }
+                        case "foliage":
+                        {
+                            float cluster = (ValueNoise(x, y, 16, 1103) - 0.5f) * 0.24f + (ValueNoise(x, y, 8, 1109) - 0.5f) * 0.16f;
+                            float leaf = (ValueNoise(x, y, 4, 1117) - 0.5f) * 0.18f;
+                            float stipple = Hash01(x, y, 1123) > 0.86f ? 0.09f : (Hash01(x, y, 1129) > 0.88f ? -0.10f : 0f);
+                            float v = Mathf.Clamp01(0.92f + cluster + leaf + stipple + fine * 0.05f);
+                            col = new Color(v * 0.97f, v * 1.03f, v * 0.92f, 1f);
+                            break;
+                        }
+                        case "needles":
+                        {
+                            float diag1 = Mathf.Sin((x * 0.42f + y * 0.26f) + ValueNoise(x, y, 8, 1201) * 2.2f);
+                            float diag2 = Mathf.Sin((x * -0.36f + y * 0.30f) + ValueNoise(x, y, 8, 1213) * 2.0f);
+                            float spray = (diag1 + diag2) * 0.08f;
+                            float pocket = (ValueNoise(x, y, 16, 1217) - 0.5f) * 0.20f;
+                            float v = Mathf.Clamp01(0.90f + spray + pocket + fine * 0.07f);
+                            col = new Color(v * 0.94f, v * 1.02f, v * 0.96f, 1f);
+                            break;
+                        }
+                        case "riverbed":
+                        {
+                            float u = x / (float)size;
+                            float edgeDist = Mathf.Abs(u - 0.5f) * 2f; // 0 center channel, 1 outer bank
+                            float pebbles = (ValueNoise(x, y, 4, 1301) - 0.5f) * 0.20f + (ValueNoise(x, y, 8, 1307) - 0.5f) * 0.14f;
+                            float noiseU = edgeDist + (ValueNoise(x, y, 8, 1319) - 0.5f) * 0.08f;
+                            if (noiseU > 0.56f)
+                            {
+                                // Wet golden pebble shore sloping up into sandy meadow bank
+                                float shoreT = Mathf.Clamp01((noiseU - 0.56f) / 0.44f);
+                                Color sand = new Color(0.84f, 0.74f, 0.54f, 1f);
+                                Color wetSand = new Color(0.56f, 0.50f, 0.38f, 1f);
+                                Color baseShore = Color.Lerp(wetSand, sand, shoreT);
+                                float shade = 0.94f + pebbles + fine * 0.05f;
+                                col = new Color(Mathf.Clamp01(baseShore.r * shade), Mathf.Clamp01(baseShore.g * shade), Mathf.Clamp01(baseShore.b * shade), 1f);
+                            }
+                            else
+                            {
+                                // Deep teal-slate stony river channel with submerged cobbles
+                                float depthT = Mathf.Clamp01(noiseU / 0.56f);
+                                Color center = new Color(0.18f, 0.35f, 0.34f, 1f);
+                                Color shallows = new Color(0.38f, 0.46f, 0.40f, 1f);
+                                Color ch = Color.Lerp(center, shallows, depthT);
+                                float cobble = 0.92f + pebbles + fine * 0.06f;
+                                col = new Color(Mathf.Clamp01(ch.r * cobble), Mathf.Clamp01(ch.g * cobble), Mathf.Clamp01(ch.b * cobble), 1f);
+                            }
+                            break;
+                        }
+                        case "river_surface":
+                        {
+                            float u = x / (float)size;
+                            float centerDist = Mathf.Abs(u - 0.5f) * 2f;
+                            float flow = Mathf.Sin(x * 0.22f + y * 0.147f + ValueNoise(x, y, 16, 1409) * 3.0f);
+                            float caust = Mathf.Pow(Mathf.Clamp01(0.5f + 0.5f * Mathf.Sin(x * 0.196f - y * 0.196f + ValueNoise(x, y, 16, 1423) * 3.2f)), 3f);
+                            float edgeWobble = centerDist + (ValueNoise(x, y, 8, 1427) - 0.5f) * 0.12f;
+                            float bankFoam = Mathf.Clamp01((edgeWobble - 0.72f) / 0.20f);
+                            float shimmer = caust * 0.22f + Mathf.Max(0f, flow) * 0.10f;
+                            float alpha = Mathf.Lerp(0.76f, 0.94f, bankFoam * 0.8f);
+                            if (edgeWobble > 0.95f) alpha *= Mathf.Clamp01((1.04f - edgeWobble) / 0.09f);
+                            col = new Color(
+                                Mathf.Clamp01(0.84f + shimmer * 0.3f + bankFoam * 0.25f),
+                                Mathf.Clamp01(0.95f + shimmer * 0.2f + bankFoam * 0.15f),
+                                Mathf.Clamp01(1.00f),
+                                Mathf.Clamp01(alpha));
+                            break;
+                        }
+                        case "water_surface":
+                        {
+                            // Seamless caustic wave network for translucent ocean & river shimmer
+                            float w1 = Mathf.Sin((x * 0.09817f + y * 0.14726f) + ValueNoise(x, y, 16, 1511) * 2.6f);
+                            float w2 = Mathf.Sin((x * -0.14726f + y * 0.09817f) + ValueNoise(x, y, 16, 1523) * 2.6f);
+                            float caustic = Mathf.Pow(Mathf.Clamp01(1f - Mathf.Abs(w1 + w2) * 0.55f), 2.5f);
+                            float swell = (ValueNoise(x, y, 16, 1531) - 0.5f) * 0.14f;
+                            float glint = caustic * 0.34f + swell;
+                            col = new Color(
+                                Mathf.Clamp01(0.82f + glint * 0.45f),
+                                Mathf.Clamp01(0.94f + glint * 0.35f),
+                                Mathf.Clamp01(1.00f),
+                                Mathf.Clamp01(0.78f + caustic * 0.20f));
+                            break;
+                        }
+                        case "water_foam":
+                        {
+                            // Frothy lacy seafoam strip with alpha fade at edges (u in [0..1])
+                            float u = x / (float)size;
+                            float centerDist = Mathf.Abs(u - 0.5f) * 2f;
+                            float lace = ValueNoise(x, y, 8, 1601) * 0.55f + ValueNoise(x, y, 4, 1607) * 0.45f;
+                            float ring = Mathf.Clamp01(1f - Mathf.Pow(centerDist, 1.4f));
+                            float alpha = Mathf.Clamp01((ring * 1.15f + (lace - 0.45f) * 0.85f) * ring);
+                            col = new Color(0.97f, 0.99f, 1.0f, alpha);
                             break;
                         }
                     }

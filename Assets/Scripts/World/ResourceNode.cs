@@ -19,6 +19,8 @@ namespace SunnySettlers.World
         private Transform[] _rockChunks;
         private float _regrowTimer;
         private bool _isFelling;
+        private bool _isWobbling;
+        private float _windPhase;
         private Vector3 _baseScale;
 
         public void InitializeTree(bool isPine, float scale, bool isAutumn = false)
@@ -32,26 +34,75 @@ namespace SunnySettlers.World
             _baseScale = Vector3.one * scale;
             _visualRoot.localScale = _baseScale;
 
-            Material barkMat = Palette.GetLit("TreeBark", Palette.BarkBrown, 0.18f, 0f, "wood");
-            Material leafDeep = Palette.GetLit("LeafDeep", Palette.FoliageDeep, 0.22f, 0f);
-            Material leafBright = isAutumn
-                ? Palette.GetLit("LeafAutumn", Palette.AutumnGold, 0.26f, 0f)
-                : Palette.GetLit("LeafBright", Palette.FoliageBright, 0.25f, 0f);
+            int seed = Mathf.Abs(Mathf.RoundToInt(transform.position.x * 29f + transform.position.z * 43f)) + (isPine ? 11 : (isAutumn ? 23 : 37));
+            _windPhase = (seed % 100) * 0.0628f;
 
-            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "Trunk", new Vector3(0f, 0.65f, 0f), new Vector3(0.34f, 0.68f, 0.34f), Vector3.zero, barkMat);
+            // Subtle irregular soil / forest litter base (never a stark circular disc)
+            Material litterMat = Palette.GetLit("TreeLitter", Palette.HighlandGrass, 0.10f, 0f, "grass");
+            Mesh litterMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(seed, 0.92f, 0.84f, 0.014f, -0.02f, 14);
+            ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RootPatch", litterMesh, Vector3.zero, Quaternion.identity, litterMat);
 
             if (isPine)
             {
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "Tier1", new Vector3(0f, 1.35f, 0f), new Vector3(1.55f, 0.38f, 1.55f), Vector3.zero, leafDeep);
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "Tier2", new Vector3(0f, 1.98f, 0f), new Vector3(1.18f, 0.38f, 1.18f), Vector3.zero, leafBright);
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "Tier3", new Vector3(0f, 2.58f, 0f), new Vector3(0.75f, 0.36f, 0.75f), Vector3.zero, leafBright);
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Sphere, "Tip", new Vector3(0f, 3.05f, 0f), new Vector3(0.45f, 0.45f, 0.45f), Vector3.zero, leafBright);
+                Material pineBark = Palette.GetLit("PineBark", Palette.BarkDeep, 0.16f, 0f, "bark");
+                Material pineDeep = Palette.GetLit("PineDeep", Palette.PineDeep, 0.20f, 0f, "needles");
+                Material pineMid = Palette.GetLit("PineMid", Palette.PineMid, 0.22f, 0f, "needles");
+                Material pineTip = Palette.GetLit("PineTip", Palette.PineTip, 0.24f, 0f, "needles");
+
+                Mesh trunkMesh = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(seed, 0.19f, 0.05f, 2.55f, 8, 5, 0.08f, 1.55f);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "Trunk", trunkMesh, Vector3.zero, Quaternion.identity, pineBark);
+
+                Mesh b0 = ToyTerrainMeshFactory.CreatePineBoughTierMesh(seed + 1, 1.24f, 0.95f, 9, 0.24f);
+                Mesh b1 = ToyTerrainMeshFactory.CreatePineBoughTierMesh(seed + 2, 1.02f, 0.88f, 9, 0.20f);
+                Mesh b2 = ToyTerrainMeshFactory.CreatePineBoughTierMesh(seed + 3, 0.76f, 0.80f, 8, 0.16f);
+                Mesh b3 = ToyTerrainMeshFactory.CreatePineBoughTierMesh(seed + 4, 0.46f, 0.86f, 7, 0.11f);
+
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "Bough0", b0, new Vector3(0f, 0.88f, 0f), Quaternion.Euler(0f, (seed * 17) % 360, 0f), pineDeep);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "Bough1", b1, new Vector3(0f, 1.48f, 0f), Quaternion.Euler(0f, (seed * 37) % 360, 0f), pineMid);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "Bough2", b2, new Vector3(0f, 2.04f, 0f), Quaternion.Euler(0f, (seed * 53) % 360, 0f), pineMid);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "BoughTip", b3, new Vector3(0f, 2.54f, 0f), Quaternion.Euler(0f, (seed * 71) % 360, 0f), pineTip);
             }
             else
             {
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Sphere, "CrownMain", new Vector3(0f, 1.90f, 0f), new Vector3(1.65f, 1.35f, 1.65f), Vector3.zero, leafBright);
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Sphere, "CrownSide1", new Vector3(0.55f, 1.65f, 0.35f), new Vector3(1.05f, 0.95f, 1.05f), Vector3.zero, leafDeep);
-                ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Sphere, "CrownSide2", new Vector3(-0.52f, 1.72f, -0.32f), new Vector3(1.10f, 0.98f, 1.10f), Vector3.zero, leafBright);
+                bool useBirch = isAutumn && (seed % 3 == 0);
+                Material barkMat = useBirch
+                    ? Palette.GetLit("BirchBark", Palette.BirchBark, 0.18f, 0f, "bark")
+                    : Palette.GetLit("OakBark", Palette.BarkWarm, 0.18f, 0f, "bark");
+
+                Material deepLeaf = isAutumn
+                    ? Palette.GetLit("AutumnRusset", Palette.AutumnRusset, 0.22f, 0f, "foliage")
+                    : Palette.GetLit("OakDeep", Palette.OakDeep, 0.20f, 0f, "foliage");
+                Material midLeaf = isAutumn
+                    ? Palette.GetLit("AutumnAmber", Palette.AutumnAmber, 0.24f, 0f, "foliage")
+                    : Palette.GetLit("OakMid", Palette.OakMid, 0.22f, 0f, "foliage");
+                Material topLeaf = isAutumn
+                    ? Palette.GetLit("AutumnGold", Palette.AutumnGoldLeaf, 0.26f, 0f, "foliage")
+                    : Palette.GetLit("OakSunlit", Palette.OakSunlit, 0.24f, 0f, "foliage");
+
+                Mesh trunkMesh = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(seed, 0.24f, 0.11f, 1.56f, 8, 5, 0.14f, 1.65f);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "Trunk", trunkMesh, Vector3.zero, Quaternion.identity, barkMat);
+
+                // 3 spreading wooden boughs emerging from upper trunk into canopy clusters
+                Mesh branchMesh = ToyTerrainMeshFactory.CreateBranchMesh(0.10f, 0.04f, 0.92f, 6);
+                for (int b = 0; b < 3; b++)
+                {
+                    float bYaw = b * 118f + (seed % 40);
+                    Quaternion bRot = Quaternion.Euler(0f, bYaw, 0f) * Quaternion.Euler(36f, 0f, 0f);
+                    ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, $"Branch_{b}", branchMesh, new Vector3(0f, 1.15f + b * 0.08f, 0f), bRot, barkMat);
+                }
+
+                // 5 sculpted overlapping broadleaf clusters
+                Mesh cMain = ToyTerrainMeshFactory.CreateCanopyClusterMesh(seed + 10, 0.96f, 0.80f, 0.92f, 0.24f);
+                Mesh cSide1 = ToyTerrainMeshFactory.CreateCanopyClusterMesh(seed + 11, 0.68f, 0.56f, 0.66f, 0.26f);
+                Mesh cSide2 = ToyTerrainMeshFactory.CreateCanopyClusterMesh(seed + 12, 0.66f, 0.54f, 0.64f, 0.25f);
+                Mesh cSide3 = ToyTerrainMeshFactory.CreateCanopyClusterMesh(seed + 13, 0.62f, 0.52f, 0.62f, 0.24f);
+                Mesh cTop = ToyTerrainMeshFactory.CreateCanopyClusterMesh(seed + 14, 0.64f, 0.54f, 0.62f, 0.22f);
+
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "CanopyMain", cMain, new Vector3(0f, 1.98f, 0f), Quaternion.Euler(0f, 15f, 0f), midLeaf);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "CanopyLow1", cSide1, new Vector3(0.54f, 1.72f, 0.32f), Quaternion.Euler(4f, 45f, -5f), deepLeaf);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "CanopyLow2", cSide2, new Vector3(-0.50f, 1.78f, -0.30f), Quaternion.Euler(-4f, 130f, 5f), midLeaf);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "CanopyLow3", cSide3, new Vector3(-0.12f, 1.74f, 0.55f), Quaternion.Euler(5f, 220f, 0f), deepLeaf);
+                ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "CanopyCrown", cTop, new Vector3(0.08f, 2.42f, -0.08f), Quaternion.Euler(0f, 75f, 0f), topLeaf);
             }
         }
 
@@ -166,6 +217,13 @@ namespace SunnySettlers.World
 
         private void Update()
         {
+            if (Type == ResourceType.Wood && RemainingAmount > 0 && !_isFelling && !_isWobbling && _visualRoot != null)
+            {
+                float swayX = Mathf.Sin(Time.time * 1.15f + _windPhase) * 1.1f;
+                float swayZ = Mathf.Cos(Time.time * 0.92f + _windPhase * 1.3f) * 0.9f;
+                _visualRoot.localRotation = Quaternion.Euler(swayX, 0f, swayZ);
+            }
+
             if (Type == ResourceType.Wood && RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f)
             {
                 _regrowTimer -= Time.deltaTime;
@@ -187,6 +245,7 @@ namespace SunnySettlers.World
 
         private IEnumerator WobbleRoutine(Vector3 hitFrom)
         {
+            _isWobbling = true;
             Vector3 push = (transform.position - hitFrom);
             push.y = 0f;
             if (push.sqrMagnitude < 0.001f) push = Vector3.forward;
@@ -203,6 +262,7 @@ namespace SunnySettlers.World
             }, Ease.OutCubic, false);
 
             if (_visualRoot != null) _visualRoot.localRotation = Quaternion.identity;
+            _isWobbling = false;
         }
 
         private IEnumerator FellTreeRoutine()

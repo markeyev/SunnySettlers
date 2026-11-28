@@ -33,8 +33,14 @@ namespace SunnySettlers.World
         public readonly List<Vector4> BlockedLandmarks = new List<Vector4>();
         public readonly Dictionary<Vector2Int, int> InitialStoneByZone = new Dictionary<Vector2Int, int>();
 
-        private Transform _seaPlane;
-        private Transform _shallowPlane;
+        private Transform _oceanSurfaceTransform;
+        private Transform _oceanShimmerTransform;
+        private Transform _coastalFoamTransform;
+        private Material _riverSurfaceMat;
+        private Material _riverShimmerMat;
+        private Material _oceanSurfaceMat;
+        private Material _oceanShimmerMat;
+        private Material _coastalFoamMat;
         private readonly List<Transform> _sailboats = new List<Transform>();
         private readonly List<Vector3> _sailboatBasePos = new List<Vector3>();
         private readonly List<float> _sailboatPhases = new List<float>();
@@ -57,21 +63,29 @@ namespace SunnySettlers.World
             GroundObject.transform.localScale = new Vector3(GameConfig.IslandHalfExtent * 2f, 1.0f, GameConfig.IslandHalfExtent * 2f);
             GroundObject.GetComponent<Renderer>().sharedMaterial = grassMat;
 
-            // Warm sandy beach apron, coastal coves & deep wooden tabletop diorama plinth
+            // Warm sandy beach apron, submerged shallow sandy shoal & deep seabed beneath translucent ocean
             Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(22f, 22f));
             ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "SandShelf", new Vector3(0f, -0.88f, 0f), new Vector3(158f, 0.65f, 158f), Vector3.zero, sandMat);
+            ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "ShallowShoal", new Vector3(0f, -1.32f, 0f), new Vector3(178f, 0.18f, 178f), Vector3.zero, sandMat);
+
+            Material seabedMat = Palette.GetLit("OceanSeabed", Palette.OceanDeepRich, 0.10f, 0f);
+            ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "OceanSeabed", new Vector3(0f, -1.72f, 0f), new Vector3(480f, 0.25f, 480f), Vector3.zero, seabedMat);
 
             Material rimWood = Palette.GetLit("DioramaBoxWood", Palette.TimberDark, 0.28f, 0f, "wood");
             ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "DioramaPlinth", new Vector3(0f, -3.6f, 0f), new Vector3(162f, 4.8f, 162f), Vector3.zero, rimWood);
 
-            // Sparkling shallow coastal shelf + deep surrounding ocean
-            Material shallowMat = Palette.GetLit("WaterShallow", Palette.WaterShallow, 0.72f, 0.05f);
-            var shallow = ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "ShallowWater", new Vector3(0f, -1.08f, 0f), new Vector3(192f, 0.24f, 192f), Vector3.zero, shallowMat);
-            _shallowPlane = shallow.transform;
+            // Layered animated translucent ocean surface + caustic shimmer + coastal surf foam
+            _oceanSurfaceMat = Palette.GetTransparent("OceanSurface", new Color(0.14f, 0.58f, 0.78f, 0.80f), 0.92f, "water_surface", null, 0);
+            Mesh oceanMesh = ToyTerrainMeshFactory.CreateWaterPlaneMesh(480f, 480f, 32, 32, 28f);
+            _oceanSurfaceTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "OceanSurface", oceanMesh, new Vector3(0f, -1.04f, 0f), Quaternion.identity, _oceanSurfaceMat).transform;
 
-            Material deepSeaMat = Palette.GetLit("WaterDeep", Palette.WaterDeep, 0.76f, 0.08f);
-            var sea = ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "OceanWater", new Vector3(0f, -1.24f, 0f), new Vector3(480f, 0.25f, 480f), Vector3.zero, deepSeaMat);
-            _seaPlane = sea.transform;
+            _oceanShimmerMat = Palette.GetTransparent("OceanShimmer", new Color(0.70f, 0.94f, 1.0f, 0.24f), 0.95f, "water_surface", null, 1);
+            Mesh shimmerMesh = ToyTerrainMeshFactory.CreateWaterPlaneMesh(480f, 480f, 20, 20, 19f);
+            _oceanShimmerTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "OceanShimmer", shimmerMesh, new Vector3(0f, -0.99f, 0f), Quaternion.identity, _oceanShimmerMat).transform;
+
+            _coastalFoamMat = Palette.GetTransparent("CoastalFoam", new Color(0.96f, 0.99f, 1.0f, 0.65f), 0.45f, "water_foam", null, 2);
+            Mesh foamMesh = ToyTerrainMeshFactory.CreateCoastalFoamMesh(80.3f, 2.8f, 0.02f, 32);
+            _coastalFoamTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "CoastalFoam", foamMesh, new Vector3(0f, -0.97f, 0f), Quaternion.identity, _coastalFoamMat).transform;
 
             BuildCoastalCovesAndIslets(worldRoot, sandMat);
             BuildRiverAndBridges(worldRoot);
@@ -84,13 +98,37 @@ namespace SunnySettlers.World
         private void Update()
         {
             _seaPhase += Time.deltaTime;
-            if (_seaPlane != null)
+            float swell = Mathf.Sin(_seaPhase * 1.15f) * 0.035f;
+            if (_oceanSurfaceTransform != null)
             {
-                _seaPlane.position = new Vector3(0f, -1.25f + Mathf.Sin(_seaPhase * 1.1f) * 0.05f, 0f);
+                _oceanSurfaceTransform.position = new Vector3(0f, -1.04f + swell, 0f);
             }
-            if (_shallowPlane != null)
+            if (_oceanShimmerTransform != null)
             {
-                _shallowPlane.position = new Vector3(0f, -1.08f + Mathf.Sin(_seaPhase * 1.45f) * 0.05f, 0f);
+                _oceanShimmerTransform.position = new Vector3(0f, -0.99f + swell * 1.1f, 0f);
+            }
+            if (_coastalFoamTransform != null)
+            {
+                float breath = 1f + Mathf.Sin(_seaPhase * 1.35f) * 0.003f;
+                _coastalFoamTransform.localScale = new Vector3(breath, 1f, breath);
+                _coastalFoamTransform.position = new Vector3(0f, -0.97f + swell * 0.9f, 0f);
+            }
+
+            if (_riverSurfaceMat != null)
+            {
+                _riverSurfaceMat.SetTextureOffset("_BaseMap", new Vector2(0f, -_seaPhase * 0.24f));
+            }
+            if (_riverShimmerMat != null)
+            {
+                _riverShimmerMat.SetTextureOffset("_BaseMap", new Vector2(Mathf.Sin(_seaPhase * 0.45f) * 0.05f, -_seaPhase * 0.36f));
+            }
+            if (_oceanSurfaceMat != null)
+            {
+                _oceanSurfaceMat.SetTextureOffset("_BaseMap", new Vector2(_seaPhase * 0.032f, _seaPhase * 0.020f));
+            }
+            if (_oceanShimmerMat != null)
+            {
+                _oceanShimmerMat.SetTextureOffset("_BaseMap", new Vector2(-_seaPhase * 0.024f, _seaPhase * 0.038f));
             }
 
             for (int i = 0; i < _sailboats.Count; i++)
@@ -192,7 +230,6 @@ namespace SunnySettlers.World
         {
             Material rockLight = Palette.GetLit("CoastRockLight", Palette.GraniteLight, 0.2f, 0f, "rock");
             Material rockDark = Palette.GetLit("CoastRockDark", Palette.GraniteDark, 0.18f, 0f, "rock");
-            Material pineMat = Palette.GetLit("IsletPine", Palette.FoliageDeep, 0.22f, 0f);
             Material trunkMat = Palette.GetLit("IsletTrunk", Palette.BarkBrown, 0.18f, 0f, "wood");
             Material patchSandMat = Palette.GetLit("CoveSand", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(3f, 3f));
 
@@ -245,7 +282,15 @@ namespace SunnySettlers.World
                 new Vector3(-92f, -0.7f, 86f),
                 new Vector3(96f, -0.7f, -88f)
             };
+            Material pineDeep = Palette.GetLit("IsletPineDeep", Palette.PineDeep, 0.20f, 0f, "needles");
+            Material pineMid = Palette.GetLit("IsletPineMid", Palette.PineMid, 0.22f, 0f, "needles");
+            Material isletBark = Palette.GetLit("IsletBark", Palette.BarkDeep, 0.16f, 0f, "bark");
             Material isletGrassMat = Palette.GetLit("IsletGrass", Palette.MeadowAlt, 0.14f, 0f, "grass", null, new Vector2(2f, 2f));
+            Material foamMat = _coastalFoamMat != null ? _coastalFoamMat : Palette.GetTransparent("IsletFoam", new Color(0.96f, 0.99f, 1.0f, 0.6f), 0.45f, "water_foam", null, 2);
+
+            Mesh lhFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(7.6f, 9.8f, 0f, 32);
+            ToyTerrainMeshFactory.CreateMeshObject(parent, "LighthouseSurfFoam", lhFoam, new Vector3(lhPos.x, -0.96f, lhPos.z), Quaternion.identity, foamMat);
+
             for (int i = 0; i < islets.Length; i++)
             {
                 Vector3 ip = islets[i];
@@ -255,8 +300,22 @@ namespace SunnySettlers.World
                 Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(570 + i, 5.2f, 4.6f, 0.68f, -0.15f, 20);
                 ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletKnoll_{i}", knollMesh, ip + new Vector3(0f, 0.25f, 0f), Quaternion.Euler(0f, i * 31f, 0f), isletGrassMat);
 
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"IsletTrunk_{i}", ip + new Vector3(-1.2f, 1.6f, 0.8f), new Vector3(0.45f, 1.0f, 0.45f), Vector3.zero, trunkMat);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, $"IsletCrown_{i}", ip + new Vector3(-1.2f, 3.0f, 0.8f), new Vector3(2.4f, 2.1f, 2.4f), Vector3.zero, pineMat);
+                Mesh isoFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(6.2f, 8.4f, 0f, 28);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletSurfFoam_{i}", isoFoam, new Vector3(ip.x, -0.96f, ip.z), Quaternion.Euler(0f, i * 42f, 0f), foamMat);
+
+                // Sculpted coastal pine duo per islet
+                Vector3 pBase = ip + new Vector3(-1.3f, 0.65f, 0.9f);
+                Mesh trA = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(590 + i, 0.20f, 0.05f, 2.75f, 8, 5, 0.10f, 1.55f);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineTrunkA_{i}", trA, pBase, Quaternion.identity, isletBark);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughA0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(591 + i, 1.32f, 1.0f, 9, 0.24f), pBase + Vector3.up * 0.95f, Quaternion.Euler(0f, i * 45f, 0f), pineDeep);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughA1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(592 + i, 1.02f, 0.90f, 8, 0.20f), pBase + Vector3.up * 1.62f, Quaternion.Euler(0f, i * 85f, 0f), pineMid);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughA2_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(593 + i, 0.64f, 0.88f, 7, 0.14f), pBase + Vector3.up * 2.24f, Quaternion.Euler(0f, i * 25f, 0f), pineMid);
+
+                Vector3 pBase2 = ip + new Vector3(0.4f, 0.60f, 1.9f);
+                Mesh trB = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(595 + i, 0.15f, 0.04f, 2.0f, 7, 4, 0.08f, 1.45f);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineTrunkB_{i}", trB, pBase2, Quaternion.identity, isletBark);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughB0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(596 + i, 0.96f, 0.80f, 8, 0.20f), pBase2 + Vector3.up * 0.72f, Quaternion.Euler(0f, i * 60f, 0f), pineDeep);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughB1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(597 + i, 0.60f, 0.78f, 7, 0.15f), pBase2 + Vector3.up * 1.28f, Quaternion.Euler(0f, i * 15f, 0f), pineMid);
 
                 Mesh iBoulder = ToyTerrainMeshFactory.CreateFacetedRockMesh(580 + i, 1.45f, 1.35f, 1.25f, 0.24f, 0.33f);
                 ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletBoulder_{i}", iBoulder, ip + new Vector3(2.4f, 0.55f, -1.5f), Quaternion.Euler(0f, 30f * i, 0f), rockLight);
@@ -290,44 +349,28 @@ namespace SunnySettlers.World
             var riverRoot = new GameObject("WindingRiver").transform;
             riverRoot.SetParent(parent, false);
 
-            Material riverMat = Palette.GetLit("RiverWater", Palette.RiverTurquoise, 0.80f, 0.05f);
-            Material foamMat = Palette.GetLit("RiverFoam", Palette.WaterFoam, 0.55f, 0f);
-            Material bankMat = Palette.GetLit("RiverBankSand", Palette.SandCoast, 0.16f, 0f, "gravel", null, new Vector2(1.5f, 1.5f));
-            Material reedMat = Palette.GetLit("RiverReed", Palette.FoliageDeep, 0.22f, 0f);
+            Material riverBedMat = Palette.GetLit("RiverBed", Palette.PureWhitePreserve, 0.14f, 0f, "riverbed");
+            _riverSurfaceMat = Palette.GetTransparent("RiverSurface", new Color(0.22f, 0.74f, 0.86f, 0.78f), 0.90f, "river_surface", null, 0);
+            _riverShimmerMat = Palette.GetTransparent("RiverShimmer", new Color(0.78f, 0.97f, 1.0f, 0.24f), 0.94f, "water_surface", null, 1);
+            Material reedMat = Palette.GetLit("RiverReed", Palette.ReedGreen, 0.20f, 0f, "foliage");
+            Material cattailMat = Palette.GetLit("RiverCattail", Palette.CattailBrown, 0.16f, 0f, "bark");
+            Material wetRockMat = Palette.GetLit("RiverPebble", Palette.GraniteDark, 0.35f, 0f, "rock");
             Material plankMat = Palette.GetLit("BridgeWood", Palette.TimberLight, 0.24f, 0f, "wood");
             Material railMat = Palette.GetLit("BridgeRail", Palette.TimberDark, 0.26f, 0f, "wood");
             Material stoneMat = Palette.GetLit("BridgeStone", Palette.GraniteDark, 0.20f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
             Material stoneCapMat = Palette.GetLit("BridgeStoneCap", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
 
-            // Smooth river ribbon from NW coast to SE coast, gently offset so all 25 zone centers stay open
+            // Sample continuous centerline from NW coast to SE coast, gently offset so all 25 zone centers stay open
             Vector3 perp = new Vector3(0.7071f, 0f, 0.7071f);
-            int segments = 88;
+            int segments = 96;
+            Vector3[] riverPoints = new Vector3[segments + 1];
             for (int i = 0; i <= segments; i++)
             {
                 float t = i / (float)segments;
-                float s = Mathf.Lerp(-74f, 74f, t);
+                float s = Mathf.Lerp(-76f, 76f, t);
                 float lat = 7.4f + Mathf.Cos(s * 0.055f) * 2.4f;
                 Vector3 pos = new Vector3(s, 0f, -s) + perp * lat;
-
-                float sNext = s + 1.5f;
-                float latNext = 7.4f + Mathf.Cos(sNext * 0.055f) * 2.4f;
-                Vector3 nextPos = new Vector3(sNext, 0f, -sNext) + perp * latNext;
-                float yaw = Quaternion.LookRotation((nextPos - pos).normalized).eulerAngles.y;
-
-                // Continuous sand bank ribbon + smooth turquoise stream + foam highlights
-                ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Cube, $"Bank_{i}", pos + Vector3.up * 0.008f, new Vector3(5.6f, 0.036f, 3.2f), new Vector3(0f, yaw, 0f), bankMat);
-                ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Cube, $"Stream_{i}", pos + Vector3.up * 0.034f, new Vector3(3.9f, 0.052f, 3.0f), new Vector3(0f, yaw, 0f), riverMat);
-
-                if (i % 5 == 0)
-                {
-                    Vector3 foamOff = Quaternion.Euler(0f, yaw, 0f) * new Vector3((i % 2 == 0 ? 1.25f : -1.25f), 0.07f, 0f);
-                    ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Cube, $"Foam_{i}", pos + foamOff, new Vector3(0.24f, 0.03f, 1.4f), new Vector3(0f, yaw, 0f), foamMat);
-                }
-                if (i % 7 == 2)
-                {
-                    Vector3 reedOff = Quaternion.Euler(0f, yaw, 0f) * new Vector3(2.35f, 0.35f, 0.4f);
-                    ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Cylinder, $"Reed_{i}", pos + reedOff, new Vector3(0.10f, 0.42f, 0.10f), new Vector3(8f, yaw, 12f), reedMat);
-                }
+                riverPoints[i] = pos;
 
                 if (i % 2 == 0 && Mathf.Abs(pos.x) <= GameConfig.PlayableHalfExtent && Mathf.Abs(pos.z) <= GameConfig.PlayableHalfExtent)
                 {
@@ -335,7 +378,18 @@ namespace SunnySettlers.World
                 }
             }
 
-            // 5 Handcrafted Wooden Arch Bridges spanning across the river
+            // 1. Continuous sandy banks & stony river channel bed (opaque)
+            Mesh bedMesh = ToyTerrainMeshFactory.CreateRiverChannelMesh(riverPoints, 3.30f, 2.55f, 1.85f, 0.026f, -0.045f);
+            ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverBed", bedMesh, Vector3.zero, Quaternion.identity, riverBedMat);
+
+            // 2. Translucent animated flowing river water & specular caustic shimmer overlay
+            Mesh surfaceMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 2.26f, 0.048f, 0.014f, 0.20f);
+            ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverSurface", surfaceMesh, Vector3.zero, Quaternion.identity, _riverSurfaceMat);
+
+            Mesh shimmerMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 1.92f, 0.056f, 0.020f, 0.15f);
+            ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", shimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat);
+
+            // 5 Handcrafted Wooden Arch Bridges spanning across the river (compute exact Bridges before shore props)
             Bridges.Clear();
             float[] bridgeS = { -52f, -26f, 0f, 26f, 52f };
             for (int b = 0; b < bridgeS.Length; b++)
@@ -408,6 +462,35 @@ namespace SunnySettlers.World
                     {
                         ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cylinder, $"Post_{side}_{p}", new Vector3(x, 0.62f, p * 1.25f), new Vector3(0.16f, 0.42f, 0.16f), Vector3.zero, railMat);
                     }
+                }
+            }
+
+            // 3. Natural riverbank reed tufts, cattails & wet stream stones (kept clear of all bridges)
+            for (int i = 4; i < segments - 4; i += 4)
+            {
+                Vector3 c = riverPoints[i];
+                bool nearBridge = false;
+                for (int b = 0; b < Bridges.Count; b++)
+                {
+                    if (Vector3.Distance(c, Bridges[b].Center) < 5.6f) { nearBridge = true; break; }
+                }
+                if (nearBridge) continue;
+
+                Vector3 tan = (riverPoints[i + 1] - riverPoints[i - 1]).normalized;
+                Vector3 sideVec = new Vector3(tan.z, 0f, -tan.x);
+                float sideSign = (i % 8 == 0) ? 1f : -1f;
+                Vector3 bankSpot = c + sideVec * (sideSign * 2.42f);
+
+                Mesh reedMesh = ToyTerrainMeshFactory.CreateReedClumpMesh(820 + i, 0.34f, 0.78f, 7);
+                ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"ReedClump_{i}", reedMesh, bankSpot, Quaternion.Euler(0f, i * 47f, 0f), reedMat);
+                if (i % 8 == 4)
+                {
+                    ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Capsule, $"Cattail_{i}", bankSpot + new Vector3(0.12f, 0.68f, -0.08f), new Vector3(0.08f, 0.14f, 0.08f), new Vector3(8f, i * 22f, -6f), cattailMat);
+                }
+                if (i % 12 == 0)
+                {
+                    Mesh wetStone = ToyTerrainMeshFactory.CreateFacetedRockMesh(840 + i, 0.34f, 0.22f, 0.30f, 0.28f, 0.30f);
+                    ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"RiverStone_{i}", wetStone, c - sideVec * (sideSign * 2.08f), Quaternion.Euler(0f, i * 33f, 0f), wetRockMat);
                 }
             }
         }
@@ -775,12 +858,13 @@ namespace SunnySettlers.World
                 groves++;
             }
 
-            // Scatter scenic berry bushes, fallen logs & red-cap toy mushrooms for rich detail
-            Material bushMat = Palette.GetLit("BerryBush", Palette.BushGreen, 0.22f, 0f);
+            // Scatter scenic sculpted berry shrubs, fallen logs & red-cap toy mushrooms for rich detail
+            Material bushMat = Palette.GetLit("BerryBush", Palette.BushGreen, 0.22f, 0f, "foliage");
+            Material bushDeepMat = Palette.GetLit("BerryBushDeep", Palette.OakDeep, 0.20f, 0f, "foliage");
             Material capMat = Palette.GetLit("MushCap", Palette.MushroomRed, 0.3f, 0f);
             Material stalkMat = Palette.GetLit("MushStalk", Palette.PlasterCream, 0.2f, 0f);
             Material hayMat = Palette.GetLit("HayBale", Palette.StrawGold, 0.16f, 0f, "wood");
-            Material logMat = Palette.GetLit("FallenLog", Palette.BarkBrown, 0.20f, 0f, "wood");
+            Material logMat = Palette.GetLit("FallenLog", Palette.BarkBrown, 0.20f, 0f, "bark");
 
             int decorCount = 0;
             attempts = 0;
@@ -793,7 +877,14 @@ namespace SunnySettlers.World
                 int kind = decorCount % 4;
                 if (kind == 0)
                 {
-                    ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, "ToyBush", p + Vector3.up * 0.36f, new Vector3(0.95f, 0.72f, 0.90f), Vector3.zero, bushMat);
+                    var shrub = new GameObject("BerryShrub").transform;
+                    shrub.SetParent(parent, false);
+                    shrub.position = p;
+                    shrub.rotation = Quaternion.Euler(0f, decorCount * 47f, 0f);
+                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubA", ToyTerrainMeshFactory.CreateCanopyClusterMesh(900 + decorCount, 0.48f, 0.38f, 0.46f, 0.26f), Vector3.up * 0.24f, Quaternion.identity, bushMat);
+                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubB", ToyTerrainMeshFactory.CreateCanopyClusterMesh(950 + decorCount, 0.34f, 0.28f, 0.34f, 0.26f), new Vector3(0.28f, 0.18f, 0.18f), Quaternion.Euler(0f, 60f, 0f), bushDeepMat);
+                    ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.09f, Vector3.zero, capMat);
+                    ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.08f, Vector3.zero, capMat);
                 }
                 else if (kind == 1)
                 {

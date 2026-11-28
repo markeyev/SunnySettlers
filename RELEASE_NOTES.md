@@ -1,5 +1,15 @@
 # Sunny Settlers — Release Notes
 
+## v0.9.0 (2026-11-28)
+### Visual Overhaul — Sculpted Multi-Species Trees & Translucent Animated Water
+- **Sculpted Multi-Species Trees, Shrubs & River Flora (`ResourceNode.cs`, `ToyTerrainMeshFactory.cs`, `Palette.cs`)**:
+  - Added dedicated procedural bark (`"bark"`), multi-tone dappled leaf clusters (`"foliage"`), and diagonal evergreen needle spray (`"needles"`) textures plus rooted, tapered curved tree trunks with buttress root flares (`CreateTaperedTrunkMesh`).
+  - Replaced cylinder/sphere pines with 4-tier sculpted drooping-bough alpine spruces (`CreatePineBoughTierMesh`), and replaced sphere broadleaf trees with branching oaks and autumn maples/birches featuring 3 angled wooden boughs (`CreateBranchMesh`) and 5 faceted foliage clusters (`CreateCanopyClusterMesh`), complete with subtle live wind sway.
+  - Upgraded offshore islet trees to sculpted coastal pine duos, replaced single-sphere `ToyBush` props with multi-cluster `BerryShrub` foliage, and replaced cylinder river sticks with arched 3D reed clumps (`CreateReedClumpMesh`) and cattails along the banks.
+- **Translucent, Animated River & Coastal Ocean Water (`DioramaWorldBuilder.cs`, `Palette.cs`)**:
+  - Replaced blocky opaque `Stream_*`/`Bank_*` river cubes with a sculpted sandy/pebble channel riverbed (`CreateRiverChannelMesh`) beneath dual-layer translucent scrolling river water (`CreateRiverWaterMesh` `"river_surface"` + `"water_surface"` caustic shimmer) with frothy current edges.
+  - Replaced flat opaque `ShallowWater`/`OceanWater` slabs with a deep cobalt seabed, shallow coastal sandy shoal for turquoise shoreline lagoons, dual-layer animated ocean surface + specular caustic shimmer (`CreateWaterPlaneMesh`), and organic lacy coastal & islet surf foam (`CreateCoastalFoamMesh`, `"water_foam"`).
+
 ## v0.8.0 (2026-11-28)
 ### Visual Overhaul — Realistic Stone Structures, Continuous Roads & Organic Foundations
 - **Realistic Ashlar Masonry & Fortified Stone Architecture (`ToyBuildingFactory.cs`, `Palette.cs`)**:
