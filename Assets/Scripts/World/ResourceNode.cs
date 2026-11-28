@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using SunnySettlers.Audio;
 using SunnySettlers.Core;
 using SunnySettlers.Visuals;
 
@@ -208,6 +209,7 @@ namespace SunnySettlers.World
 
                 if (RemainingAmount <= 0)
                 {
+                    ToyAudioManager.Instance?.PlayStoneCrumble(transform.position);
                     FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, "Stone Depleted!", Palette.StoneLight, 0.9f);
                 }
                 return true;
@@ -273,6 +275,7 @@ namespace SunnySettlers.World
         private IEnumerator FellTreeRoutine()
         {
             _isFelling = true;
+            ToyAudioManager.Instance?.PlayTreeFall(transform.position);
             Vector3 fallAxis = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.right;
             yield return Ease.Tween(0.65f, t =>
             {

@@ -29,6 +29,9 @@ namespace SunnySettlers.Gameplay
         public int PlayerBuildingsBuilt { get; private set; }
         public int PlayerBattlesWon { get; private set; }
         public int PlayerAssaultsLost { get; private set; }
+        public bool IsCombatActive { get; private set; }
+        public Vector3 CombatCenter { get; private set; }
+        public int ActiveFighterCount { get; private set; }
 
         public event Action<string, bool> OnStatusToast;
 
@@ -36,6 +39,8 @@ namespace SunnySettlers.Gameplay
         private Transform _unitsRoot;
         private float _replenishTimer;
         private float _alertCheckTimer;
+        private float _lastCombatTime = -99f;
+        private Vector3 _lastCombatPos;
         private bool _matchEnded;
 
         private void Awake()
@@ -366,7 +371,15 @@ namespace SunnySettlers.Gameplay
         {
             if (_matchEnded) return;
             _matchEnded = true;
+            IsCombatActive = false;
+            ActiveFighterCount = 0;
             GameManager.Instance?.TriggerMatchEnd(playerWon);
+        }
+
+        public void NotifyCombatEvent(Vector3 worldPos)
+        {
+            _lastCombatTime = Time.time;
+            _lastCombatPos = worldPos;
         }
 
         public void DepositToKingdom(Faction faction, ResourceType res, int amount)
@@ -515,6 +528,53 @@ namespace SunnySettlers.Gameplay
             {
                 _alertCheckTimer = 0f;
                 RefreshBuildingResourceAlerts();
+            }
+
+            UpdateCombatState();
+        }
+
+        private void UpdateCombatState()
+        {
+            int fighters = 0;
+            int sampleCount = 0;
+            Vector3 accum = Vector3.zero;
+            bool assaultCombat = false;
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.IsInCombat)
+                {
+                    fighters++;
+                    accum += u.transform.position;
+                    sampleCount++;
+                }
+            }
+
+            for (int i = 0; i < ActiveAssaults.Count; i++)
+            {
+                AssaultOperation op = ActiveAssaults[i];
+                if (op == null) continue;
+                if (op.State == AssaultState.Fighting || op.State == AssaultState.DestroyingEnemyTower || op.State == AssaultState.EnemyDemolishingOurs)
+                {
+                    assaultCombat = true;
+                    accum += op.RallyPoint;
+                    sampleCount++;
+                    fighters += Mathf.Max(1, op.AliveAttackerCount + op.AliveDefenderCount);
+                }
+            }
+
+            ActiveFighterCount = fighters;
+            bool recentStrike = (Time.time - _lastCombatTime) < 4.0f;
+            IsCombatActive = assaultCombat || fighters > 0 || recentStrike;
+
+            if (sampleCount > 0)
+            {
+                CombatCenter = accum / sampleCount;
+            }
+            else if (recentStrike)
+            {
+                CombatCenter = _lastCombatPos;
             }
         }
 

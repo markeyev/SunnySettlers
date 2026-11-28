@@ -173,6 +173,7 @@ namespace SunnySettlers.Gameplay
             if (CurrentHp <= 0f)
             {
                 justDestroyed = true;
+                ToyAudioManager.Instance?.PlayBuildingCollapse(transform.position);
                 FloatingFeedback.SpawnText(transform.position + Vector3.up * 2.5f, $"{Spec.DisplayName} Destroyed!", Palette.AlertCoral, 1.1f);
                 DestroyBuilding(true);
             }
@@ -291,11 +292,13 @@ namespace SunnySettlers.Gameplay
             _towerDefenseCooldown = GameConfig.TowerArrowCooldown;
             Vector3 start = transform.position + Vector3.up * (Type == BuildingType.TownHall ? 5.2f : 4.5f);
             Vector3 end = target.transform.position + Vector3.up * 0.85f;
+            director.NotifyCombatEvent(target.transform.position);
             ToyAudioManager.Instance?.PlayBowTwang(start);
             ArrowProjectile.Spawn(start, end, 22f, () =>
             {
                 if (target != null && target.IsAlive)
                 {
+                    ToyAudioManager.Instance?.PlayArrowHit(target.transform.position);
                     target.TakeDamage(GameConfig.TowerArrowDamage, start);
                 }
             });

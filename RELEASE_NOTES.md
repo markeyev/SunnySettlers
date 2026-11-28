@@ -1,5 +1,17 @@
 # Sunny Settlers — Release Notes
 
+## v0.13.0 (2026-11-28)
+### Audio — Complete Activity Foley, Distance Attenuation, Nature Ambience & Combat-Silent Medieval Music
+- **Calm D Dorian Medieval Music & Combat Silence (`MedievalMusicSynthesizer.cs`, `ToyAudioManager.cs`, `SettlementDirector.cs`)**:
+  - Added a seamless 16-bar (`~43.6s`) D Dorian composition synthesized with ancient period instruments: plucked **Medieval Lute/Harp** arpeggios, expressive **Wooden Recorder/Flute** melody, and soft bowed **Vielle** open-fifth drone with circular hall reverb.
+  - Added real-time combat tracking (`IsCombatActive`, `CombatCenter`, `ActiveFighterCount`): whenever any fight or siege is active, medieval music swiftly fades to **complete silence (`0.0000`)**, resuming gently only after battle ends.
+- **Complete 3D Activity & Combat Foley (`ProceduralSfxSynthesizer.cs`, `SettlerUnit.cs`, `BuildingInstance.cs`, `ResourceNode.cs`, `WildlifeAgent.cs`)**:
+  - Combat cues: 3 steel **sword clash** variations, **shield parry**, 3 vocal formant-synthesized **war screams**, **soldier defeat**, **siege impact**, **building collapse**, and a spatially anchored **battle skirmish ambiance** loop during multi-soldier fights.
+  - Craft & Gathering cues: **builder hammer** (2 variations), **wood saw**, **woodcutter axe chop**, **tree falling** creak & thud, **pickaxe mining**, **stone crumble** on depletion, **hunting bow twang** & **arrow hit**, **farmer scythe-and-wheat swish**, **fishing cast** rod-whip & bobber plop, **fishing reel** river splash, and **carrier delivery** cues.
+- **Peaceful Nature Soundscape & Camera Distance Attenuation (`ToyAudioManager.cs`, `DioramaWorldBuilder.cs`, `DioramaCameraController.cs`)**:
+  - Anchored seamless 3D **flowing river** (`RiverAmbientSource`) and density-scaled **wind in tree leaves** (`ForestWindSource`) loops to the river point and forest closest to camera focus, alongside peaceful woodland **bird chirps** (robin, finch trill, thrush).
+  - Configured all `21` 3D spatial sources with `spatialBlend = 1.0` and a custom distance rolloff curve (`minDistance = 10m`, `maxDistance = 85m`): `1.00` right above a source (`<= 22m`), `~0.85` at default height (`32m`), `0.03` far across the island (`78m`), and culled beyond `85m`.
+
 ## v0.12.0 (2026-11-28)
 ### Gameplay, Ecology & Visuals — Fish Shoals, Fertile Fields, Farms, Fishermen & Realistic Deer
 - **Sparse Deer, Rare Fish Shoals & Rare Fertile Wheat Fields (`DioramaWorldBuilder.cs`, `MAP_GENERATION_BALANCE.md`)**:

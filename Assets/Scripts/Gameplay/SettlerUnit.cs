@@ -22,6 +22,7 @@ namespace SunnySettlers.Gameplay
         public float MaxHealth { get; private set; }
         public BuildingInstance HomeBuilding { get; private set; }
         public AssaultOperation AssignedAssault { get; private set; }
+        public bool IsInCombat => IsAlive && Type == UnitType.Soldier && _combatEnemy != null && _combatEnemy.IsAlive;
 
         private bool _isAssaultAttacker;
         private ToyUnitRig _rig;
@@ -137,6 +138,11 @@ namespace SunnySettlers.Gameplay
             if (!IsAlive) return;
             IsAlive = false;
             Health = 0f;
+            if (Type == UnitType.Soldier)
+            {
+                ToyAudioManager.Instance?.PlaySoldierDefeat(transform.position);
+                _director?.NotifyCombatEvent(transform.position);
+            }
             _anim.SetAction(UnitActionAnim.Die);
             FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.1f, "Defeated!", Palette.AlertCoral, 0.85f);
             StartCoroutine(CleanupDeadRoutine());
@@ -763,6 +769,9 @@ namespace SunnySettlers.Gameplay
 
             if (_combatEnemy != null && _combatEnemy.IsAlive)
             {
+                Vector3 midCombat = Vector3.Lerp(transform.position, _combatEnemy.transform.position, 0.5f);
+                _director.NotifyCombatEvent(midCombat);
+
                 float dist = Vector3.Distance(transform.position, _combatEnemy.transform.position);
                 if (dist > GameConfig.SoldierReach)
                 {
@@ -777,9 +786,10 @@ namespace SunnySettlers.Gameplay
                         _attackCooldown = GameConfig.SoldierAttackCooldown;
                         float dmg = Random.Range(GameConfig.SoldierMinDamage, GameConfig.SoldierMaxDamage);
                         _combatEnemy.TakeDamage(dmg, transform.position);
-                        ToyAudioManager.Instance?.PlaySwordClash(transform.position);
+                        ToyAudioManager.Instance?.PlaySwordClash(midCombat);
+                        if (Random.value < 0.35f) ToyAudioManager.Instance?.PlayWarScream(transform.position);
                         FloatingFeedback.SpawnBurst(
-                            Vector3.Lerp(transform.position, _combatEnemy.transform.position, 0.5f) + Vector3.up * 0.85f,
+                            midCombat + Vector3.up * 0.85f,
                             Palette.AccentGold, 6, 3.0f, 0.11f);
                     }
                 }
@@ -827,7 +837,8 @@ namespace SunnySettlers.Gameplay
                             _attackCooldown = GameConfig.SoldierAttackCooldown;
                             float dmg = Random.Range(GameConfig.SoldierMinDamage, GameConfig.SoldierMaxDamage);
                             siegeTarget.TakeSiegeDamage(dmg, transform.position, out bool destroyed);
-                            ToyAudioManager.Instance?.PlaySwordClash(siegeTarget.transform.position);
+                            ToyAudioManager.Instance?.PlaySiegeImpact(siegeTarget.transform.position);
+                            _director.NotifyCombatEvent(siegeTarget.transform.position);
                             if (destroyed)
                             {
                                 _director.NotifyBuildingDemolished(siegeTarget);
@@ -885,9 +896,15 @@ namespace SunnySettlers.Gameplay
                     FloatingFeedback.SpawnBurst(transform.position + transform.forward * 0.6f + Vector3.up * 0.4f, Palette.WheatGold, 6, 2.4f, 0.10f);
                     break;
                 case UnitActionAnim.FishCast:
-                case UnitActionAnim.FishReel:
-                    ToyAudioManager.Instance?.PlayWaterSplash(transform.position);
+                    ToyAudioManager.Instance?.PlayFishingCast(transform.position);
                     if (_fishTarget != null) _fishTarget.TriggerSplash(transform.position);
+                    break;
+                case UnitActionAnim.FishReel:
+                    ToyAudioManager.Instance?.PlayFishingReel(transform.position);
+                    if (_fishTarget != null) _fishTarget.TriggerSplash(transform.position);
+                    break;
+                case UnitActionAnim.CombatParry:
+                    ToyAudioManager.Instance?.PlayShieldParry(transform.position);
                     break;
             }
         }

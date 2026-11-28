@@ -16,6 +16,8 @@ namespace SunnySettlers.CameraRig
         private float _distance = 30f;
         private float _titleOrbitYaw = 28f;
 
+        public Vector3 FocusPoint => _focusPoint;
+
         public void FocusOn(Vector3 worldPos, float distance = 28f, float yaw = 32f, float pitch = 40f)
         {
             _focusPoint = new Vector3(worldPos.x, 0f, worldPos.z);

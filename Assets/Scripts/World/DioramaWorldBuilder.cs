@@ -431,6 +431,53 @@ namespace SunnySettlers.World
             return null;
         }
 
+        public Vector3 FindNearestRiverPoint(Vector3 pos)
+        {
+            if (_riverSamples.Count == 0) return Vector3.zero;
+            Vector3 best = _riverSamples[0];
+            float bestDistSq = float.MaxValue;
+            for (int i = 0; i < _riverSamples.Count; i++)
+            {
+                Vector3 p = _riverSamples[i];
+                float dx = p.x - pos.x;
+                float dz = p.z - pos.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = p;
+                }
+            }
+            return best;
+        }
+
+        public bool TryFindNearestTreePoint(Vector3 pos, out Vector3 nearestTree, out int treesWithin18m)
+        {
+            nearestTree = Vector3.zero;
+            treesWithin18m = 0;
+            float bestDistSq = float.MaxValue;
+            const float radiusSq = 18f * 18f;
+            bool found = false;
+
+            for (int i = 0; i < ResourceNodes.Count; i++)
+            {
+                ResourceNode node = ResourceNodes[i];
+                if (node == null || node.Type != ResourceType.Wood || !node.IsAvailable) continue;
+                Vector3 p = node.transform.position;
+                float dx = p.x - pos.x;
+                float dz = p.z - pos.z;
+                float dSq = dx * dx + dz * dz;
+                if (dSq <= radiusSq) treesWithin18m++;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    nearestTree = p;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         private void BuildCoastalCovesAndIslets(Transform parent, Material sandMat)
         {
             Material rockLight = Palette.GetLit("CoastRockLight", Palette.GraniteLight, 0.2f, 0f, "rock");
