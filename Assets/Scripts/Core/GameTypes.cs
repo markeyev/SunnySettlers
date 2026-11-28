@@ -52,7 +52,8 @@ namespace SunnySettlers.Core
         AssaultContested = 0,
         Blueprint = 1,
         UnderConstruction = 2,
-        Complete = 3
+        Complete = 3,
+        UnderDemolition = 4
     }
 
     public enum UnitActionAnim
@@ -86,9 +87,11 @@ namespace SunnySettlers.Core
     {
         Marching = 0,
         Fighting = 1,
-        WonAwaitingBuild = 2,
-        Completed = 3,
-        FailedCanceled = 4
+        DestroyingEnemyTower = 2,
+        WonAwaitingBuild = 3,
+        EnemyDemolishingOurs = 4,
+        Completed = 5,
+        FailedCanceled = 6
     }
 
     [Serializable]

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using SunnySettlers.Core;
@@ -6,13 +7,17 @@ using SunnySettlers.Visuals;
 namespace SunnySettlers.Gameplay
 {
     /// <summary>
-    /// Tracks an enemy-land Defense Tower invasion:
-    /// - Victory: unlocks tower blueprint so Carriers & Builders construct it and flip territory.
-    /// - Defeat: all attacking soldiers perish, tower blueprint cancels, and reserved resources refund!
+    /// Tracks a zone-based Defense Tower invasion:
+    /// 1. Marching -> Fighting: Attackers engage defending soldiers in the target zone.
+    /// 2. DestroyingEnemyTower: Once defenders fall, attackers must destroy the enemy tower in that zone before our Builder can start.
+    /// 3. WonAwaitingBuild: Enemy tower destroyed -> zone is neutral -> our tower blueprint unlocks and Builder/Carriers build it.
+    /// 4. EnemyDemolishingOurs: If enemy soldiers wipe out our guards before our tower completes, enemies destroy our unfinished tower and rebuild theirs if they can afford it.
     /// </summary>
     public class AssaultOperation
     {
+        public Vector2Int TargetZone { get; }
         public BuildingInstance TargetTower { get; }
+        public BuildingInstance EnemyControllingTower { get; }
         public Faction Attacker { get; }
         public Faction Defender { get; }
         public int ReservedWood { get; }
@@ -25,13 +30,17 @@ namespace SunnySettlers.Gameplay
         private float _marchTimer;
 
         public AssaultOperation(
+            Vector2Int targetZone,
             BuildingInstance targetTower,
+            BuildingInstance enemyControllingTower,
             Faction attacker,
             Faction defender,
             int reservedWood,
             int reservedStone)
         {
+            TargetZone = targetZone;
             TargetTower = targetTower;
+            EnemyControllingTower = enemyControllingTower;
             Attacker = attacker;
             Defender = defender;
             ReservedWood = reservedWood;
@@ -69,37 +78,53 @@ namespace SunnySettlers.Gameplay
         public void Evaluate(
             IReadOnlyList<SettlerUnit> allUnits,
             FactionEconomy attackerEconomy,
-            out bool didWinBattle,
-            out bool didLoseAndRefund)
+            Func<Vector3, Vector2Int> worldToZone,
+            out bool didEnemyTowerFall,
+            out bool didLoseAndRefund,
+            out bool didEnterEnemyDemolition,
+            out bool didEnemyDemolishOurs)
         {
-            didWinBattle = false;
+            didEnemyTowerFall = false;
             didLoseAndRefund = false;
+            didEnterEnemyDemolition = false;
+            didEnemyDemolishOurs = false;
 
             if (State == AssaultState.Completed || State == AssaultState.FailedCanceled) return;
 
             if (TargetTower == null || TargetTower.IsDestroyed)
             {
-                State = AssaultState.FailedCanceled;
-                return;
-            }
-
-            if (State == AssaultState.WonAwaitingBuild)
-            {
-                if (TargetTower.State == BuildingState.Complete)
+                if (State == AssaultState.EnemyDemolishingOurs)
                 {
-                    State = AssaultState.Completed;
+                    int delivW = TargetTower != null ? Mathf.Min(ReservedWood, TargetTower.DeliveredWood) : 0;
+                    int delivS = TargetTower != null ? Mathf.Min(ReservedStone, TargetTower.DeliveredStone) : 0;
+                    if (delivW > 0 || delivS > 0)
+                    {
+                        attackerEconomy.ConsumeReserved(delivW, delivS);
+                    }
+                    int wLeft = Mathf.Min(Mathf.Max(0, ReservedWood - delivW), attackerEconomy.ReservedWood);
+                    int sLeft = Mathf.Min(Mathf.Max(0, ReservedStone - delivS), attackerEconomy.ReservedStone);
+                    if (wLeft > 0 || sLeft > 0)
+                    {
+                        attackerEconomy.RefundReserved(wLeft, sLeft);
+                    }
+                    State = AssaultState.FailedCanceled;
+                    didEnemyDemolishOurs = true;
+                }
+                else
+                {
+                    State = AssaultState.FailedCanceled;
                 }
                 return;
             }
 
             _marchTimer += Time.deltaTime;
 
-            // Pull any nearby idle defender soldiers into defense automatically
+            // Rally defender soldiers near the contested zone
             for (int i = 0; i < allUnits.Count; i++)
             {
                 SettlerUnit u = allUnits[i];
                 if (u == null || !u.IsAlive || u.Type != UnitType.Soldier || u.Owner != Defender) continue;
-                if (u.AssignedAssault == null && Vector3.Distance(u.transform.position, RallyPoint) <= 26f)
+                if (u.AssignedAssault == null && Vector3.Distance(u.transform.position, RallyPoint) <= 34f)
                 {
                     u.AssignToAssault(this, false);
                     if (!Defenders.Contains(u)) Defenders.Add(u);
@@ -107,50 +132,125 @@ namespace SunnySettlers.Gameplay
             }
 
             int aliveAtk = AliveAttackerCount;
-            if (aliveAtk == 0)
+            int aliveDef = AliveDefenderCount;
+
+            // Case 1: Pre-unlock phases (Marching, Fighting, DestroyingEnemyTower)
+            if (State == AssaultState.Marching || State == AssaultState.Fighting || State == AssaultState.DestroyingEnemyTower)
             {
-                // All attacking soldiers were defeated -> cancel tower and refund escrowed resources!
-                State = AssaultState.FailedCanceled;
-                attackerEconomy.RefundReserved(ReservedWood, ReservedStone);
-                FloatingFeedback.SpawnText(
-                    RallyPoint + Vector3.up * 2.4f,
-                    $"Attack Failed! +{ReservedWood}W +{ReservedStone}S Refunded",
-                    Palette.AccentGold,
-                    1.15f);
-                TargetTower.DestroyBuilding(true);
-                didLoseAndRefund = true;
+                if (aliveAtk == 0)
+                {
+                    State = AssaultState.FailedCanceled;
+                    attackerEconomy.RefundReserved(ReservedWood, ReservedStone);
+                    FloatingFeedback.SpawnText(
+                        RallyPoint + Vector3.up * 2.4f,
+                        $"Attack Failed! +{ReservedWood}W +{ReservedStone}S Refunded",
+                        Palette.AccentGold,
+                        1.1f);
+                    TargetTower.DestroyBuilding(true);
+                    didLoseAndRefund = true;
+                    return;
+                }
+
+                if (State == AssaultState.Marching)
+                {
+                    for (int i = 0; i < Attackers.Count; i++)
+                    {
+                        SettlerUnit a = Attackers[i];
+                        if (a != null && a.IsAlive && (worldToZone(a.transform.position) == TargetZone || Vector3.Distance(a.transform.position, RallyPoint) <= 10f))
+                        {
+                            State = AssaultState.Fighting;
+                            break;
+                        }
+                    }
+                }
+
+                if (State == AssaultState.Fighting && _marchTimer > 1.0f && aliveDef == 0)
+                {
+                    if (EnemyControllingTower != null && !EnemyControllingTower.IsDestroyed)
+                    {
+                        State = AssaultState.DestroyingEnemyTower;
+                        FloatingFeedback.SpawnText(
+                            EnemyControllingTower.transform.position + Vector3.up * 2.6f,
+                            "Sieging Enemy Tower!",
+                            Palette.AccentGold,
+                            1.05f);
+                    }
+                    else
+                    {
+                        UnlockOurTowerBuild(out didEnemyTowerFall);
+                    }
+                    return;
+                }
+
+                if (State == AssaultState.DestroyingEnemyTower)
+                {
+                    if (EnemyControllingTower == null || EnemyControllingTower.IsDestroyed)
+                    {
+                        UnlockOurTowerBuild(out didEnemyTowerFall);
+                    }
+                    else if (aliveDef > 0)
+                    {
+                        // Enemy reinforcements arrived while sieging their tower
+                        State = AssaultState.Fighting;
+                    }
+                }
                 return;
             }
 
-            // Check if any attacker has reached the contested tower site
-            bool anyAttackerAtSite = false;
-            for (int i = 0; i < Attackers.Count; i++)
+            // Case 2: WonAwaitingBuild (Enemy tower is gone, Builder/Carriers building ours while attackers guard)
+            if (State == AssaultState.WonAwaitingBuild)
             {
-                SettlerUnit a = Attackers[i];
-                if (a != null && a.IsAlive && Vector3.Distance(a.transform.position, RallyPoint) <= 6.0f)
+                if (TargetTower.State == BuildingState.Complete)
                 {
-                    anyAttackerAtSite = true;
-                    break;
+                    State = AssaultState.Completed;
+                    return;
+                }
+
+                // Counter-capture! If our guarding soldiers are wiped out by enemy soldiers before tower finishes,
+                // enemies start destroying our unfinished tower!
+                if (aliveAtk == 0 && aliveDef > 0)
+                {
+                    State = AssaultState.EnemyDemolishingOurs;
+                    TargetTower.MarkUnderDemolition();
+                    FloatingFeedback.SpawnText(
+                        RallyPoint + Vector3.up * 2.5f,
+                        "Guards Lost! Enemy Destroying Tower!",
+                        Palette.AlertCoral,
+                        1.1f);
+                    didEnterEnemyDemolition = true;
+                }
+                return;
+            }
+
+            // Case 3: EnemyDemolishingOurs
+            if (State == AssaultState.EnemyDemolishingOurs)
+            {
+                if (TargetTower == null || TargetTower.IsDestroyed)
+                {
+                    attackerEconomy.RefundReserved(
+                        Mathf.Max(0, ReservedWood - TargetTower.DeliveredWood),
+                        Mathf.Max(0, ReservedStone - TargetTower.DeliveredStone));
+                    State = AssaultState.FailedCanceled;
+                    didEnemyDemolishOurs = true;
+                }
+                else if (aliveDef == 0 && aliveAtk > 0)
+                {
+                    // Attacker rescued the site before demolition finished
+                    State = AssaultState.WonAwaitingBuild;
                 }
             }
+        }
 
-            if (anyAttackerAtSite && State == AssaultState.Marching)
-            {
-                State = AssaultState.Fighting;
-            }
-
-            if (State == AssaultState.Fighting && _marchTimer > 1.2f && AliveDefenderCount == 0)
-            {
-                // Defenders wiped out (or none defending) -> victory! Unlock tower construction!
-                State = AssaultState.WonAwaitingBuild;
-                TargetTower.BeginBuildFromAssault();
-                FloatingFeedback.SpawnText(
-                    RallyPoint + Vector3.up * 2.5f,
-                    "Land Cleared! Building Tower!",
-                    Palette.ValidMint,
-                    1.15f);
-                didWinBattle = true;
-            }
+        private void UnlockOurTowerBuild(out bool didEnemyTowerFall)
+        {
+            State = AssaultState.WonAwaitingBuild;
+            TargetTower.BeginBuildFromAssault();
+            FloatingFeedback.SpawnText(
+                RallyPoint + Vector3.up * 2.5f,
+                "Enemy Tower Fallen! Building Ours!",
+                Palette.ValidMint,
+                1.1f);
+            didEnemyTowerFall = true;
         }
     }
 }

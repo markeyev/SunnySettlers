@@ -58,7 +58,7 @@ namespace SunnySettlers.Core
             State = GameState.Playing;
             ToyAudioManager.Instance?.SetPausedDuck(false);
             GameShellUI.Instance?.SyncState(GameState.Playing);
-            GameShellUI.Instance?.ShowToast("Place houses with [1-5]. Place [5] Defense Tower on Red Land to invade!", false);
+            GameShellUI.Instance?.ShowToast("Zones: [5] Defense Tower claims adjacent Neutral zones or invades Enemy zones (1 tower/zone). [4] Barracks turns 3F+1W into Soldiers.", false);
         }
 
         public void TogglePause()

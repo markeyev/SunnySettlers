@@ -9,16 +9,20 @@ namespace SunnySettlers.Core
     public static class GameConfig
     {
         public const float IslandHalfExtent = 42f;
-        public const float PlayableHalfExtent = 37f;
-        public const float TerritoryCellSize = 2f;
-        public const int TerritoryGridCount = 42; // 42 * 2 = 84m
+        public const float PlayableHalfExtent = 36f;
 
-        public static readonly Vector3 BlueTownHallPos = new Vector3(-21f, 0f, -17f);
-        public static readonly Vector3 RedTownHallPos = new Vector3(21f, 0f, 17f);
+        // Discrete 3 x 3 = 9 Zones (each 24m x 24m across [-36, +36])
+        public const int ZoneGridCount = 3;
+        public const float ZoneSize = 24f;
+        public const float ZoneOrigin = -36f;
+        public const int TotalZones = ZoneGridCount * ZoneGridCount;
+
+        public static readonly Vector3 BlueTownHallPos = new Vector3(-24f, 0f, -24f);
+        public static readonly Vector3 RedTownHallPos = new Vector3(24f, 0f, 24f);
 
         public const int StartingWood = 10;
         public const int StartingStone = 8;
-        public const int StartingFood = 6;
+        public const int StartingFood = 5;
 
         public const int StartingCarriers = 3;
         public const int StartingBuilders = 2;
@@ -26,20 +30,21 @@ namespace SunnySettlers.Core
 
         public const int MaxCarriersPerFaction = 5;
         public const int MaxBuildersPerFaction = 3;
-        public const int MaxSoldiersPerFaction = 10;
+        public const int MaxSoldiersPerFaction = 8;
 
         public const int SoldierTrainWoodCost = 1;
-        public const int SoldierTrainFoodCost = 2;
-        public const float SoldierTrainDuration = 8.0f;
+        public const int SoldierTrainFoodCost = 3;
+        public const float SoldierTrainDuration = 22.0f;
 
         public const float SoldierMaxHp = 100f;
-        public const float SoldierMinDamage = 19f;
-        public const float SoldierMaxDamage = 25f;
-        public const float SoldierAttackCooldown = 0.95f;
+        public const float SoldierMinDamage = 14f;
+        public const float SoldierMaxDamage = 18f;
+        public const float SoldierAttackCooldown = 1.15f;
         public const float SoldierReach = 1.75f;
-        public const float SoldierMoveSpeed = 4.5f;
+        public const float SoldierMoveSpeed = 4.2f;
+        public const float UnfinishedTowerDemolitionHp = 90f;
 
-        public const float WorkerMoveSpeed = 4.2f;
+        public const float WorkerMoveSpeed = 4.0f;
         public const float HunterStalkRange = 8.0f;
 
         public static readonly BuildingType[] BuildableOrder =
@@ -64,11 +69,11 @@ namespace SunnySettlers.Core
                     StoneCost = 0,
                     FoodCost = 0,
                     FootprintRadius = 4.2f,
-                    TerritoryRadius = 17.5f,
+                    TerritoryRadius = 0f,
                     BuildWorkSeconds = 12f,
-                    MaxHp = 400f,
+                    MaxHp = 320f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Heart of your kingdom. Stores all Wood, Stone & Food."
+                    ShortSummary = "Heart of your kingdom. Controls Zone (0,0) and stores resources."
                 }
             },
             {
@@ -122,7 +127,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.0f,
                     MaxHp = 150f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Sends a bow Hunter to stalk deer for Food."
+                    ShortSummary = "Hunts deer in own or unowned zones only for Food."
                 }
             },
             {
@@ -137,10 +142,10 @@ namespace SunnySettlers.Core
                     FoodCost = 0,
                     FootprintRadius = 3.0f,
                     TerritoryRadius = 0f,
-                    BuildWorkSeconds = 8.5f,
+                    BuildWorkSeconds = 9.0f,
                     MaxHp = 220f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Trains Soldiers using 2 Food + 1 Wood."
+                    ShortSummary = "Trains 1 Soldier every 22s using 3 Food + 1 Wood."
                 }
             },
             {
@@ -154,11 +159,11 @@ namespace SunnySettlers.Core
                     StoneCost = 3,
                     FoodCost = 0,
                     FootprintRadius = 2.2f,
-                    TerritoryRadius = 13.5f,
-                    BuildWorkSeconds = 8.0f,
-                    MaxHp = 240f,
+                    TerritoryRadius = 0f,
+                    BuildWorkSeconds = 9.0f,
+                    MaxHp = 180f,
                     CanPlaceOnEnemyLand = true,
-                    ShortSummary = "Expands borders. Place on Enemy Land to launch Army Assault!"
+                    ShortSummary = "1 per Zone. Place in adjacent Neutral or Enemy zone to claim!"
                 }
             }
         };

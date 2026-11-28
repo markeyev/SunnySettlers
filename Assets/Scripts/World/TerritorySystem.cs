@@ -7,16 +7,22 @@ using SunnySettlers.Visuals;
 namespace SunnySettlers.World
 {
     /// <summary>
-    /// Owns the 42x42 territory grid, renders wooden border posts & glowing perimeter bands,
-    /// and validates placement rules including enemy-land Defense Tower assaults.
+    /// Owns the discrete 3x3 (9-zone) territory grid.
+    /// Whoever controls the completed Defense Tower (or Town Hall) in a zone owns the zone.
+    /// Enforces max 1 tower per zone, orthogonal adjacency expansion, and crisp 9-zone borders.
     /// </summary>
     public class TerritorySystem : MonoBehaviour
     {
-        private readonly Faction[,] _grid = new Faction[GameConfig.TerritoryGridCount, GameConfig.TerritoryGridCount];
+        private readonly Faction[,] _zoneOwners = new Faction[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly BuildingInstance[,] _zoneControllers = new BuildingInstance[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly bool[,] _zoneContested = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+
         private Transform _borderVisualRoot;
 
-        public float BluePercent { get; private set; }
-        public float RedPercent { get; private set; }
+        public int BlueZoneCount { get; private set; }
+        public int RedZoneCount { get; private set; }
+        public float BluePercent => (BlueZoneCount / (float)GameConfig.TotalZones) * 100f;
+        public float RedPercent => (RedZoneCount / (float)GameConfig.TotalZones) * 100f;
 
         public void Initialize()
         {
@@ -24,76 +30,123 @@ namespace SunnySettlers.World
             _borderVisualRoot.SetParent(transform, false);
         }
 
-        public void Recalculate(IReadOnlyList<BuildingInstance> buildings)
+        public Vector2Int WorldToZone(Vector3 worldPos)
         {
-            int n = GameConfig.TerritoryGridCount;
-            float cell = GameConfig.TerritoryCellSize;
-            float origin = -GameConfig.IslandHalfExtent;
+            int gx = Mathf.FloorToInt((worldPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize);
+            int gz = Mathf.FloorToInt((worldPos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize);
+            gx = Mathf.Clamp(gx, 0, GameConfig.ZoneGridCount - 1);
+            gz = Mathf.Clamp(gz, 0, GameConfig.ZoneGridCount - 1);
+            return new Vector2Int(gx, gz);
+        }
 
-            int blueCount = 0;
-            int redCount = 0;
+        public bool IsInsidePlayableZones(Vector3 worldPos)
+        {
+            return Mathf.Abs(worldPos.x) <= GameConfig.PlayableHalfExtent
+                && Mathf.Abs(worldPos.z) <= GameConfig.PlayableHalfExtent;
+        }
 
-            for (int gx = 0; gx < n; gx++)
+        public Vector3 GetZoneCenter(Vector2Int zone)
+        {
+            float cx = GameConfig.ZoneOrigin + (zone.x + 0.5f) * GameConfig.ZoneSize;
+            float cz = GameConfig.ZoneOrigin + (zone.y + 0.5f) * GameConfig.ZoneSize;
+            return new Vector3(cx, 0f, cz);
+        }
+
+        public Faction GetZoneOwner(Vector2Int zone)
+        {
+            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
             {
-                for (int gz = 0; gz < n; gz++)
-                {
-                    float wx = origin + (gx + 0.5f) * cell;
-                    float wz = origin + (gz + 0.5f) * cell;
-                    Vector3 pos = new Vector3(wx, 0f, wz);
-
-                    // Outside playable island grass plateau stays None
-                    if (Mathf.Abs(wx) > GameConfig.PlayableHalfExtent + 1f || Mathf.Abs(wz) > GameConfig.PlayableHalfExtent + 1f)
-                    {
-                        _grid[gx, gz] = Faction.None;
-                        continue;
-                    }
-
-                    Faction bestFaction = Faction.None;
-                    float bestScore = float.MinValue;
-
-                    for (int i = 0; i < buildings.Count; i++)
-                    {
-                        BuildingInstance b = buildings[i];
-                        if (b == null || b.State != BuildingState.Complete) continue;
-
-                        BuildingSpec spec = GameConfig.GetSpec(b.Type);
-                        if (spec.TerritoryRadius <= 0f) continue;
-
-                        float dist = Vector3.Distance(pos, b.transform.position);
-                        if (dist <= spec.TerritoryRadius)
-                        {
-                            // Tie-break closer/newer territory sources cleanly
-                            float score = (spec.TerritoryRadius - dist) + (b.Type == BuildingType.DefenseTower ? 0.25f : 0f);
-                            if (score > bestScore)
-                            {
-                                bestScore = score;
-                                bestFaction = b.Owner;
-                            }
-                        }
-                    }
-
-                    _grid[gx, gz] = bestFaction;
-                    if (bestFaction == Faction.Blue) blueCount++;
-                    else if (bestFaction == Faction.Red) redCount++;
-                }
+                return Faction.None;
             }
-
-            float totalPlayable = Mathf.Max(1, (n - 4) * (n - 4));
-            BluePercent = (blueCount / totalPlayable) * 100f;
-            RedPercent = (redCount / totalPlayable) * 100f;
-
-            RebuildBorderMarkers();
+            return _zoneOwners[zone.x, zone.y];
         }
 
         public Faction GetOwnerAt(Vector3 worldPos)
         {
-            int gx = Mathf.FloorToInt((worldPos.x + GameConfig.IslandHalfExtent) / GameConfig.TerritoryCellSize);
-            int gz = Mathf.FloorToInt((worldPos.z + GameConfig.IslandHalfExtent) / GameConfig.TerritoryCellSize);
-            if (gx < 0 || gz < 0 || gx >= GameConfig.TerritoryGridCount || gz >= GameConfig.TerritoryGridCount)
+            if (!IsInsidePlayableZones(worldPos)) return Faction.None;
+            return GetZoneOwner(WorldToZone(worldPos));
+        }
+
+        public BuildingInstance GetZoneController(Vector2Int zone)
+        {
+            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
             {
-                return Faction.None;
+                return null;
             }
-            return _grid[gx, gz];
+            return _zoneControllers[zone.x, zone.y];
+        }
+
+        public bool IsZoneAdjacentToFaction(Vector2Int zone, Faction faction)
+        {
+            int[] dx = { -1, 1, 0, 0 };
+            int[] dz = { 0, 0, -1, 1 };
+            for (int i = 0; i < 4; i++)
+            {
+                int nx = zone.x + dx[i];
+                int nz = zone.y + dz[i];
+                if (nx < 0 || nz < 0 || nx >= GameConfig.ZoneGridCount || nz >= GameConfig.ZoneGridCount) continue;
+                if (_zoneOwners[nx, nz] == faction) return true;
+            }
+            return false;
+        }
+
+        public void Recalculate(IReadOnlyList<BuildingInstance> buildings, IReadOnlyList<AssaultOperation> assaults = null)
+        {
+            int n = GameConfig.ZoneGridCount;
+            for (int x = 0; x < n; x++)
+            {
+                for (int z = 0; z < n; z++)
+                {
+                    _zoneOwners[x, z] = Faction.None;
+                    _zoneControllers[x, z] = null;
+                    _zoneContested[x, z] = false;
+                }
+            }
+
+            if (buildings != null)
+            {
+                for (int i = 0; i < buildings.Count; i++)
+                {
+                    BuildingInstance b = buildings[i];
+                    if (b == null || b.IsDestroyed || b.State != BuildingState.Complete) continue;
+                    if (b.Type != BuildingType.TownHall && b.Type != BuildingType.DefenseTower) continue;
+
+                    Vector2Int zc = WorldToZone(b.transform.position);
+                    // Completed TownHall or DefenseTower controls its zone
+                    if (_zoneControllers[zc.x, zc.y] == null || b.Type == BuildingType.DefenseTower)
+                    {
+                        _zoneOwners[zc.x, zc.y] = b.Owner;
+                        _zoneControllers[zc.x, zc.y] = b;
+                    }
+                }
+            }
+
+            if (assaults != null)
+            {
+                for (int i = 0; i < assaults.Count; i++)
+                {
+                    AssaultOperation op = assaults[i];
+                    if (op == null || op.State == AssaultState.Completed || op.State == AssaultState.FailedCanceled) continue;
+                    Vector2Int zc = op.TargetZone;
+                    if (zc.x >= 0 && zc.y >= 0 && zc.x < n && zc.y < n)
+                    {
+                        _zoneContested[zc.x, zc.y] = true;
+                    }
+                }
+            }
+
+            BlueZoneCount = 0;
+            RedZoneCount = 0;
+            for (int x = 0; x < n; x++)
+            {
+                for (int z = 0; z < n; z++)
+                {
+                    if (_zoneOwners[x, z] == Faction.Blue) BlueZoneCount++;
+                    else if (_zoneOwners[x, z] == Faction.Red) RedZoneCount++;
+                }
+            }
+
+            RebuildBorderMarkers();
         }
 
         public bool IsValidBuildSpot(
@@ -101,6 +154,7 @@ namespace SunnySettlers.World
             Faction builderFaction,
             Vector3 worldPos,
             IReadOnlyList<BuildingInstance> buildings,
+            IReadOnlyList<AssaultOperation> assaults,
             out bool isEnemyLandAssault,
             out string reason)
         {
@@ -108,64 +162,126 @@ namespace SunnySettlers.World
             reason = "";
 
             BuildingSpec spec = GameConfig.GetSpec(type);
-            float bound = GameConfig.PlayableHalfExtent - spec.FootprintRadius;
-            if (Mathf.Abs(worldPos.x) > bound || Mathf.Abs(worldPos.z) > bound)
+            float outerBound = GameConfig.PlayableHalfExtent - spec.FootprintRadius - 0.5f;
+            if (Mathf.Abs(worldPos.x) > outerBound || Mathf.Abs(worldPos.z) > outerBound)
             {
                 reason = "Too close to island coast!";
                 return false;
             }
 
-            // Clearance against existing buildings
-            for (int i = 0; i < buildings.Count; i++)
+            Vector2Int zone = WorldToZone(worldPos);
+            Vector3 zCenter = GetZoneCenter(zone);
+            float halfZone = GameConfig.ZoneSize * 0.5f - spec.FootprintRadius - 0.6f;
+            if (Mathf.Abs(worldPos.x - zCenter.x) > halfZone || Mathf.Abs(worldPos.z - zCenter.z) > halfZone)
             {
-                BuildingInstance b = buildings[i];
-                if (b == null) continue;
-                float minDist = spec.FootprintRadius + GameConfig.GetSpec(b.Type).FootprintRadius + 1.1f;
-                Vector3 delta = worldPos - b.transform.position;
-                delta.y = 0f;
-                if (delta.magnitude < minDist)
+                reason = "Keep inside zone borders (away from seam)!";
+                return false;
+            }
+
+            // Footprint clearance against existing buildings
+            if (buildings != null)
+            {
+                for (int i = 0; i < buildings.Count; i++)
                 {
-                    reason = "Too close to another building!";
-                    return false;
+                    BuildingInstance b = buildings[i];
+                    if (b == null || b.IsDestroyed) continue;
+                    float minDist = spec.FootprintRadius + GameConfig.GetSpec(b.Type).FootprintRadius + 1.2f;
+                    Vector3 delta = worldPos - b.transform.position;
+                    delta.y = 0f;
+                    if (delta.magnitude < minDist)
+                    {
+                        reason = "Too close to another building!";
+                        return false;
+                    }
                 }
             }
 
-            Faction landOwner = GetOwnerAt(worldPos);
+            Faction zoneOwner = GetZoneOwner(zone);
             Faction enemyFaction = builderFaction == Faction.Blue ? Faction.Red : Faction.Blue;
 
-            if (landOwner == builderFaction)
+            if (type != BuildingType.DefenseTower)
             {
-                return true;
+                if (zoneOwner == builderFaction)
+                {
+                    return true;
+                }
+                reason = zoneOwner == enemyFaction
+                    ? $"Zone ({zone.x},{zone.y}) is Enemy land! Conquer it with a Defense Tower first."
+                    : $"Zone ({zone.x},{zone.y}) is unowned! Claim it with a Defense Tower first.";
+                return false;
             }
 
-            if (type == BuildingType.DefenseTower && landOwner == enemyFaction)
+            // Defense Tower strict 1-per-zone & adjacent expansion rules:
+            if (zoneOwner == builderFaction)
+            {
+                reason = $"You already control Zone ({zone.x},{zone.y}) (1 tower max per zone)!";
+                return false;
+            }
+
+            // Reject if builder already has a DefenseTower / blueprint / assault inside this zone
+            if (buildings != null)
+            {
+                for (int i = 0; i < buildings.Count; i++)
+                {
+                    BuildingInstance b = buildings[i];
+                    if (b == null || b.IsDestroyed) continue;
+                    if (WorldToZone(b.transform.position) != zone) continue;
+                    if (b.Owner == builderFaction && (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall))
+                    {
+                        reason = $"Only 1 Defense Tower allowed in Zone ({zone.x},{zone.y})!";
+                        return false;
+                    }
+                }
+            }
+
+            if (assaults != null)
+            {
+                for (int i = 0; i < assaults.Count; i++)
+                {
+                    AssaultOperation op = assaults[i];
+                    if (op == null || op.State == AssaultState.Completed || op.State == AssaultState.FailedCanceled) continue;
+                    if (op.TargetZone == zone)
+                    {
+                        reason = $"Zone ({zone.x},{zone.y}) already has an active siege!";
+                        return false;
+                    }
+                }
+            }
+
+            if (!IsZoneAdjacentToFaction(zone, builderFaction))
+            {
+                reason = $"Zone ({zone.x},{zone.y}) is too far — expand into an adjacent zone!";
+                return false;
+            }
+
+            // Check if an enemy controlling structure or unfinished enemy tower is inside this zone
+            BuildingInstance enemyTowerInZone = FindEnemyTowerOrHallInZone(zone, enemyFaction, buildings);
+            if (zoneOwner == enemyFaction || enemyTowerInZone != null)
             {
                 isEnemyLandAssault = true;
                 return true;
             }
 
-            if (type == BuildingType.DefenseTower && landOwner == Faction.None)
-            {
-                // Allow Defense Tower to expand into neutral frontier if within 11m of friendly territory
-                for (int i = 0; i < buildings.Count; i++)
-                {
-                    BuildingInstance b = buildings[i];
-                    if (b == null || b.Owner != builderFaction || b.State != BuildingState.Complete) continue;
-                    BuildingSpec bSpec = GameConfig.GetSpec(b.Type);
-                    if (bSpec.TerritoryRadius <= 0f) continue;
-                    if (Vector3.Distance(worldPos, b.transform.position) <= bSpec.TerritoryRadius + 8.5f)
-                    {
-                        return true;
-                    }
-                }
-                reason = "Place Watchtower near your border or on Enemy Land to attack!";
-                return false;
-            }
+            // Unowned adjacent neutral zone with no enemy tower -> peaceful claim!
+            return true;
+        }
 
-            reason = landOwner == enemyFaction
-                ? "Enemy land! Only a Defense Tower can invade enemy land."
-                : "Must build inside your kingdom's border!";
-            return false;
+        public BuildingInstance FindEnemyTowerOrHallInZone(Vector2Int zone, Faction enemyFaction, IReadOnlyList<BuildingInstance> buildings)
+        {
+            if (buildings == null) return null;
+            BuildingInstance best = null;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                BuildingInstance b = buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != enemyFaction) continue;
+                if (WorldToZone(b.transform.position) != zone) continue;
+                if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
+                {
+                    if (b.State == BuildingState.Complete) return b;
+                    if (best == null) best = b;
+                }
+            }
+            return best;
         }
 
         private void RebuildBorderMarkers()
@@ -176,46 +292,54 @@ namespace SunnySettlers.World
                 Destroy(_borderVisualRoot.GetChild(i).gameObject);
             }
 
-            int n = GameConfig.TerritoryGridCount;
-            float cell = GameConfig.TerritoryCellSize;
-            float origin = -GameConfig.IslandHalfExtent;
-
             Material blueBand = Palette.GetUnlit("BlueBorder", Palette.TeamBlue);
             Material redBand = Palette.GetUnlit("RedBorder", Palette.TeamRed);
+            Material neutralBand = Palette.GetLit("NeutralBorder", Palette.StoneLight, 0.15f, 0f);
+            Material contestedBand = Palette.GetUnlit("ContestedBorder", Palette.AccentGold);
             Material postMat = Palette.GetLit("BorderPost", Palette.TimberDark, 0.2f, 0f, "wood");
 
-            int postCounter = 0;
-            for (int gx = 0; gx < n; gx++)
+            int n = GameConfig.ZoneGridCount;
+            float size = GameConfig.ZoneSize;
+            float half = size * 0.5f;
+
+            // Draw crisp inner grid lines for neutral vs owned zones
+            for (int x = 0; x < n; x++)
             {
-                for (int gz = 0; gz < n; gz++)
+                for (int z = 0; z < n; z++)
                 {
-                    Faction owner = _grid[gx, gz];
-                    if (owner == Faction.None) continue;
+                    Vector3 center = GetZoneCenter(new Vector2Int(x, z));
+                    Faction owner = _zoneOwners[x, z];
+                    bool contested = _zoneContested[x, z];
 
-                    Material bandMat = owner == Faction.Blue ? blueBand : redBand;
-                    float cx = origin + (gx + 0.5f) * cell;
-                    float cz = origin + (gz + 0.5f) * cell;
+                    Material bandMat = contested ? contestedBand
+                        : owner == Faction.Blue ? blueBand
+                        : owner == Faction.Red ? redBand
+                        : neutralBand;
 
-                    bool edgeN = gz + 1 >= n || _grid[gx, gz + 1] != owner;
-                    bool edgeS = gz - 1 < 0 || _grid[gx, gz - 1] != owner;
-                    bool edgeE = gx + 1 >= n || _grid[gx + 1, gz] != owner;
-                    bool edgeW = gx - 1 < 0 || _grid[gx - 1, gz] != owner;
+                    float inset = owner == Faction.None && !contested ? 0.0f : 0.22f;
+                    float edgeThickness = owner == Faction.None && !contested ? 0.14f : 0.24f;
+                    float edgeHeight = owner == Faction.None && !contested ? 0.04f : 0.12f;
+                    float edgeLen = size - inset * 2f;
 
-                    if (edgeN) AddBorderEdge(new Vector3(cx, 0.08f, cz + cell * 0.48f), new Vector3(cell + 0.1f, 0.10f, 0.18f), bandMat, postMat, ++postCounter);
-                    if (edgeS) AddBorderEdge(new Vector3(cx, 0.08f, cz - cell * 0.48f), new Vector3(cell + 0.1f, 0.10f, 0.18f), bandMat, postMat, ++postCounter);
-                    if (edgeE) AddBorderEdge(new Vector3(cx + cell * 0.48f, 0.08f, cz), new Vector3(0.18f, 0.10f, cell + 0.1f), bandMat, postMat, ++postCounter);
-                    if (edgeW) AddBorderEdge(new Vector3(cx - cell * 0.48f, 0.08f, cz), new Vector3(0.18f, 0.10f, cell + 0.1f), bandMat, postMat, ++postCounter);
+                    // North, South, East, West edges of this zone
+                    AddZoneEdge(center + new Vector3(0f, edgeHeight * 0.5f, half - inset), new Vector3(edgeLen, edgeHeight, edgeThickness), bandMat, postMat, owner != Faction.None || contested, true);
+                    AddZoneEdge(center + new Vector3(0f, edgeHeight * 0.5f, -half + inset), new Vector3(edgeLen, edgeHeight, edgeThickness), bandMat, postMat, owner != Faction.None || contested, true);
+                    AddZoneEdge(center + new Vector3(half - inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
+                    AddZoneEdge(center + new Vector3(-half + inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
                 }
             }
         }
 
-        private void AddBorderEdge(Vector3 pos, Vector3 scale, Material bandMat, Material postMat, int index)
+        private void AddZoneEdge(Vector3 centerPos, Vector3 scale, Material bandMat, Material postMat, bool addPosts, bool alongX)
         {
-            ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cube, "BorderBand", pos, scale, Vector3.zero, bandMat);
-            if (index % 3 == 0)
+            ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cube, "ZoneBorder", centerPos, scale, Vector3.zero, bandMat);
+            if (!addPosts) return;
+
+            for (int p = -1; p <= 1; p++)
             {
-                ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cylinder, "BorderPost", pos + Vector3.up * 0.28f, new Vector3(0.16f, 0.30f, 0.16f), Vector3.zero, postMat);
-                ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Sphere, "BorderCap", pos + Vector3.up * 0.62f, Vector3.one * 0.22f, Vector3.zero, bandMat);
+                Vector3 offset = alongX ? new Vector3(p * 8f, 0f, 0f) : new Vector3(0f, 0f, p * 8f);
+                ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cylinder, "BorderPost", centerPos + offset + Vector3.up * 0.28f, new Vector3(0.18f, 0.30f, 0.18f), Vector3.zero, postMat);
+                ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Sphere, "BorderCap", centerPos + offset + Vector3.up * 0.62f, Vector3.one * 0.24f, Vector3.zero, bandMat);
             }
         }
     }

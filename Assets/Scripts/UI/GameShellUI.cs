@@ -30,6 +30,7 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _stoneText;
         private TextMeshProUGUI _foodText;
         private TextMeshProUGUI _soldiersText;
+        private TextMeshProUGUI _armyGrowthText;
         private TextMeshProUGUI _villagersText;
         private TextMeshProUGUI _territoryText;
         private Image _blueTerritoryFill;
@@ -191,8 +192,9 @@ namespace SunnySettlers.UI
             _stoneText = CreateResourceChip(topBar.transform, "StoneChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Stone), "STONE", -330f);
             _foodText = CreateResourceChip(topBar.transform, "FoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Food), "FOOD", -190f);
 
-            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "ARMY: 2", 18, Palette.TeamBlueLight, TextAlignmentOptions.Left, new Vector2(-30f, 0f), new Vector2(140f, 36f));
-            _villagersText = CreateText(topBar.transform, "VillagersCount", "FOLK: 3", 18, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(95f, 0f), new Vector2(130f, 36f));
+            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "ARMY: 2/8", 16, Palette.TeamBlueLight, TextAlignmentOptions.Left, new Vector2(-38f, 10f), new Vector2(148f, 24f));
+            _armyGrowthText = CreateText(topBar.transform, "ArmyGrowthStatus", "Build [4] Barracks", 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(-38f, -11f), new Vector2(180f, 20f));
+            _villagersText = CreateText(topBar.transform, "VillagersCount", "FOLK: 5", 16, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(105f, 0f), new Vector2(110f, 36f));
 
             // Territory Tug-of-War Bar
             var terrBg = CreatePanel("TerritoryBarBg", topBar.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(230f, 22f), new Vector2(275f, -10f), Palette.ShadowSlate);
@@ -211,7 +213,7 @@ namespace SunnySettlers.UI
             _redTerritoryFill.fillMethod = Image.FillMethod.Horizontal;
             _redTerritoryFill.fillOrigin = 1;
 
-            _territoryText = CreateText(topBar.transform, "TerritoryLabel", "LAND 15% vs 15%", 14, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(275f, 14f), new Vector2(230f, 24f));
+            _territoryText = CreateText(topBar.transform, "TerritoryLabel", "ZONES 1 vs 1", 14, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(275f, 14f), new Vector2(230f, 24f));
 
             // Speed & Pause Buttons
             var speedBtn = CreateButton(topBar.transform, "SpeedButton", "1x", new Vector2(0.5f, 0.5f), new Vector2(58f, 40f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
@@ -292,8 +294,11 @@ namespace SunnySettlers.UI
             string cost = $"{spec.WoodCost}W" + (spec.StoneCost > 0 ? $"  {spec.StoneCost}S" : "");
             CreateText(cardObj.transform, "Cost", cost, 14, Palette.RoofTerracotta, TextAlignmentOptions.Left, new Vector2(30f, -6f), new Vector2(102f, 24f));
 
-            string roleHint = bType == BuildingType.DefenseTower ? "Invade Enemy!" : "Build House";
-            CreateText(cardObj.transform, "Hint", roleHint, 11, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(30f, -27f), new Vector2(102f, 20f));
+            string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adjacent"
+                : bType == BuildingType.Barracks ? "3F+1W -> Soldier"
+                : bType == BuildingType.HunterLodge ? "Hunts own/free"
+                : "Build House";
+            CreateText(cardObj.transform, "Hint", roleHint, 10, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(30f, -27f), new Vector2(108f, 20f));
         }
 
         private TextMeshProUGUI CreateResourceChip(Transform parent, string name, Sprite icon, string label, float xPos)
@@ -461,15 +466,16 @@ namespace SunnySettlers.UI
 
             int soldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
             int totalFolk = _director.CountUnits(Faction.Blue);
-            _soldiersText.text = $"ARMY: {soldiers}";
+            _soldiersText.text = $"ARMY: {soldiers}/{GameConfig.MaxSoldiersPerFaction}";
+            if (_armyGrowthText != null) _armyGrowthText.text = _director.GetArmyGrowthStatusText(Faction.Blue);
             _villagersText.text = $"FOLK: {totalFolk - soldiers}";
 
-            float bluePct = _director.Territory.BluePercent;
-            float redPct = _director.Territory.RedPercent;
-            float sum = Mathf.Max(1f, bluePct + redPct);
-            _blueTerritoryFill.fillAmount = bluePct / sum;
-            _redTerritoryFill.fillAmount = redPct / sum;
-            _territoryText.text = $"LAND {bluePct:F0}% vs {redPct:F0}%";
+            int blueZones = _director.Territory.BlueZoneCount;
+            int redZones = _director.Territory.RedZoneCount;
+            float sum = Mathf.Max(1f, blueZones + redZones);
+            _blueTerritoryFill.fillAmount = blueZones / sum;
+            _redTerritoryFill.fillAmount = redZones / sum;
+            _territoryText.text = $"ZONES {blueZones} vs {redZones} (of {GameConfig.TotalZones})";
 
             if (_speedBtnLabel != null && GameManager.Instance != null)
             {

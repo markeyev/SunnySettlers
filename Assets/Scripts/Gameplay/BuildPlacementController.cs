@@ -166,8 +166,9 @@ namespace SunnySettlers.Gameplay
 
             BuildingType bType = SelectedType.Value;
             BuildingSpec spec = GameConfig.GetSpec(bType);
+            Vector2Int zone = _director.Territory.WorldToZone(hitPos);
 
-            bool validSpot = _director.Territory.IsValidBuildSpot(bType, Faction.Blue, hitPos, _director.Buildings, out bool isAssault, out string reason);
+            bool validSpot = _director.Territory.IsValidBuildSpot(bType, Faction.Blue, hitPos, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out string reason);
             bool canAfford = _director.BlueEconomy.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
             bool hasSoldiers = !isAssault || _director.GetAvailableSoldiers(Faction.Blue).Count > 0;
 
@@ -176,9 +177,10 @@ namespace SunnySettlers.Gameplay
 
             if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (!validSpot) HoverStatusText = reason;
-            else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack enemy land!";
-            else if (isAssault) HoverStatusText = $"CLICK TO INVADE WITH ARMY! ({_director.GetAvailableSoldiers(Faction.Blue).Count} Soldiers ready)";
-            else HoverStatusText = $"Click to place {spec.DisplayName}";
+            else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
+            else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({_director.GetAvailableSoldiers(Faction.Blue).Count} ready)";
+            else if (bType == BuildingType.DefenseTower) HoverStatusText = $"Click to claim Neutral Zone ({zone.x},{zone.y})";
+            else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);
             if (_previewRenderers != null)

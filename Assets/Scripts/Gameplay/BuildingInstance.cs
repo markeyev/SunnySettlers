@@ -26,7 +26,9 @@ namespace SunnySettlers.Gameplay
 
         public float BuildProgress { get; private set; }
         public float CurrentHp { get; private set; }
+        public float MaxHp { get; private set; }
         public bool IsDestroyed { get; private set; }
+        public Vector2Int ZoneCoord { get; set; }
 
         // Production output queue waiting for Carrier pickup
         public ResourceType OutputType { get; private set; }
@@ -44,6 +46,9 @@ namespace SunnySettlers.Gameplay
         private BuildingVisualRefs _visuals;
         private int _lastStageIndex = -1;
         private float _animPhase;
+        private GameObject _hpBarRoot;
+        private Transform _hpBarFill;
+        private Camera _mainCam;
 
         public bool NeedsWoodDelivery =>
             (State == BuildingState.Blueprint || State == BuildingState.UnderConstruction)
@@ -73,7 +78,8 @@ namespace SunnySettlers.Gameplay
             transform.position = pos;
             RequiredWood = Spec.WoodCost;
             RequiredStone = Spec.StoneCost;
-            CurrentHp = Spec.MaxHp;
+            MaxHp = initialState == BuildingState.Complete ? Spec.MaxHp : GameConfig.UnfinishedTowerDemolitionHp;
+            CurrentHp = MaxHp;
 
             if (type == BuildingType.Woodcutter) OutputType = ResourceType.Wood;
             else if (type == BuildingType.StoneQuarry) OutputType = ResourceType.Stone;
@@ -132,8 +138,58 @@ namespace SunnySettlers.Gameplay
         {
             if (State != BuildingState.AssaultContested) return;
             State = BuildingState.Blueprint;
+            MaxHp = GameConfig.UnfinishedTowerDemolitionHp;
+            CurrentHp = MaxHp;
             RefreshStageVisuals(true);
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 1.0f, Palette.ValidMint, 14, 3.8f, 0.18f);
+        }
+
+        public void MarkUnderDemolition()
+        {
+            if (IsDestroyed || State == BuildingState.Complete) return;
+            State = BuildingState.UnderDemolition;
+            MaxHp = GameConfig.UnfinishedTowerDemolitionHp;
+            CurrentHp = MaxHp;
+            UpdateHpBarVisual();
+        }
+
+        public void TakeSiegeDamage(float dmg, Vector3 fromPos, out bool justDestroyed)
+        {
+            justDestroyed = false;
+            if (IsDestroyed) return;
+
+            CurrentHp = Mathf.Max(0f, CurrentHp - dmg);
+            UpdateHpBarVisual();
+
+            Color burstColor = Type == BuildingType.TownHall || Type == BuildingType.DefenseTower ? Palette.StoneLight : Palette.TimberLight;
+            FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 1.3f, burstColor, 7, 3.0f, 0.15f);
+
+            if (CurrentHp <= 0f)
+            {
+                justDestroyed = true;
+                FloatingFeedback.SpawnText(transform.position + Vector3.up * 2.5f, $"{Spec.DisplayName} Destroyed!", Palette.AlertCoral, 1.1f);
+                DestroyBuilding(true);
+            }
+        }
+
+        private void UpdateHpBarVisual()
+        {
+            if (_hpBarRoot == null)
+            {
+                _hpBarRoot = new GameObject("SiegeHpBar");
+                _hpBarRoot.transform.SetParent(transform, false);
+                _hpBarRoot.transform.localPosition = new Vector3(0f, Type == BuildingType.TownHall ? 6.8f : (Type == BuildingType.DefenseTower ? 6.2f : 3.6f), 0f);
+
+                ToyBuildingFactory.AddPart(_hpBarRoot.transform, PrimitiveType.Cube, "Bg", Vector3.zero, new Vector3(2.2f, 0.24f, 0.10f), Vector3.zero, Palette.GetUnlit("HpBg", Palette.ShadowSlate));
+                _hpBarFill = ToyBuildingFactory.AddPart(_hpBarRoot.transform, PrimitiveType.Cube, "Fill", new Vector3(0f, 0f, -0.02f), new Vector3(2.08f, 0.16f, 0.10f), Vector3.zero, Palette.GetUnlit("HpFill", Palette.GetFactionColor(Owner))).transform;
+            }
+
+            float ratio = Mathf.Clamp01(CurrentHp / Mathf.Max(1f, MaxHp));
+            if (_hpBarFill != null)
+            {
+                _hpBarFill.localScale = new Vector3(Mathf.Max(0.02f, 2.08f * ratio), 0.16f, 0.10f);
+                _hpBarFill.localPosition = new Vector3(-(1f - ratio) * 1.04f, 0f, -0.02f);
+            }
         }
 
         public bool AdvanceBuildWork(float deltaWorkSeconds, out bool justCompleted)
@@ -150,6 +206,9 @@ namespace SunnySettlers.Gameplay
             if (BuildProgress >= 1f)
             {
                 State = BuildingState.Complete;
+                MaxHp = Spec.MaxHp;
+                CurrentHp = MaxHp;
+                if (_hpBarRoot != null) _hpBarRoot.SetActive(false);
                 RefreshStageVisuals(true);
                 FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 1.8f, Palette.AccentGold, 18, 4.5f, 0.20f);
                 FloatingFeedback.SpawnText(transform.position + Vector3.up * 2.2f, $"{Spec.DisplayName} Built!", Palette.GetFactionColor(Owner, true), 1.05f);
@@ -276,6 +335,12 @@ namespace SunnySettlers.Gameplay
         {
             if (_visuals == null || IsDestroyed) return;
             _animPhase += Time.deltaTime;
+
+            if (_hpBarRoot != null && _hpBarRoot.activeSelf)
+            {
+                if (_mainCam == null) _mainCam = Camera.main;
+                if (_mainCam != null) _hpBarRoot.transform.rotation = Quaternion.LookRotation(_hpBarRoot.transform.position - _mainCam.transform.position);
+            }
 
             if (_visuals.PennantPivot != null)
             {

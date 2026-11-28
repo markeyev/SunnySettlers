@@ -199,7 +199,8 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.MoveToTarget)
             {
-                if (_haulSourceBuilding == null || _haulTargetBuilding == null || _haulTargetBuilding.IsDestroyed)
+                if (_haulSourceBuilding == null || _haulTargetBuilding == null || _haulTargetBuilding.IsDestroyed
+                    || (_deliveringToConstruction && _haulTargetBuilding.State == BuildingState.UnderDemolition))
                 {
                     CancelHaulJob();
                     return;
@@ -224,7 +225,8 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.ReturnHome)
             {
-                if (_haulTargetBuilding == null || _haulTargetBuilding.IsDestroyed)
+                if (_haulTargetBuilding == null || _haulTargetBuilding.IsDestroyed
+                    || (_deliveringToConstruction && _haulTargetBuilding.State == BuildingState.UnderDemolition))
                 {
                     CancelHaulJob();
                     return;
@@ -291,7 +293,7 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            if (_buildTarget == null || _buildTarget.IsDestroyed || _buildTarget.State == BuildingState.Complete)
+            if (_buildTarget == null || _buildTarget.IsDestroyed || _buildTarget.State == BuildingState.Complete || _buildTarget.State == BuildingState.UnderDemolition)
             {
                 _buildTarget = null;
                 _phase = SubPhase.Idle;
@@ -429,7 +431,7 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.Idle)
             {
-                _huntTarget = _director.FindNearestWildlife(transform.position);
+                _huntTarget = _director.FindNearestWildlife(Owner, transform.position);
                 if (_huntTarget != null)
                 {
                     _arrowShotFired = false;
@@ -470,6 +472,13 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
+                if (!_director.CanHuntAt(Owner, _huntTarget.transform.position))
+                {
+                    _huntTarget = null;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
                 float dist = Vector3.Distance(transform.position, _huntTarget.transform.position);
                 if (dist <= GameConfig.HunterStalkRange)
                 {
@@ -485,8 +494,9 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.PerformAction)
             {
-                if (_huntTarget == null)
+                if (_huntTarget == null || !_director.CanHuntAt(Owner, _huntTarget.transform.position))
                 {
+                    _huntTarget = null;
                     _phase = SubPhase.Idle;
                     return;
                 }
@@ -571,9 +581,51 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            // If assigned to an active assault (attacking or defending), march to rally point!
+            // If assigned to an active assault (attacking or defending)
             if (AssignedAssault != null)
             {
+                // Siege target: attackers demolish enemy tower before building; defenders demolish unfinished attacker tower on counter-capture
+                BuildingInstance siegeTarget = null;
+                if (_isAssaultAttacker && AssignedAssault.State == AssaultState.DestroyingEnemyTower)
+                {
+                    siegeTarget = AssignedAssault.EnemyControllingTower;
+                }
+                else if (!_isAssaultAttacker && AssignedAssault.State == AssaultState.EnemyDemolishingOurs)
+                {
+                    siegeTarget = AssignedAssault.TargetTower;
+                }
+
+                if (siegeTarget != null && !siegeTarget.IsDestroyed)
+                {
+                    float standOff = siegeTarget.Spec.FootprintRadius + 1.15f;
+                    Vector3 toUnit = transform.position - siegeTarget.transform.position;
+                    toUnit.y = 0f;
+                    if (toUnit.sqrMagnitude < 0.01f) toUnit = Quaternion.Euler(0f, (_unitSeed % 6) * 60f, 0f) * Vector3.forward;
+                    Vector3 attackPos = siegeTarget.transform.position + toUnit.normalized * standOff;
+
+                    if (Vector3.Distance(transform.position, siegeTarget.transform.position) > standOff + 0.8f)
+                    {
+                        MoveTowards(attackPos, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
+                    }
+                    else
+                    {
+                        FaceTarget(siegeTarget.transform.position, dt);
+                        _anim.SetAction(UnitActionAnim.CombatSlash);
+                        if (_attackCooldown <= 0f)
+                        {
+                            _attackCooldown = GameConfig.SoldierAttackCooldown;
+                            float dmg = Random.Range(GameConfig.SoldierMinDamage, GameConfig.SoldierMaxDamage);
+                            siegeTarget.TakeSiegeDamage(dmg, transform.position, out bool destroyed);
+                            ToyAudioManager.Instance?.PlaySwordClash(siegeTarget.transform.position);
+                            if (destroyed)
+                            {
+                                _director.NotifyBuildingDemolished(siegeTarget);
+                            }
+                        }
+                    }
+                    return;
+                }
+
                 Vector3 rally = AssignedAssault.RallyPoint;
                 Vector3 offset = Quaternion.Euler(0f, (_unitSeed % 6) * 60f, 0f) * Vector3.forward * 2.3f;
                 Vector3 targetSpot = rally + offset;

@@ -114,33 +114,33 @@ namespace SunnySettlers.World
             var nodesRoot = new GameObject("ResourceNodes").transform;
             nodesRoot.SetParent(parent, false);
 
-            // Guarantee starter trees and stones inside BOTH Blue & Red starting territories!
+            // Guarantee starter trees and stones cleanly inside BOTH Heartland zones (-24,-24) and (+24,+24)!
             Vector3[] guaranteedBlueTrees =
             {
-                GameConfig.BlueTownHallPos + new Vector3(-9f, 0f, 5f),
-                GameConfig.BlueTownHallPos + new Vector3(-11f, 0f, -2f),
-                GameConfig.BlueTownHallPos + new Vector3(-5f, 0f, 10f),
-                GameConfig.BlueTownHallPos + new Vector3(4f, 0f, -11f),
-                GameConfig.BlueTownHallPos + new Vector3(-10f, 0f, -9f),
+                GameConfig.BlueTownHallPos + new Vector3(-7f, 0f, 5f),
+                GameConfig.BlueTownHallPos + new Vector3(-8f, 0f, -3f),
+                GameConfig.BlueTownHallPos + new Vector3(-3f, 0f, 8f),
+                GameConfig.BlueTownHallPos + new Vector3(6f, 0f, -7f),
+                GameConfig.BlueTownHallPos + new Vector3(-8f, 0f, -8f),
             };
             Vector3[] guaranteedRedTrees =
             {
-                GameConfig.RedTownHallPos + new Vector3(9f, 0f, -5f),
-                GameConfig.RedTownHallPos + new Vector3(11f, 0f, 2f),
-                GameConfig.RedTownHallPos + new Vector3(5f, 0f, -10f),
-                GameConfig.RedTownHallPos + new Vector3(-4f, 0f, 11f),
-                GameConfig.RedTownHallPos + new Vector3(10f, 0f, 9f),
+                GameConfig.RedTownHallPos + new Vector3(7f, 0f, -5f),
+                GameConfig.RedTownHallPos + new Vector3(8f, 0f, 3f),
+                GameConfig.RedTownHallPos + new Vector3(3f, 0f, -8f),
+                GameConfig.RedTownHallPos + new Vector3(-6f, 0f, 7f),
+                GameConfig.RedTownHallPos + new Vector3(8f, 0f, 8f),
             };
             Vector3[] guaranteedStones =
             {
-                GameConfig.BlueTownHallPos + new Vector3(8f, 0f, -8f),
-                GameConfig.BlueTownHallPos + new Vector3(-12f, 0f, 8f),
-                GameConfig.RedTownHallPos + new Vector3(-8f, 0f, 8f),
-                GameConfig.RedTownHallPos + new Vector3(12f, 0f, -8f),
-                new Vector3(0f, 0f, -12f),
-                new Vector3(0f, 0f, 12f),
-                new Vector3(-14f, 0f, 16f),
-                new Vector3(14f, 0f, -16f)
+                GameConfig.BlueTownHallPos + new Vector3(7f, 0f, -4f),
+                GameConfig.BlueTownHallPos + new Vector3(-7f, 0f, 8f),
+                GameConfig.RedTownHallPos + new Vector3(-7f, 0f, 4f),
+                GameConfig.RedTownHallPos + new Vector3(7f, 0f, -8f),
+                new Vector3(0f, 0f, -24f),
+                new Vector3(0f, 0f, 24f),
+                new Vector3(-24f, 0f, 0f),
+                new Vector3(24f, 0f, 0f)
             };
 
             foreach (Vector3 pos in guaranteedBlueTrees) SpawnTree(nodesRoot, pos);
@@ -211,14 +211,15 @@ namespace SunnySettlers.World
 
             Vector3[] glades =
             {
-                new Vector3(-14f, 0f, 8f),
-                new Vector3(-6f, 0f, -28f),
-                new Vector3(-28f, 0f, 4f),
-                new Vector3(0f, 0f, -4f),
-                new Vector3(3f, 0f, 5f),
-                new Vector3(14f, 0f, -8f),
-                new Vector3(28f, 0f, -4f),
-                new Vector3(8f, 0f, 28f)
+                new Vector3(-22f, 0f, 2f),   // Neutral Zone (0,1)
+                new Vector3(-2f, 0f, -22f),  // Neutral Zone (1,0)
+                new Vector3(-24f, 0f, 22f),  // Neutral Zone (0,2)
+                new Vector3(-3f, 0f, -3f),   // Center Zone (1,1)
+                new Vector3(4f, 0f, 5f),     // Center Zone (1,1)
+                new Vector3(22f, 0f, -22f),  // Neutral Zone (2,0)
+                new Vector3(22f, 0f, -2f),   // Neutral Zone (2,1)
+                new Vector3(2f, 0f, 22f),    // Neutral Zone (1,2)
+                new Vector3(29f, 0f, 18f)    // Inside Red Zone (2,2) to test Hunter zone restriction!
             };
 
             for (int i = 0; i < glades.Length; i++)
