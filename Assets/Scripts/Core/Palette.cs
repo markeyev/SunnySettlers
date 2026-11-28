@@ -79,6 +79,19 @@ namespace SunnySettlers.Core
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>();
         private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>();
 
+        private static Material _baseLit;
+        private static Material _baseLitEmissive;
+        private static Material _baseLitTransparent;
+        private static Material _baseUnlit;
+
+        public static void SetBaseMaterials(Material lit, Material litEmissive, Material litTransparent, Material unlit)
+        {
+            if (lit != null) _baseLit = lit;
+            if (litEmissive != null) _baseLitEmissive = litEmissive;
+            if (litTransparent != null) _baseLitTransparent = litTransparent;
+            if (unlit != null) _baseUnlit = unlit;
+        }
+
         public static Color Hex(string hex)
         {
             if (ColorUtility.TryParseHtmlString(hex, out Color parsed))
@@ -109,7 +122,7 @@ namespace SunnySettlers.Core
                 return cached;
             }
 
-            Material mat = CreateBaseUrpLitMaterial();
+            Material mat = CreateBaseUrpLitMaterial(emission.HasValue, false);
             mat.name = $"M_{key}";
             mat.SetColor("_BaseColor", color);
             mat.SetFloat("_Smoothness", smoothness);
@@ -122,6 +135,10 @@ namespace SunnySettlers.Core
                 {
                     mat.SetTexture("_BaseMap", tex);
                 }
+            }
+            else
+            {
+                mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
             }
 
             if (emission.HasValue)
@@ -142,14 +159,24 @@ namespace SunnySettlers.Core
                 return cached;
             }
 
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null)
+            Material template = _baseUnlit != null ? _baseUnlit : Resources.Load<Material>("BaseMaterials/BaseUrpUnlit");
+            Material mat;
+            if (template != null)
             {
-                Debug.LogError("[Palette] Could not find Universal Render Pipeline/Unlit shader.");
-                return GetLit(key, color, 0f, 0f);
+                _baseUnlit = template;
+                mat = new Material(template);
+            }
+            else
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+                if (shader == null)
+                {
+                    Debug.LogError("[Palette] Could not find Universal Render Pipeline/Unlit shader.");
+                    return GetLit(key, color, 0f, 0f);
+                }
+                mat = new Material(shader);
             }
 
-            Material mat = new Material(shader);
             mat.name = $"M_Unlit_{key}";
             mat.SetColor("_BaseColor", color);
             MaterialCache[cacheKey] = mat;
@@ -164,7 +191,7 @@ namespace SunnySettlers.Core
                 return cached;
             }
 
-            Material mat = CreateBaseUrpLitMaterial();
+            Material mat = CreateBaseUrpLitMaterial(false, true);
             mat.name = $"M_Trans_{key}";
             mat.SetFloat("_Surface", 1f);
             mat.SetFloat("_Blend", 0f);
@@ -188,8 +215,31 @@ namespace SunnySettlers.Core
             TextureCache.Clear();
         }
 
-        private static Material CreateBaseUrpLitMaterial()
+        private static Material CreateBaseUrpLitMaterial(bool emissive, bool transparent)
         {
+            Material template = null;
+            if (transparent)
+            {
+                template = _baseLitTransparent != null ? _baseLitTransparent : Resources.Load<Material>("BaseMaterials/BaseUrpLitTransparent");
+                if (template != null) _baseLitTransparent = template;
+            }
+            else if (emissive)
+            {
+                template = _baseLitEmissive != null ? _baseLitEmissive : Resources.Load<Material>("BaseMaterials/BaseUrpLitEmissive");
+                if (template != null) _baseLitEmissive = template;
+            }
+
+            if (template == null)
+            {
+                template = _baseLit != null ? _baseLit : Resources.Load<Material>("BaseMaterials/BaseUrpLit");
+                if (template != null) _baseLit = template;
+            }
+
+            if (template != null)
+            {
+                return new Material(template);
+            }
+
             RenderPipelineAsset rp = GraphicsSettings.currentRenderPipeline;
             if (rp != null && rp.defaultMaterial != null)
             {

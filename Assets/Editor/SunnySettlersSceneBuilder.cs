@@ -11,10 +11,17 @@ namespace SunnySettlers.Editor
 {
     public static class SunnySettlersSceneBuilder
     {
+        public static void BuildAndSaveSceneBatch()
+        {
+            string summary = BuildAndSaveScene();
+            Debug.Log($"[SunnySettlersSceneBuilder] {summary}");
+        }
+
         [MenuItem("SunnySettlers/Build & Save Main Scene")]
         public static string BuildAndSaveScene()
         {
             Directory.CreateDirectory("Assets/Materials");
+            Directory.CreateDirectory("Assets/Resources/BaseMaterials");
             Directory.CreateDirectory("Assets/Settings");
             Directory.CreateDirectory("Assets/Scenes");
 
@@ -38,15 +45,54 @@ namespace SunnySettlers.Editor
                 EditorUtility.SetDirty(urpAsset);
             }
 
-            // 2. Create & save custom Palette Skybox material
+            // 2. Create & save custom Palette Skybox + Base URP Materials (so builds never strip shaders)
             Shader skyShader = Shader.Find("SunnySettlers/SunnyToySkybox");
+            string skyPath = "Assets/Materials/SunnyToySkybox.mat";
+            if (AssetDatabase.LoadAssetAtPath<Material>(skyPath) != null) AssetDatabase.DeleteAsset(skyPath);
             Material skyMat = new Material(skyShader);
             skyMat.SetColor("_ZenithColor", Palette.SkyZenith);
             skyMat.SetColor("_HorizonColor", Palette.SkyHorizon);
             skyMat.SetColor("_GroundColor", Palette.MeadowAlt);
             skyMat.SetColor("_SunColor", Palette.SunWarm);
             skyMat.SetVector("_SunDir", new Vector4(0.45f, 0.72f, 0.35f, 0f));
-            AssetDatabase.CreateAsset(skyMat, "Assets/Materials/SunnyToySkybox.mat");
+            AssetDatabase.CreateAsset(skyMat, skyPath);
+
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            Shader urpUnlit = Shader.Find("Universal Render Pipeline/Unlit");
+
+            Material baseLit = SaveBaseMaterial("Assets/Resources/BaseMaterials/BaseUrpLit.mat", urpLit, mat =>
+            {
+                mat.SetColor("_BaseColor", Palette.PureWhitePreserve);
+                mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+                mat.SetFloat("_Smoothness", 0.28f);
+            });
+
+            Material baseLitEmissive = SaveBaseMaterial("Assets/Resources/BaseMaterials/BaseUrpLitEmissive.mat", urpLit, mat =>
+            {
+                mat.SetColor("_BaseColor", Palette.WindowWarm);
+                mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", Palette.WindowWarm * 0.5f);
+            });
+
+            Material baseLitTransparent = SaveBaseMaterial("Assets/Resources/BaseMaterials/BaseUrpLitTransparent.mat", urpLit, mat =>
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetFloat("_AlphaClip", 0f);
+                mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.renderQueue = (int)RenderQueue.Transparent;
+                mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.5f));
+            });
+
+            Material baseUnlit = SaveBaseMaterial("Assets/Resources/BaseMaterials/BaseUrpUnlit.mat", urpUnlit, mat =>
+            {
+                mat.SetColor("_BaseColor", Palette.TeamBlue);
+            });
 
             // 3. Create & save Volume Profile (ACES Tonemapping, Bloom, Vignette, ColorAdjustments)
             string profilePath = "Assets/Settings/SunnyDioramaVolumeProfile.asset";
@@ -79,11 +125,13 @@ namespace SunnySettlers.Editor
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+            VolumeProfile loadedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
+            Material loadedSkyMat = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
 
             // 4. Author clean MainGame.unity scene
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            RenderSettings.skybox = skyMat;
+            RenderSettings.skybox = loadedSkyMat;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Palette.AmbientSky;
             RenderSettings.ambientEquatorColor = Palette.AmbientEquator;
@@ -103,7 +151,7 @@ namespace SunnySettlers.Editor
             var volObj = new GameObject("GlobalVolume");
             var vol = volObj.AddComponent<Volume>();
             vol.isGlobal = true;
-            vol.sharedProfile = profile;
+            vol.sharedProfile = loadedProfile;
 
             // Main Camera
             var camObj = new GameObject("Main Camera");
@@ -114,9 +162,15 @@ namespace SunnySettlers.Editor
             var camData = camObj.AddComponent<UniversalAdditionalCameraData>();
             camData.renderPostProcessing = true;
 
-            // Bootstrap
+            // Bootstrap + wire serialized base URP materials so player builds never strip shaders
             var bootObj = new GameObject("GameBootstrap");
-            bootObj.AddComponent<SceneBootstrap>();
+            var bootComp = bootObj.AddComponent<SceneBootstrap>();
+            var so = new SerializedObject(bootComp);
+            so.FindProperty("baseLitMaterial").objectReferenceValue = baseLit;
+            so.FindProperty("baseLitEmissiveMaterial").objectReferenceValue = baseLitEmissive;
+            so.FindProperty("baseLitTransparentMaterial").objectReferenceValue = baseLitTransparent;
+            so.FindProperty("baseUnlitMaterial").objectReferenceValue = baseUnlit;
+            so.ApplyModifiedPropertiesWithoutUndo();
 
             string scenePath = "Assets/Scenes/MainGame.unity";
             EditorSceneManager.SaveScene(scene, scenePath);
@@ -138,6 +192,19 @@ namespace SunnySettlers.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             return $"Built {scenePath} | Quality={QualitySettings.names[QualitySettings.GetQualityLevel()]}";
+        }
+
+        private static Material SaveBaseMaterial(string assetPath, Shader shader, System.Action<Material> configure)
+        {
+            if (AssetDatabase.LoadAssetAtPath<Material>(assetPath) != null)
+            {
+                AssetDatabase.DeleteAsset(assetPath);
+            }
+            var mat = new Material(shader);
+            configure?.Invoke(mat);
+            AssetDatabase.CreateAsset(mat, assetPath);
+            AssetDatabase.SaveAssets();
+            return AssetDatabase.LoadAssetAtPath<Material>(assetPath);
         }
     }
 }

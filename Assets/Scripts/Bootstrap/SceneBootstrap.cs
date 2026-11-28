@@ -17,8 +17,15 @@ namespace SunnySettlers.Bootstrap
     /// </summary>
     public class SceneBootstrap : MonoBehaviour
     {
+        [SerializeField] private Material baseLitMaterial;
+        [SerializeField] private Material baseLitEmissiveMaterial;
+        [SerializeField] private Material baseLitTransparentMaterial;
+        [SerializeField] private Material baseUnlitMaterial;
+
         private void Awake()
         {
+            Palette.SetBaseMaterials(baseLitMaterial, baseLitEmissiveMaterial, baseLitTransparentMaterial, baseUnlitMaterial);
+
             EnsureAtmosphereDefaults();
             EnsureMainCamera();
             EnsureEventSystem();
