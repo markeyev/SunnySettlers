@@ -66,24 +66,53 @@ namespace SunnySettlers.World
             _baseScale = Vector3.one * scale;
             _visualRoot.localScale = _baseScale;
 
-            Material rockLight = Palette.GetLit("OutcropLight", Palette.StoneLight, 0.22f, 0f, "stone");
-            Material rockDark = Palette.GetLit("OutcropDark", Palette.StoneDark, 0.18f, 0f, "stone");
-            Material limeMat = Palette.GetLit("OutcropLime", Palette.LimestoneSlab, 0.20f, 0f, "stone");
-            Material rubbleMat = Palette.GetLit("OutcropRubble", Palette.RubbleGrey, 0.14f, 0f, "stone");
+            int seed = Mathf.Abs(Mathf.RoundToInt(transform.position.x * 31f + transform.position.z * 17f)) + stoneAmount * 7;
 
-            // Permanent excavated stone pad remains visible once quarry is mined dry
-            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cylinder, "RubbleBase", new Vector3(0f, 0.06f, 0f), new Vector3(2.35f, 0.12f, 2.20f), Vector3.zero, rubbleMat);
-            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RubbleChipA", new Vector3(-0.72f, 0.14f, -0.58f), new Vector3(0.32f, 0.16f, 0.28f), new Vector3(4f, 22f, -5f), rockDark);
-            ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RubbleChipB", new Vector3(0.74f, 0.13f, 0.56f), new Vector3(0.28f, 0.14f, 0.30f), new Vector3(-6f, 40f, 8f), limeMat);
+            Material graniteLight = Palette.GetLit("OutcropGraniteLight", Palette.GraniteLight, 0.22f, 0f, "rock");
+            Material graniteMid = Palette.GetLit("OutcropGraniteMid", Palette.GraniteMid, 0.20f, 0f, "rock");
+            Material graniteDark = Palette.GetLit("OutcropGraniteDark", Palette.GraniteDark, 0.16f, 0f, "rock");
+            Material sandstone = Palette.GetLit("OutcropSandstone", Palette.SandstoneWarm, 0.18f, 0f, "rock");
+            Material mossRock = Palette.GetLit("OutcropMoss", Palette.GraniteMoss, 0.16f, 0f, "rock");
+            Material gravelMat = Palette.GetLit("OutcropGravel", Palette.GraniteDark, 0.10f, 0f, "gravel");
 
-            // 6 progressive granite blocks hidden one by one as the finite deposit is depleted
+            // Permanent irregular crushed-stone quarry floor + angular scree wedges (no round disc)
+            Mesh floorMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(seed, 1.48f, 1.32f, 0.036f, -0.025f, 18);
+            ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "QuarryFloor", floorMesh, Vector3.zero, Quaternion.identity, gravelMat);
+
+            for (int c = 0; c < 5; c++)
+            {
+                float ang = (c / 5f) * Mathf.PI * 2f + 0.35f;
+                Vector3 chipPos = new Vector3(Mathf.Cos(ang) * 0.92f, 0f, Mathf.Sin(ang) * 0.86f);
+                Mesh chipMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 40 + c, 0.26f, 0.17f, 0.22f, 0.26f, 0.32f);
+                ToyTerrainMeshFactory.CreateMeshObject(
+                    _visualRoot,
+                    $"ScreeChip_{c}",
+                    chipMesh,
+                    chipPos,
+                    Quaternion.Euler(0f, c * 68f + (seed % 45), 0f),
+                    c % 2 == 0 ? graniteDark : sandstone);
+            }
+
+            // 6 interlocking sculpted granite crags & boulders depleted one by one (index 5 -> 0)
             _rockChunks = new Transform[6];
-            _rockChunks[0] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk0", new Vector3(-0.56f, 0.34f, -0.32f), new Vector3(0.76f, 0.60f, 0.72f), new Vector3(8f, 18f, -6f), rockLight).transform;
-            _rockChunks[1] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk1", new Vector3(0.58f, 0.32f, -0.38f), new Vector3(0.74f, 0.56f, 0.68f), new Vector3(14f, -22f, 8f), limeMat).transform;
-            _rockChunks[2] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk2", new Vector3(-0.48f, 0.38f, 0.44f), new Vector3(0.82f, 0.68f, 0.78f), new Vector3(-12f, 40f, 14f), rockDark).transform;
-            _rockChunks[3] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk3", new Vector3(0.46f, 0.42f, 0.38f), new Vector3(0.86f, 0.76f, 0.80f), new Vector3(10f, 52f, -9f), rockLight).transform;
-            _rockChunks[4] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk4", new Vector3(-0.08f, 0.62f, -0.04f), new Vector3(1.10f, 0.92f, 1.04f), new Vector3(6f, 14f, -4f), rockDark).transform;
-            _rockChunks[5] = ToyBuildingFactory.AddPart(_visualRoot, PrimitiveType.Cube, "RockChunk5", new Vector3(0.14f, 0.98f, 0.10f), new Vector3(0.68f, 0.62f, 0.66f), new Vector3(22f, 35f, 12f), limeMat).transform;
+
+            Mesh m0 = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 1, 0.54f, 0.68f, 0.48f, 0.24f, 0.30f);
+            _rockChunks[0] = ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RockChunk0", m0, new Vector3(-0.36f, 0f, -0.22f), Quaternion.Euler(0f, 18f, 0f), graniteLight).transform;
+
+            Mesh m1 = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 2, 0.46f, 0.56f, 0.44f, 0.24f, 0.32f);
+            _rockChunks[1] = ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RockChunk1", m1, new Vector3(0.42f, 0f, -0.28f), Quaternion.Euler(3f, -42f, -4f), sandstone).transform;
+
+            Mesh m2 = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 3, 0.50f, 0.62f, 0.46f, 0.22f, 0.29f);
+            _rockChunks[2] = ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RockChunk2", m2, new Vector3(-0.44f, 0f, 0.34f), Quaternion.Euler(-4f, 64f, 3f), graniteDark).transform;
+
+            Mesh m3 = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 4, 0.48f, 0.72f, 0.46f, 0.22f, 0.31f);
+            _rockChunks[3] = ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RockChunk3", m3, new Vector3(0.36f, 0f, 0.30f), Quaternion.Euler(2f, 112f, -3f), graniteMid).transform;
+
+            Mesh m4 = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 5, 0.62f, 1.05f, 0.58f, 0.20f, 0.33f);
+            _rockChunks[4] = ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RockChunk4", m4, new Vector3(-0.04f, 0f, 0.04f), Quaternion.Euler(0f, 24f, 2f), graniteLight).transform;
+
+            Mesh m5 = ToyTerrainMeshFactory.CreateFacetedRockMesh(seed + 6, 0.42f, 0.78f, 0.38f, 0.26f, 0.34f);
+            _rockChunks[5] = ToyTerrainMeshFactory.CreateMeshObject(_visualRoot, "RockChunk5", m5, new Vector3(0.10f, 0.34f, -0.04f), Quaternion.Euler(8f, -15f, -6f), mossRock).transform;
         }
 
         public void HitVisualFeedback(Vector3 hitFrom)

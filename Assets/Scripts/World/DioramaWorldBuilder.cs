@@ -38,6 +38,7 @@ namespace SunnySettlers.World
         private readonly List<Transform> _sailboats = new List<Transform>();
         private readonly List<Vector3> _sailboatBasePos = new List<Vector3>();
         private readonly List<float> _sailboatPhases = new List<float>();
+        private readonly List<Vector3> _roadSamples = new List<Vector3>();
         private float _seaPhase;
 
         public void BuildWorld()
@@ -48,7 +49,7 @@ namespace SunnySettlers.World
             worldRoot.SetParent(transform, false);
 
             // Playable meadow plateau (148m x 148m top face with BoxCollider for mouse raycasting)
-            Material grassMat = Palette.GetLit("MeadowGrass", Palette.MeadowGrass, 0.12f, 0f, "grass");
+            Material grassMat = Palette.GetLit("MeadowGrass", Palette.MeadowGrass, 0.12f, 0f, "grass", null, new Vector2(28f, 28f));
             GroundObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
             GroundObject.name = "IslandMeadowGround";
             GroundObject.transform.SetParent(worldRoot, false);
@@ -57,7 +58,7 @@ namespace SunnySettlers.World
             GroundObject.GetComponent<Renderer>().sharedMaterial = grassMat;
 
             // Warm sandy beach apron, coastal coves & deep wooden tabletop diorama plinth
-            Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "stone");
+            Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(22f, 22f));
             ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "SandShelf", new Vector3(0f, -0.88f, 0f), new Vector3(158f, 0.65f, 158f), Vector3.zero, sandMat);
 
             Material rimWood = Palette.GetLit("DioramaBoxWood", Palette.TimberDark, 0.28f, 0f, "wood");
@@ -189,12 +190,13 @@ namespace SunnySettlers.World
 
         private void BuildCoastalCovesAndIslets(Transform parent, Material sandMat)
         {
-            Material rockLight = Palette.GetLit("CoastRockLight", Palette.StoneLight, 0.2f, 0f, "stone");
-            Material rockDark = Palette.GetLit("CoastRockDark", Palette.StoneDark, 0.18f, 0f, "stone");
+            Material rockLight = Palette.GetLit("CoastRockLight", Palette.GraniteLight, 0.2f, 0f, "rock");
+            Material rockDark = Palette.GetLit("CoastRockDark", Palette.GraniteDark, 0.18f, 0f, "rock");
             Material pineMat = Palette.GetLit("IsletPine", Palette.FoliageDeep, 0.22f, 0f);
             Material trunkMat = Palette.GetLit("IsletTrunk", Palette.BarkBrown, 0.18f, 0f, "wood");
+            Material patchSandMat = Palette.GetLit("CoveSand", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(3f, 3f));
 
-            // Rounded sandbars and coastal rocks hugging the island edges
+            // Organic sculpted sandbars and craggy coastal rocks hugging the island edges
             Vector3[] coves =
             {
                 new Vector3(-76f, -0.78f, -38f),
@@ -206,14 +208,26 @@ namespace SunnySettlers.World
             };
             for (int i = 0; i < coves.Length; i++)
             {
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"SandCove_{i}", coves[i], new Vector3(18f, 0.24f, 14f), new Vector3(0f, i * 28f, 0f), sandMat);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cube, $"CoastBoulder_{i}", coves[i] + new Vector3(2.5f, 0.55f, 1.2f), new Vector3(2.8f, 1.4f, 2.4f), new Vector3(6f, i * 35f, -5f), i % 2 == 0 ? rockLight : rockDark);
+                Mesh coveMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(500 + i, 9.2f, 7.2f, 0.22f, -0.22f, 20);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"SandCove_{i}", coveMesh, coves[i], Quaternion.Euler(0f, i * 28f, 0f), patchSandMat);
+
+                Mesh boulderMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(520 + i, 1.55f, 1.25f, 1.35f, 0.24f, 0.32f);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"CoastBoulder_{i}", boulderMesh, coves[i] + new Vector3(2.4f, 0.10f, 1.1f), Quaternion.Euler(0f, i * 37f, 0f), i % 2 == 0 ? rockLight : rockDark);
             }
 
-            // 1. Southwest Lighthouse Islet (rich coastal landmark)
+            // 1. Southwest Lighthouse Islet (sculpted crag & sandbar)
             Vector3 lhPos = new Vector3(-96f, -0.65f, -84f);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "LighthouseIsletSand", lhPos, new Vector3(17f, 0.7f, 16f), Vector3.zero, sandMat);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "LighthouseRock", lhPos + new Vector3(0f, 0.75f, 0f), new Vector3(11f, 1.1f, 10.5f), Vector3.zero, rockDark);
+            Mesh lhSandMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(540, 9.2f, 8.6f, 0.56f, -0.35f, 24);
+            ToyTerrainMeshFactory.CreateMeshObject(parent, "LighthouseIsletSand", lhSandMesh, lhPos, Quaternion.identity, patchSandMat);
+            Mesh lhRockMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(541, 5.2f, 1.85f, 4.9f, 0.22f, 0.28f);
+            ToyTerrainMeshFactory.CreateMeshObject(parent, "LighthouseRock", lhRockMesh, lhPos + new Vector3(0f, 0.05f, 0f), Quaternion.Euler(0f, 22f, 0f), rockDark);
+            for (int r = 0; r < 3; r++)
+            {
+                float a = r * 2.1f + 0.5f;
+                Mesh spur = ToyTerrainMeshFactory.CreateFacetedRockMesh(550 + r, 1.8f, 1.15f, 1.6f, 0.25f, 0.34f);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"LighthouseSpur_{r}", spur, lhPos + new Vector3(Mathf.Cos(a) * 4.4f, 0.05f, Mathf.Sin(a) * 4.2f), Quaternion.Euler(0f, r * 48f, 0f), rockLight);
+            }
+
             Material lhCream = Palette.GetLit("LighthouseCream", Palette.LighthouseCream, 0.35f, 0f);
             Material lhRed = Palette.GetLit("LighthouseRed", Palette.RoofTerracotta, 0.32f, 0f);
             Material lhGlow = Palette.GetLit("LighthouseGlow", Palette.WindowWarm, 0.6f, 0f, null, Palette.WindowWarm * 1.4f);
@@ -231,14 +245,21 @@ namespace SunnySettlers.World
                 new Vector3(-92f, -0.7f, 86f),
                 new Vector3(96f, -0.7f, -88f)
             };
+            Material isletGrassMat = Palette.GetLit("IsletGrass", Palette.MeadowAlt, 0.14f, 0f, "grass", null, new Vector2(2f, 2f));
             for (int i = 0; i < islets.Length; i++)
             {
                 Vector3 ip = islets[i];
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"IsletBase_{i}", ip, new Vector3(15f, 0.65f, 13f), Vector3.zero, sandMat);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"IsletKnoll_{i}", ip + new Vector3(0f, 0.6f, 0f), new Vector3(10f, 0.8f, 9f), Vector3.zero, Palette.GetLit("IsletGrass", Palette.MeadowAlt, 0.14f, 0f, "grass"));
+                Mesh baseMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(560 + i, 7.8f, 6.8f, 0.45f, -0.35f, 22);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletBase_{i}", baseMesh, ip, Quaternion.Euler(0f, i * 42f, 0f), patchSandMat);
+
+                Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(570 + i, 5.2f, 4.6f, 0.68f, -0.15f, 20);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletKnoll_{i}", knollMesh, ip + new Vector3(0f, 0.25f, 0f), Quaternion.Euler(0f, i * 31f, 0f), isletGrassMat);
+
                 ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"IsletTrunk_{i}", ip + new Vector3(-1.2f, 1.6f, 0.8f), new Vector3(0.45f, 1.0f, 0.45f), Vector3.zero, trunkMat);
                 ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, $"IsletCrown_{i}", ip + new Vector3(-1.2f, 3.0f, 0.8f), new Vector3(2.4f, 2.1f, 2.4f), Vector3.zero, pineMat);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cube, $"IsletBoulder_{i}", ip + new Vector3(2.4f, 0.95f, -1.5f), new Vector3(2.6f, 1.5f, 2.2f), new Vector3(8f, 30f * i, 4f), rockLight);
+
+                Mesh iBoulder = ToyTerrainMeshFactory.CreateFacetedRockMesh(580 + i, 1.45f, 1.35f, 1.25f, 0.24f, 0.33f);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletBoulder_{i}", iBoulder, ip + new Vector3(2.4f, 0.55f, -1.5f), Quaternion.Euler(0f, 30f * i, 0f), rockLight);
             }
 
             // 3. Miniature animated toy sailboats cruising around the island
@@ -271,11 +292,12 @@ namespace SunnySettlers.World
 
             Material riverMat = Palette.GetLit("RiverWater", Palette.RiverTurquoise, 0.80f, 0.05f);
             Material foamMat = Palette.GetLit("RiverFoam", Palette.WaterFoam, 0.55f, 0f);
-            Material bankMat = Palette.GetLit("RiverBankSand", Palette.SandCoast, 0.18f, 0f, "stone");
+            Material bankMat = Palette.GetLit("RiverBankSand", Palette.SandCoast, 0.16f, 0f, "gravel", null, new Vector2(1.5f, 1.5f));
             Material reedMat = Palette.GetLit("RiverReed", Palette.FoliageDeep, 0.22f, 0f);
             Material plankMat = Palette.GetLit("BridgeWood", Palette.TimberLight, 0.24f, 0f, "wood");
             Material railMat = Palette.GetLit("BridgeRail", Palette.TimberDark, 0.26f, 0f, "wood");
-            Material stoneMat = Palette.GetLit("BridgeStone", Palette.StoneDark, 0.22f, 0f, "stone");
+            Material stoneMat = Palette.GetLit("BridgeStone", Palette.GraniteDark, 0.20f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
+            Material stoneCapMat = Palette.GetLit("BridgeStoneCap", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
 
             // Smooth river ribbon from NW coast to SE coast, gently offset so all 25 zone centers stay open
             Vector3 perp = new Vector3(0.7071f, 0f, 0.7071f);
@@ -344,9 +366,30 @@ namespace SunnySettlers.World
                 bridge.position = center;
                 bridge.rotation = Quaternion.Euler(0f, crossYaw, 0f);
 
-                // Stone abutments at both banks
-                ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, "AbutmentL", new Vector3(0f, 0.25f, -3.1f), new Vector3(3.1f, 0.55f, 0.9f), Vector3.zero, stoneMat);
-                ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, "AbutmentR", new Vector3(0f, 0.25f, 3.1f), new Vector3(3.1f, 0.55f, 0.9f), Vector3.zero, stoneMat);
+                // Dressed stone masonry abutments, capstones, wing-walls, corner bollards & bank boulders
+                for (int end = -1; end <= 1; end += 2)
+                {
+                    float zEnd = end * 3.12f;
+                    string tag = end < 0 ? "L" : "R";
+                    ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, $"Abutment{tag}", new Vector3(0f, 0.24f, zEnd), new Vector3(3.30f, 0.56f, 0.96f), Vector3.zero, stoneMat);
+                    ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, $"AbutmentCap{tag}", new Vector3(0f, 0.53f, zEnd), new Vector3(3.48f, 0.12f, 1.10f), Vector3.zero, stoneCapMat);
+                    ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, $"ApproachRamp{tag}", new Vector3(0f, 0.10f, zEnd + end * 0.45f), new Vector3(2.85f, 0.20f, 0.56f), Vector3.zero, stoneCapMat);
+
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float xSide = side * 1.62f;
+                        ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, $"WingWall_{tag}_{side}", new Vector3(xSide + side * 0.34f, 0.22f, zEnd + end * 0.48f), new Vector3(0.44f, 0.46f, 1.10f), new Vector3(0f, end * side * 28f, 0f), stoneMat);
+                        ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, $"Bollard_{tag}_{side}", new Vector3(side * 1.48f, 0.72f, zEnd + end * 0.22f), new Vector3(0.32f, 0.46f, 0.32f), Vector3.zero, stoneCapMat);
+                        ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, $"BollardCap_{tag}_{side}", new Vector3(side * 1.48f, 0.98f, zEnd + end * 0.22f), new Vector3(0.38f, 0.10f, 0.38f), Vector3.zero, stoneMat);
+                    }
+                }
+                ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, "ArchHaunchL", new Vector3(0f, 0.14f, -1.75f), new Vector3(2.65f, 0.38f, 0.52f), Vector3.zero, stoneMat);
+                ToyBuildingFactory.AddPart(bridge, PrimitiveType.Cube, "ArchHaunchR", new Vector3(0f, 0.14f, 1.75f), new Vector3(2.65f, 0.38f, 0.52f), Vector3.zero, stoneMat);
+
+                Mesh bRockA = ToyTerrainMeshFactory.CreateFacetedRockMesh(600 + b * 2, 0.52f, 0.38f, 0.46f, 0.25f, 0.32f);
+                Mesh bRockB = ToyTerrainMeshFactory.CreateFacetedRockMesh(601 + b * 2, 0.44f, 0.32f, 0.42f, 0.25f, 0.32f);
+                ToyTerrainMeshFactory.CreateMeshObject(bridge, "BankRockA", bRockA, new Vector3(2.25f, 0f, -2.55f), Quaternion.Euler(0f, 35f * b, 0f), stoneMat);
+                ToyTerrainMeshFactory.CreateMeshObject(bridge, "BankRockB", bRockB, new Vector3(-2.15f, 0f, 2.45f), Quaternion.Euler(0f, -40f * b, 0f), stoneCapMat);
 
                 // Arched plank deck across 7 slats
                 for (int k = -3; k <= 3; k++)
@@ -371,57 +414,138 @@ namespace SunnySettlers.World
 
         private void BuildBiomeReliefAndTrails(Transform parent)
         {
-            Material altGrass = Palette.GetLit("MeadowAlt", Palette.MeadowAlt, 0.12f, 0f, "grass");
-            Material highGrass = Palette.GetLit("MeadowHigh", Palette.MeadowHighlight, 0.12f, 0f, "grass");
-            Material highlandMat = Palette.GetLit("HighlandGrass", Palette.HighlandGrass, 0.12f, 0f, "grass");
-            Material dirtMat = Palette.GetLit("DirtTrail", Palette.DirtTrail, 0.10f, 0f, "stone");
-            Material clayMat = Palette.GetLit("ClayPath", Palette.ClayPath, 0.12f, 0f, "stone");
-            Material cliffDark = Palette.GetLit("CliffDark", Palette.StoneDark, 0.18f, 0f, "stone");
-            Material cliffLime = Palette.GetLit("CliffLime", Palette.LimestoneSlab, 0.20f, 0f, "stone");
+            Material altGrass = Palette.GetLit("MeadowAlt", Palette.MeadowAlt, 0.12f, 0f, "grass", null, new Vector2(2.4f, 2.4f));
+            Material highGrass = Palette.GetLit("MeadowHigh", Palette.MeadowHighlight, 0.12f, 0f, "grass", null, new Vector2(2.4f, 2.4f));
+            Material highlandMat = Palette.GetLit("HighlandGrass", Palette.HighlandGrass, 0.12f, 0f, "grass", null, new Vector2(3.5f, 3.5f));
+            Material cobbleRoadMat = Palette.GetLit("RoadCobble", Palette.RoadCobble, 0.16f, 0f, "road_cobble");
+            Material dirtRoadMat = Palette.GetLit("RoadDirt", Palette.RoadDirt, 0.12f, 0f, "road_dirt");
+            Material cobblePadMat = Palette.GetLit("TownPlazaCobble", Palette.RoadCobble, 0.16f, 0f, "stone", null, new Vector2(2.4f, 2.4f));
+            Material cliffDark = Palette.GetLit("CliffDark", Palette.GraniteDark, 0.18f, 0f, "rock");
+            Material cliffMid = Palette.GetLit("CliffMid", Palette.GraniteMid, 0.20f, 0f, "rock");
+            Material cliffSand = Palette.GetLit("CliffSandstone", Palette.SandstoneWarm, 0.20f, 0f, "rock");
+            Material cliffMoss = Palette.GetLit("CliffMoss", Palette.GraniteMoss, 0.16f, 0f, "rock");
+            Material signWood = Palette.GetLit("SignpostWood", Palette.TimberDark, 0.24f, 0f, "wood");
+            Material signBoard = Palette.GetLit("SignpostBoard", Palette.TimberLight, 0.26f, 0f, "wood");
 
-            // Stepping-stone highway connecting Blue Hall -> (1,1) -> Center Bridge -> (3,3) -> Red Hall
-            int pathSteps = 30;
-            for (int i = 0; i <= pathSteps; i++)
-            {
-                float t = i / (float)pathSteps;
-                Vector3 pt = Vector3.Lerp(GameConfig.BlueTownHallPos, GameConfig.RedTownHallPos, t);
-                pt.x += Mathf.Sin(t * 7.5f) * 3.4f;
-                pt.y = 0.015f;
-                if (IsNearRiver(pt, 3.6f)) continue;
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"MainTrail_{i}", pt, new Vector3(3.1f, 0.03f, 2.4f), new Vector3(0f, i * 19f, 0f), i % 3 == 0 ? clayMat : dirtMat);
-            }
+            // Continuous Spline-Extruded Road Network (zero stepping-stone cylinders)
+            var roadRoot = new GameObject("RoadNetwork").transform;
+            roadRoot.SetParent(parent, false);
 
-            // Branch trails to adjacent early expansion zones
-            Vector3[] branchTargets =
+            BridgeInfo westBridge = Bridges[1];
+            BridgeInfo centerBridge = Bridges[2];
+            BridgeInfo eastBridge = Bridges[3];
+
+            // Main cobblestone King's Highway linking Blue & Red Heartlands via the Central Arch Bridge
+            _roadSamples.Clear();
+            Vector3[] kingsWest =
             {
-                new Vector3(-26f, 0f, -52f), // (1,0)
-                new Vector3(-52f, 0f, 0f),   // (0,2)
-                new Vector3(26f, 0f, 52f),   // (3,4)
-                new Vector3(52f, 0f, 0f)     // (4,2)
+                new Vector3(-52f, 0f, -55.2f),
+                new Vector3(-38f, 0f, -42f),
+                new Vector3(-22f, 0f, -28f),
+                new Vector3(-10f, 0f, -14f),
+                centerBridge.Center - centerBridge.CrossDir * 6.0f,
+                centerBridge.Center - centerBridge.CrossDir * 2.95f
             };
-            foreach (var target in branchTargets)
+            CreateRoadRibbon(roadRoot, "Road_KingsHighway_West", kingsWest, 2.45f, 0.056f, 0.55f, cobbleRoadMat);
+
+            Vector3[] kingsEast =
             {
-                Vector3 start = Vector3.Distance(target, GameConfig.BlueTownHallPos) < Vector3.Distance(target, GameConfig.RedTownHallPos)
-                    ? GameConfig.BlueTownHallPos
-                    : GameConfig.RedTownHallPos;
-                for (int s = 1; s <= 6; s++)
-                {
-                    Vector3 pt = Vector3.Lerp(start, target, s / 7f);
-                    pt.y = 0.014f;
-                    ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "BranchTrail", pt, new Vector3(2.2f, 0.025f, 1.9f), new Vector3(0f, s * 25f, 0f), dirtMat);
-                }
+                centerBridge.Center + centerBridge.CrossDir * 2.95f,
+                centerBridge.Center + centerBridge.CrossDir * 6.0f,
+                new Vector3(16f, 0f, 15f),
+                new Vector3(29f, 0f, 23f),
+                new Vector3(40f, 0f, 38f),
+                new Vector3(52f, 0f, 48.8f)
+            };
+            CreateRoadRibbon(roadRoot, "Road_KingsHighway_East", kingsEast, 2.45f, 0.056f, 0.55f, cobbleRoadMat);
+
+            // Country dirt frontier & quarry cart tracks feeding outlying bridges
+            Vector3[] blueQuarry =
+            {
+                new Vector3(-52f, 0f, -55.2f),
+                new Vector3(-38f, 0f, -55.5f),
+                new Vector3(-22f, 0f, -54.0f),
+                new Vector3(-9f, 0f, -42f),
+                new Vector3(5f, 0f, -30f),
+                eastBridge.Center - eastBridge.CrossDir * 6.0f,
+                eastBridge.Center - eastBridge.CrossDir * 2.95f
+            };
+            CreateRoadRibbon(roadRoot, "Road_BlueQuarry", blueQuarry, 1.80f, 0.040f, 0.48f, dirtRoadMat);
+
+            Vector3[] blueForest =
+            {
+                new Vector3(-52f, 0f, -55.2f),
+                new Vector3(-56f, 0f, -40f),
+                new Vector3(-55.5f, 0f, -24f),
+                new Vector3(-55.5f, 0f, -2f),
+                new Vector3(-42f, 0f, 16f),
+                westBridge.Center - westBridge.CrossDir * 6.0f,
+                westBridge.Center - westBridge.CrossDir * 2.95f
+            };
+            CreateRoadRibbon(roadRoot, "Road_BlueForest", blueForest, 1.80f, 0.040f, 0.48f, dirtRoadMat);
+
+            Vector3[] redQuarry =
+            {
+                new Vector3(52f, 0f, 48.8f),
+                new Vector3(38f, 0f, 54.5f),
+                new Vector3(22f, 0f, 54.0f),
+                new Vector3(9f, 0f, 43f),
+                new Vector3(-4f, 0f, 34f),
+                westBridge.Center + westBridge.CrossDir * 6.0f,
+                westBridge.Center + westBridge.CrossDir * 2.95f
+            };
+            CreateRoadRibbon(roadRoot, "Road_RedQuarry", redQuarry, 1.80f, 0.040f, 0.48f, dirtRoadMat);
+
+            Vector3[] redForest =
+            {
+                new Vector3(52f, 0f, 48.8f),
+                new Vector3(56f, 0f, 38f),
+                new Vector3(55.5f, 0f, 24f),
+                new Vector3(55.5f, 0f, -1f),
+                new Vector3(42f, 0f, -13f),
+                eastBridge.Center + eastBridge.CrossDir * 6.0f,
+                eastBridge.Center + eastBridge.CrossDir * 2.95f
+            };
+            CreateRoadRibbon(roadRoot, "Road_RedForest", redForest, 1.80f, 0.040f, 0.48f, dirtRoadMat);
+
+            // Organic cobblestone plazas under Blue & Red Town Hall approaches
+            Mesh bluePlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(310, 4.6f, 3.8f, 0.046f, -0.02f, 20);
+            ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "BlueTownPlaza", bluePlaza, GameConfig.BlueTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat);
+            Mesh redPlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(311, 4.6f, 3.8f, 0.046f, -0.02f, 20);
+            ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "RedTownPlaza", redPlaza, GameConfig.RedTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat);
+
+            // Handcrafted roadside milestones & wooden signposts
+            AddRoadSignpost(roadRoot, new Vector3(-20.5f, 0f, -30.2f), 38f, signWood, signBoard, cliffMid);
+            AddRoadSignpost(roadRoot, new Vector3(31.0f, 0f, 21.2f), -142f, signWood, signBoard, cliffMid);
+            Vector3[] milestones =
+            {
+                new Vector3(-36.5f, 0f, -43.5f),
+                new Vector3(0.5f, 0f, 1.2f),
+                new Vector3(38.5f, 0f, 39.5f),
+                new Vector3(-22f, 0f, -55.8f),
+                new Vector3(22f, 0f, 55.8f)
+            };
+            for (int m = 0; m < milestones.Length; m++)
+            {
+                Mesh stonePost = ToyTerrainMeshFactory.CreateFacetedRockMesh(320 + m, 0.22f, 0.56f, 0.20f, 0.22f, 0.25f);
+                ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"RoadMilestone_{m}", stonePost, milestones[m], Quaternion.Euler(0f, m * 42f, 0f), m % 2 == 0 ? cliffMid : cliffSand);
             }
 
-            // Rocky Highland biomes & stepped cliff mounds on all 9 stone-rich neutral zones
+            // Sculpted organic Rocky Highland plateaus & craggy multi-peak granite cliffs on all 9 stone-rich neutral zones
             Vector2Int[] rockyZones = GetRockyNeutralZones();
             for (int i = 0; i < rockyZones.Length; i++)
             {
                 Vector2Int z = rockyZones[i];
                 Vector3 c = ZoneCenter(z);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"HighlandApron_{z.x}_{z.y}", c + Vector3.up * 0.028f, new Vector3(22.5f, 0.036f, 18.5f), new Vector3(0f, i * 37f, 0f), highlandMat);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"LimestoneShelf_{z.x}_{z.y}", c + new Vector3(2f, 0.048f, -2f), new Vector3(11.5f, 0.032f, 8.8f), new Vector3(0f, i * 29f, 0f), cliffLime);
+                int zSeed = 100 + z.x * 13 + z.y * 29;
 
-                // Stepped miniature rocky cliff mound tucked cleanly into a corner away from center and river
+                Mesh apronMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(zSeed, 11.4f, 9.6f, 0.024f, -0.025f, 24);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"HighlandApron_{z.x}_{z.y}", apronMesh, c, Quaternion.Euler(0f, i * 37f, 0f), highlandMat);
+
+                Mesh shelfMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(zSeed + 7, 5.8f, 4.6f, 0.042f, -0.022f, 20);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"LimestoneShelf_{z.x}_{z.y}", shelfMesh, c + new Vector3(2f, 0f, -2f), Quaternion.Euler(0f, i * 29f, 0f), cliffSand);
+
+                // Craggy rocky cliff formation tucked cleanly into a corner away from zone center and river
                 Vector3[] cornerCandidates =
                 {
                     c + new Vector3(8.5f, 0f, 8.5f),
@@ -439,31 +563,93 @@ namespace SunnySettlers.World
                     }
                 }
 
-                float scaleH = z == new Vector2Int(2, 2) ? 1.35f : 1.0f;
+                float scaleH = z == new Vector2Int(2, 2) ? 1.32f : 1.0f;
                 var mound = new GameObject($"RockyCliff_{z.x}_{z.y}").transform;
                 mound.SetParent(parent, false);
                 mound.position = cliffPos;
-                ToyBuildingFactory.AddPart(mound, PrimitiveType.Cylinder, "CliffTier1", new Vector3(0f, 0.45f * scaleH, 0f), new Vector3(6.6f, 0.9f * scaleH, 6.0f), new Vector3(0f, i * 31f, 0f), cliffDark);
-                ToyBuildingFactory.AddPart(mound, PrimitiveType.Cylinder, "CliffTier2", new Vector3(-0.35f, 1.35f * scaleH, 0.25f), new Vector3(4.6f, 0.85f * scaleH, 4.3f), new Vector3(0f, i * 19f, 0f), cliffLime);
-                ToyBuildingFactory.AddPart(mound, PrimitiveType.Cube, "CliffPeak", new Vector3(0.25f, 2.25f * scaleH, -0.15f), new Vector3(2.4f, 1.3f * scaleH, 2.1f), new Vector3(4f, 22f, -3f), cliffDark);
+
+                Mesh mainPeak = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 1, 2.35f, 2.95f * scaleH, 2.05f, 0.22f, 0.34f);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffPeakMain", mainPeak, Vector3.zero, Quaternion.Euler(0f, i * 31f, 0f), cliffDark);
+
+                Mesh shoulderW = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 2, 1.75f, 2.05f * scaleH, 1.55f, 0.24f, 0.32f);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffShoulderW", shoulderW, new Vector3(-1.35f, 0f, 0.55f), Quaternion.Euler(4f, i * 53f, -5f), cliffMid);
+
+                Mesh shoulderE = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 3, 1.60f, 1.75f * scaleH, 1.48f, 0.24f, 0.30f);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffShoulderE", shoulderE, new Vector3(1.28f, 0f, -0.62f), Quaternion.Euler(-4f, i * 19f, 6f), cliffSand);
+
+                Mesh buttressN = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 4, 1.40f, 1.22f * scaleH, 1.32f, 0.26f, 0.33f);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffMossButtress", buttressN, new Vector3(-0.35f, 0f, -1.45f), Quaternion.Euler(0f, 72f + i * 17f, 0f), cliffMoss);
+
+                for (int sc = 0; sc < 5; sc++)
+                {
+                    float ang = (sc / 5f) * Mathf.PI * 2f + i * 0.4f;
+                    float dist = 2.15f + (sc % 2) * 0.55f;
+                    Mesh scree = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 20 + sc, 0.58f, 0.44f, 0.50f, 0.26f, 0.34f);
+                    ToyTerrainMeshFactory.CreateMeshObject(
+                        mound,
+                        $"TalusBoulder_{sc}",
+                        scree,
+                        new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist),
+                        Quaternion.Euler(0f, sc * 64f, 0f),
+                        sc % 2 == 0 ? cliffMid : cliffDark);
+                }
+
                 BlockedLandmarks.Add(new Vector4(cliffPos.x, cliffPos.z, 3.8f, 2f));
             }
 
-            // Lush grass knolls & colorful wildflower patches across meadows
+            // Organic undulating meadow patches & wildflower clusters (no circular polka-dot pads)
             for (int i = 0; i < 42; i++)
             {
-                Vector3 pos = new Vector3(Random.Range(-61f, 61f), 0.02f, Random.Range(-61f, 61f));
+                Vector3 pos = new Vector3(Random.Range(-61f, 61f), 0f, Random.Range(-61f, 61f));
                 if (Vector3.Distance(pos, GameConfig.BlueTownHallPos) < 9f || Vector3.Distance(pos, GameConfig.RedTownHallPos) < 9f) continue;
                 if (IsNearRiver(pos, 3.8f)) continue;
 
-                float r = Random.Range(4.2f, 8.8f);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, $"GrassKnoll_{i}", pos, new Vector3(r, 0.05f, r), Vector3.zero, i % 3 == 0 ? highGrass : altGrass);
+                float r = Random.Range(2.4f, 4.8f);
+                Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(700 + i, r, r * 0.84f, 0.022f, -0.02f, 18);
+                ToyTerrainMeshFactory.CreateMeshObject(parent, $"GrassKnoll_{i}", knollMesh, pos, Quaternion.Euler(0f, i * 29f, 0f), i % 3 == 0 ? highGrass : altGrass);
 
                 if (i % 2 == 0)
                 {
-                    AddFlowerCluster(parent, pos + new Vector3(Random.Range(-1.8f, 1.8f), 0.04f, Random.Range(-1.8f, 1.8f)));
+                    AddFlowerCluster(parent, pos + new Vector3(Random.Range(-1.8f, 1.8f), 0.02f, Random.Range(-1.8f, 1.8f)));
                 }
             }
+        }
+
+        private void CreateRoadRibbon(Transform roadRoot, string name, Vector3[] waypoints, float width, float crown, float verge, Material mat)
+        {
+            Mesh mesh = ToyTerrainMeshFactory.CreateRoadRibbonMesh(waypoints, width, crown, verge, 7);
+            ToyTerrainMeshFactory.CreateMeshObject(roadRoot, name, mesh, Vector3.zero, Quaternion.identity, mat);
+            Vector3[] verts = mesh.vertices;
+            for (int i = 2; i < verts.Length; i += 5)
+            {
+                _roadSamples.Add(verts[i]);
+            }
+        }
+
+        private bool IsNearRoad(Vector3 pos, float clearance)
+        {
+            float rSq = clearance * clearance;
+            for (int i = 0; i < _roadSamples.Count; i++)
+            {
+                float dx = pos.x - _roadSamples[i].x;
+                float dz = pos.z - _roadSamples[i].z;
+                if (dx * dx + dz * dz < rSq) return true;
+            }
+            return false;
+        }
+
+        private static void AddRoadSignpost(Transform parent, Vector3 pos, float yaw, Material postMat, Material boardMat, Material baseRockMat)
+        {
+            var root = new GameObject("RoadSignpost").transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            Mesh rockMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(390, 0.34f, 0.24f, 0.30f, 0.25f, 0.30f);
+            ToyTerrainMeshFactory.CreateMeshObject(root, "SignBaseRock", rockMesh, Vector3.zero, Quaternion.identity, baseRockMat);
+            ToyBuildingFactory.AddPart(root, PrimitiveType.Cylinder, "Post", new Vector3(0f, 0.72f, 0f), new Vector3(0.11f, 0.68f, 0.11f), Vector3.zero, postMat);
+            ToyBuildingFactory.AddPart(root, PrimitiveType.Cube, "ArmA", new Vector3(0.24f, 1.24f, 0f), new Vector3(0.58f, 0.14f, 0.06f), new Vector3(0f, 12f, 0f), boardMat);
+            ToyBuildingFactory.AddPart(root, PrimitiveType.Cube, "ArmB", new Vector3(-0.20f, 1.02f, 0f), new Vector3(0.50f, 0.14f, 0.06f), new Vector3(0f, -24f, 0f), boardMat);
         }
 
         private void AddFlowerCluster(Transform parent, Vector3 pos)
@@ -583,7 +769,7 @@ namespace SunnySettlers.World
                     Vector2 off = Random.insideUnitCircle * Random.Range(2.5f, 6.8f);
                     Vector3 candidate = groveCenter + new Vector3(off.x, 0f, off.y);
                     if (Mathf.Abs(candidate.x) > GameConfig.PlayableHalfExtent - 2f || Mathf.Abs(candidate.z) > GameConfig.PlayableHalfExtent - 2f) continue;
-                    if (!IsSpotClearForNode(candidate, 3.1f)) continue;
+                    if (!IsSpotClearForNode(candidate, 3.1f) || IsNearRoad(candidate, 2.35f)) continue;
                     SpawnTree(nodesRoot, candidate);
                 }
                 groves++;
@@ -602,7 +788,7 @@ namespace SunnySettlers.World
             {
                 attempts++;
                 Vector3 p = new Vector3(Random.Range(-62f, 62f), 0f, Random.Range(-62f, 62f));
-                if (!IsSpotClearForNode(p, 2.4f)) continue;
+                if (!IsSpotClearForNode(p, 2.4f) || IsNearRoad(p, 2.2f)) continue;
 
                 int kind = decorCount % 4;
                 if (kind == 0)

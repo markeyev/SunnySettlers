@@ -30,6 +30,17 @@ namespace SunnySettlers.Core
         public static readonly Color SailWhite = Hex("#FFFDF7");
         public static readonly Color RubbleGrey = Hex("#8B9099");
 
+        // Realistic Stone & Road Tones
+        public static readonly Color GraniteLight = Hex("#B7B8B2");
+        public static readonly Color GraniteMid = Hex("#8E9296");
+        public static readonly Color GraniteDark = Hex("#5D6269");
+        public static readonly Color GraniteMoss = Hex("#73826B");
+        public static readonly Color SandstoneWarm = Hex("#C6B89E");
+        public static readonly Color MortarDark = Hex("#494D52");
+        public static readonly Color RoadDirt = Hex("#B99B72");
+        public static readonly Color RoadCobble = Hex("#A4A29B");
+        public static readonly Color RoadVerge = Hex("#7E8C56");
+
         // Architecture & Props
         public static readonly Color TimberLight = Hex("#D9A066");
         public static readonly Color TimberDark = Hex("#7A4E2D");
@@ -125,9 +136,11 @@ namespace SunnySettlers.Core
             float smoothness = 0.28f,
             float metallic = 0f,
             string pattern = null,
-            Color? emission = null)
+            Color? emission = null,
+            Vector2? uvScale = null)
         {
-            string cacheKey = $"lit:{key}:{ColorUtility.ToHtmlStringRGBA(color)}:{smoothness:F2}:{metallic:F2}:{pattern ?? "none"}:{(emission.HasValue ? ColorUtility.ToHtmlStringRGBA(emission.Value) : "noem")}";
+            string uvTag = uvScale.HasValue ? $"{uvScale.Value.x:F2}x{uvScale.Value.y:F2}" : "1x1";
+            string cacheKey = $"lit:{key}:{ColorUtility.ToHtmlStringRGBA(color)}:{smoothness:F2}:{metallic:F2}:{pattern ?? "none"}:{(emission.HasValue ? ColorUtility.ToHtmlStringRGBA(emission.Value) : "noem")}:{uvTag}";
             if (MaterialCache.TryGetValue(cacheKey, out Material cached) && cached != null)
             {
                 return cached;
@@ -150,6 +163,11 @@ namespace SunnySettlers.Core
             else
             {
                 mat.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            }
+
+            if (uvScale.HasValue)
+            {
+                mat.SetTextureScale("_BaseMap", uvScale.Value);
             }
 
             if (emission.HasValue)
@@ -273,53 +291,187 @@ namespace SunnySettlers.Core
                 return cached;
             }
 
-            const int size = 64;
+            const int size = 128;
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
             tex.name = $"Tex_{pattern}";
             tex.wrapMode = TextureWrapMode.Repeat;
             tex.filterMode = FilterMode.Bilinear;
+            tex.anisoLevel = 4;
 
             Color[] pixels = new Color[size * size];
             for (int y = 0; y < size; y++)
             {
                 for (int x = 0; x < size; x++)
                 {
-                    float v = 0.94f;
+                    Color col = new Color(0.95f, 0.95f, 0.95f, 1f);
+                    float fine = Hash01(x, y, 7) - 0.5f;
+
                     switch (pattern)
                     {
                         case "wood":
-                            float grain = Mathf.Sin((y + Mathf.Sin(x * 0.25f) * 2.2f) * 0.6f) * 0.06f;
-                            float plank = (y % 16 == 0) ? -0.10f : 0f;
-                            v = 0.95f + grain + plank;
+                        {
+                            float grain = Mathf.Sin((y + Mathf.Sin(x * 0.14f) * 3.2f) * 0.48f) * 0.055f;
+                            int plankIdx = y / 32;
+                            bool seam = (y % 32 == 0) || (x % 128 == (plankIdx * 47) % 128);
+                            float plankVar = (Hash01(plankIdx, 3, 19) - 0.5f) * 0.08f;
+                            float v = Mathf.Clamp01((seam ? 0.78f : 0.95f) + grain + plankVar + fine * 0.03f);
+                            col = new Color(v, v * 0.98f, v * 0.95f, 1f);
                             break;
+                        }
                         case "shingles":
-                            int row = y / 12;
-                            int offsetX = (row % 2) * 8;
-                            bool edge = (y % 12 == 0) || ((x + offsetX) % 16 == 0);
-                            float tileVar = (((row * 7 + (x + offsetX) / 16 * 13) % 5) - 2) * 0.025f;
-                            v = (edge ? 0.84f : 0.97f) + tileVar;
+                        {
+                            int row = y / 16;
+                            int ox = (x + (row % 2) * 16) % size;
+                            int tileCol = ox / 32;
+                            int lx = ox % 32;
+                            int ly = y % 16;
+                            bool shadowEdge = ly == 0 || lx == 0;
+                            bool topLip = ly == 15;
+                            float tileVar = (Hash01(tileCol, row, 41) - 0.5f) * 0.11f;
+                            float v = Mathf.Clamp01((shadowEdge ? 0.72f : (topLip ? 1.03f : 0.94f)) + tileVar + fine * 0.035f);
+                            col = new Color(v, v, v, 1f);
                             break;
+                        }
                         case "stone":
-                            int sRow = y / 16;
-                            int sx = x + (sRow % 2) * 10;
-                            bool mortar = (y % 16 <= 1) || (sx % 20 <= 1);
-                            float blockVar = (((sRow * 11 + sx / 20 * 17) % 7) - 3) * 0.02f;
-                            v = (mortar ? 0.82f : 0.96f) + blockVar;
+                        {
+                            // Staggered dressed ashlar courses with bevels, recessed mortar & mineral grain
+                            int row = y / 16;
+                            int rowY = y % 16;
+                            int courseWidth = (row % 3 == 0) ? 32 : ((row % 3 == 1) ? 24 : 28);
+                            int shift = (row * 13) % courseWidth;
+                            int sx = (x + shift) % size;
+                            int colIdx = sx / courseWidth;
+                            int bx = sx % courseWidth;
+
+                            bool mortar = rowY <= 1 || bx <= 1;
+                            bool topBevel = !mortar && (rowY == 2 || bx == 2);
+                            bool botShade = !mortar && (rowY == 15 || bx == courseWidth - 1);
+                            float blockShift = (Hash01(colIdx, row, 101) - 0.5f) * 0.14f;
+                            float mineral = (Hash01(x / 2, y / 2, 211) - 0.5f) * 0.05f + fine * 0.045f;
+
+                            float v = mortar
+                                ? 0.64f + fine * 0.04f
+                                : 0.93f + blockShift + mineral + (topBevel ? 0.06f : 0f) - (botShade ? 0.06f : 0f);
+                            v = Mathf.Clamp01(v);
+                            col = new Color(v, v * 0.99f, v * 0.97f, 1f);
                             break;
+                        }
+                        case "rock":
+                        {
+                            // Natural fractured granite strata, crevices & mineral flecks
+                            float strata = Mathf.Sin((x * 0.098f + y * 0.147f) + Mathf.Sin(x * 0.049f) * 1.6f) * 0.07f;
+                            float blotch = (ValueNoise(x, y, 16, 307) - 0.5f) * 0.18f + (ValueNoise(x, y, 8, 313) - 0.5f) * 0.10f;
+                            float creviceRaw = Mathf.Abs(Mathf.Sin((x * 0.0736f - y * 0.098f) + ValueNoise(x, y, 16, 401) * 2.1f));
+                            float crevice = creviceRaw < 0.08f ? -0.18f : 0f;
+                            float fleck = Hash01(x, y, 503) > 0.92f ? -0.10f : (Hash01(x, y, 509) > 0.94f ? 0.08f : 0f);
+                            float v = Mathf.Clamp01(0.88f + strata + blotch + crevice + fleck + fine * 0.05f);
+                            col = new Color(v, v * 0.99f, v * 0.97f, 1f);
+                            break;
+                        }
+                        case "gravel":
+                        {
+                            float pebble = (ValueNoise(x, y, 4, 601) - 0.5f) * 0.22f + (ValueNoise(x, y, 8, 607) - 0.5f) * 0.12f;
+                            float v = Mathf.Clamp01(0.84f + pebble + fine * 0.10f);
+                            col = new Color(v, v * 0.98f, v * 0.95f, 1f);
+                            break;
+                        }
+                        case "road_cobble":
+                        {
+                            // U spans road cross-section [0..1]: feathered verge -> curbstones -> laid cobble crown
+                            float u = x / (float)size;
+                            float centerDist = Mathf.Abs(u - 0.5f) * 2f; // 0 center, 1 outer verge edge
+                            float wobble = (ValueNoise(x, y, 8, 701) - 0.5f) * 0.04f;
+                            float edgeU = centerDist + wobble;
+
+                            if (edgeU > 0.74f)
+                            {
+                                // Grassy earth shoulder blending smoothly toward meadow
+                                float shoulder = 0.78f + (ValueNoise(x, y, 8, 719) - 0.5f) * 0.12f + fine * 0.05f;
+                                float blend = Mathf.Clamp01((edgeU - 0.74f) / 0.26f);
+                                col = Color.Lerp(
+                                    new Color(shoulder * 0.88f, shoulder * 0.86f, shoulder * 0.76f, 1f),
+                                    new Color(0.68f, 0.76f, 0.48f, 1f),
+                                    blend * 0.85f);
+                            }
+                            else if (edgeU > 0.62f)
+                            {
+                                // Dressed curbstone border
+                                int cy = y / 16;
+                                bool joint = (y % 16 <= 1);
+                                float cv = (joint ? 0.62f : 0.94f) + (Hash01(cy, 9, 733) - 0.5f) * 0.10f + fine * 0.04f;
+                                col = new Color(cv, cv * 0.98f, cv * 0.94f, 1f);
+                            }
+                            else
+                            {
+                                // Staggered rounded/rectangular cobblestone setts + worn carriage center
+                                int cRow = y / 12;
+                                int cx = (x + (cRow % 2) * 6) % size;
+                                int cCol = cx / 12;
+                                int lx = cx % 12;
+                                int ly = y % 12;
+                                float dx = (lx - 5.5f) / 5.5f;
+                                float dy = (ly - 5.5f) / 5.5f;
+                                bool joint = (dx * dx * 0.85f + dy * dy * 0.85f) > 0.84f || lx == 0 || ly == 0;
+                                float stoneShift = (Hash01(cCol, cRow, 751) - 0.5f) * 0.16f;
+                                float wear = Mathf.Exp(-Mathf.Pow((u - 0.34f) * 9f, 2f)) + Mathf.Exp(-Mathf.Pow((u - 0.66f) * 9f, 2f));
+                                float v = joint
+                                    ? 0.58f + fine * 0.04f
+                                    : 0.90f + stoneShift + wear * 0.08f + fine * 0.04f;
+                                v = Mathf.Clamp01(v);
+                                col = new Color(v, v * 0.98f, v * 0.94f, 1f);
+                            }
+                            break;
+                        }
+                        case "road_dirt":
+                        {
+                            // Country wagon trail: soft green verges + twin compacted wheel ruts + warm earth crown
+                            float u = x / (float)size;
+                            float centerDist = Mathf.Abs(u - 0.5f) * 2f;
+                            float wobble = (ValueNoise(x, y, 8, 809) - 0.5f) * 0.06f;
+                            float edgeU = centerDist + wobble;
+                            float grit = (ValueNoise(x, y, 4, 823) - 0.5f) * 0.10f + (ValueNoise(x, y, 16, 829) - 0.5f) * 0.08f;
+
+                            if (edgeU > 0.72f)
+                            {
+                                float blend = Mathf.Clamp01((edgeU - 0.72f) / 0.28f);
+                                float v = 0.84f + grit + fine * 0.05f;
+                                col = Color.Lerp(
+                                    new Color(v, v * 0.92f, v * 0.80f, 1f),
+                                    new Color(0.66f, 0.76f, 0.46f, 1f),
+                                    blend * 0.88f);
+                            }
+                            else
+                            {
+                                float rut = Mathf.Exp(-Mathf.Pow((u - 0.32f) * 11f, 2f)) + Mathf.Exp(-Mathf.Pow((u - 0.68f) * 11f, 2f));
+                                float pebble = Hash01(x / 2, y / 2, 853) > 0.93f ? 0.08f : 0f;
+                                float v = Mathf.Clamp01(0.95f - rut * 0.14f + grit + pebble + fine * 0.05f);
+                                col = new Color(v, v * 0.94f, v * 0.84f, 1f);
+                            }
+                            break;
+                        }
                         case "grass":
-                            float n1 = Mathf.Sin(x * 0.35f) * Mathf.Cos(y * 0.35f) * 0.05f;
-                            float n2 = Mathf.Sin((x + y) * 0.7f) * 0.03f;
-                            v = 0.96f + n1 + n2;
+                        {
+                            float patch = (ValueNoise(x, y, 16, 907) - 0.5f) * 0.10f + (ValueNoise(x, y, 8, 911) - 0.5f) * 0.06f;
+                            float blade = Mathf.Sin(x * 0.45f + y * 0.22f) * 0.025f;
+                            float v = Mathf.Clamp01(0.96f + patch + blade + fine * 0.035f);
+                            col = new Color(v * 0.98f, v * 1.01f, v * 0.95f, 1f);
                             break;
+                        }
                         case "cloth":
+                        {
                             bool weave = ((x / 4 + y / 4) % 2) == 0;
-                            v = weave ? 1.0f : 0.91f;
+                            float v = (weave ? 0.99f : 0.92f) + fine * 0.025f;
+                            col = new Color(v, v, v, 1f);
                             break;
+                        }
                         case "stripe":
-                            v = ((x / 12) % 2 == 0) ? 1.0f : 0.78f;
+                        {
+                            float v = ((x / 16) % 2 == 0) ? 1.0f : 0.76f;
+                            col = new Color(v, v, v, 1f);
                             break;
+                        }
                     }
-                    pixels[y * size + x] = new Color(v, v, v, 1f);
+                    pixels[y * size + x] = col;
                 }
             }
 
@@ -327,6 +479,37 @@ namespace SunnySettlers.Core
             tex.Apply();
             TextureCache[pattern] = tex;
             return tex;
+        }
+
+        private static float Hash01(int x, int y, int seed)
+        {
+            unchecked
+            {
+                int wx = x & 127;
+                int wy = y & 127;
+                uint h = (uint)(wx * 374761393 + wy * 668265263 + seed * 1442695041);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xFFFFu) / 65535f;
+            }
+        }
+
+        private static float ValueNoise(int x, int y, int cellSize, int seed)
+        {
+            int gx = x / cellSize;
+            int gy = y / cellSize;
+            int cells = 128 / cellSize;
+            int gx1 = (gx + 1) % cells;
+            int gy1 = (gy + 1) % cells;
+            float tx = (x % cellSize) / (float)cellSize;
+            float ty = (y % cellSize) / (float)cellSize;
+            tx = tx * tx * (3f - 2f * tx);
+            ty = ty * ty * (3f - 2f * ty);
+
+            float c00 = Hash01(gx, gy, seed);
+            float c10 = Hash01(gx1, gy, seed);
+            float c01 = Hash01(gx, gy1, seed);
+            float c11 = Hash01(gx1, gy1, seed);
+            return Mathf.Lerp(Mathf.Lerp(c00, c10, tx), Mathf.Lerp(c01, c11, tx), ty);
         }
     }
 }

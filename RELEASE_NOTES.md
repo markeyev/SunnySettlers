@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.8.0 (2026-11-28)
+### Visual Overhaul — Realistic Stone Structures, Continuous Roads & Organic Foundations
+- **Realistic Ashlar Masonry & Fortified Stone Architecture (`ToyBuildingFactory.cs`, `Palette.cs`)**:
+  - Upgraded `DefenseTower`, `TownHall`, `Barracks`, `StoneQuarry`, and `HunterLodge` with multi-course dressed stone plinths, staggered corner stone quoins, arched stone doorways with keystones, buttresses, machicolation corbels, crenellated stone merlons, recessed arrow-slit embrasures, stepped stone chimneys, and high-detail procedural ashlar & granite surface textures.
+  - Replaced stacked-block Defense Tower turret roofs with a clean 4-sided pyramidal shingle spire, replaced the Hunter's Lodge flat round campfire disc with a sculpted cobble-stone hearth ring, and replaced the solid round Assault Site disc with a sculpted stone cairn and crisp hollow tactical ring.
+- **Sculpted Faceted Granite Rocks & Cliffs (`ToyTerrainMeshFactory.cs`, `ResourceNode.cs`, `DioramaWorldBuilder.cs`)**:
+  - Created a dedicated procedural static mesh builder generating flat-shaded faceted granite rock formations, feathered organic ground patches, and continuous spline roads with zero colliders and zero extra `MonoBehaviour` scripts.
+  - Replaced all stacked cylinder `RockyCliff` formations (`CliffTier1`/`CliffTier2`) with multi-peak craggy granite cliffs and scattered talus scree boulders.
+  - Overhauled finite `StoneOutcrop` deposits: removed the round `RubbleBase` cylinder in favor of an irregular gravel quarry floor, angular scree wedges, and 6 interlocking sculpted granite crags that break away progressively as stone is mined down to `0`.
+- **Continuous Spline-Extruded Routes & Upgraded Bridges (`DioramaWorldBuilder.cs`)**:
+  - Replaced all disconnected stepping-stone oval cylinders (`MainTrail_*`, `BranchTrail`) with continuous Catmull-Rom cambered **cobblestone highways** and **worn country dirt cart tracks** featuring wheel ruts, curbs, and feathered grassy verges connecting both settlements cleanly into the river bridges.
+  - Added stone crossroads milestones, wooden signposts, Town Hall cobblestone plazas, upgraded bridge masonry wing-walls and bollards, natural gravel/sand riverbanks, and organic tapered terrain patches eliminating every sharp circular cylinder foundation on highland aprons, limestone shelves, meadows, coastal coves, and islets.
+
 ## v0.7.0 (2026-11-28)
 ### Balance — Competitive Red AI & Center-Map Contests
 - **Fair Starting Parity & Stronger AI Army**: Symmetrized both kingdoms (`10 Wood / 9 Stone / 6 Food`, `2` starting Soldiers), raised Red AI cap from `4` to `6` Soldiers (`24s` training vs player `20s`), and increased Red assault squad size from `3` to `5` Soldiers.
