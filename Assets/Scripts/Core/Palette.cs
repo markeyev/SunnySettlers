@@ -10,10 +10,13 @@ namespace SunnySettlers.Core
     public static class Palette
     {
         // Terrain & Water
-        public static readonly Color MeadowGrass = Hex("#7CB342");
-        public static readonly Color MeadowAlt = Hex("#6BA037");
-        public static readonly Color MeadowHighlight = Hex("#94C954");
-        public static readonly Color HighlandGrass = Hex("#809E56");
+        public static readonly Color MeadowGrass = Hex("#68983C");
+        public static readonly Color MeadowAlt = Hex("#5B8734");
+        public static readonly Color MeadowHighlight = Hex("#7EA949");
+        public static readonly Color HighlandGrass = Hex("#6E8848");
+        public static readonly Color GrassTuftLush = Hex("#5D8E34");
+        public static readonly Color GrassTuftSunlit = Hex("#84AF46");
+        public static readonly Color GrassTuftDry = Hex("#A9A858");
         public static readonly Color LimestoneSlab = Hex("#C9C7BE");
         public static readonly Color AutumnGold = Hex("#E5A93B");
         public static readonly Color BushGreen = Hex("#4B8B32");
@@ -22,7 +25,7 @@ namespace SunnySettlers.Core
         public static readonly Color SandCoast = Hex("#EED9A4");
         public static readonly Color WaterShallow = Hex("#4FC3F7");
         public static readonly Color WaterDeep = Hex("#1E88E5");
-        public static readonly Color RiverTurquoise = Hex("#38B6DF");
+        public static readonly Color RiverTurquoise = Hex("#2E8F9B");
         public static readonly Color WaterFoam = Hex("#E1F5FE");
         public static readonly Color MushroomRed = Hex("#E24B42");
         public static readonly Color FlowerLavender = Hex("#B388FF");
@@ -80,9 +83,9 @@ namespace SunnySettlers.Core
         // Water & Beds
         public static readonly Color RiverBedDark = Hex("#2C5654");
         public static readonly Color RiverBedSand = Hex("#C2A777");
-        public static readonly Color RiverWaterClear = Hex("#2CA6C2");
-        public static readonly Color OceanShallowClear = Hex("#36B8D2");
-        public static readonly Color OceanDeepRich = Hex("#0E4A7A");
+        public static readonly Color RiverWaterClear = Hex("#288A96");
+        public static readonly Color OceanShallowClear = Hex("#2E96A8");
+        public static readonly Color OceanDeepRich = Hex("#103F5C");
         public static readonly Color WaterFoamBright = Hex("#EFFBFF");
 
         // Factions
@@ -499,10 +502,22 @@ namespace SunnySettlers.Core
                         }
                         case "grass":
                         {
-                            float patch = (ValueNoise(x, y, 16, 907) - 0.5f) * 0.10f + (ValueNoise(x, y, 8, 911) - 0.5f) * 0.06f;
-                            float blade = Mathf.Sin(x * 0.45f + y * 0.22f) * 0.025f;
-                            float v = Mathf.Clamp01(0.96f + patch + blade + fine * 0.035f);
-                            col = new Color(v * 0.98f, v * 1.01f, v * 0.95f, 1f);
+                            float basePatch = (ValueNoise(x, y, 16, 907) - 0.5f) * 0.16f + (ValueNoise(x, y, 8, 911) - 0.5f) * 0.10f;
+                            float tuft = (ValueNoise(x, y, 4, 919) - 0.5f) * 0.08f;
+                            float blade = Mathf.Sin(x * 0.34f + ValueNoise(x, y, 8, 929) * 2.8f) * 0.03f;
+                            float clover = Hash01(x, y, 937) > 0.94f ? 0.08f : 0f;
+                            float earth = Hash01(x / 2, y / 2, 941) < 0.08f ? -0.07f : 0f;
+                            float v = Mathf.Clamp01(0.93f + basePatch + tuft + blade + clover + earth + fine * 0.05f);
+                            col = new Color(v * 0.96f, v * 1.02f, v * 0.90f, 1f);
+                            break;
+                        }
+                        case "grass_blade":
+                        {
+                            float vNorm = y / (float)(size - 1);
+                            float rootShade = Mathf.Lerp(0.62f, 1.08f, Mathf.Pow(vNorm, 0.72f));
+                            float fiber = Mathf.Sin(x * 0.55f) * 0.03f + fine * 0.03f;
+                            float v = Mathf.Clamp01(rootShade + fiber);
+                            col = new Color(v * 0.95f, v * 1.02f, v * 0.88f, 1f);
                             break;
                         }
                         case "cloth":

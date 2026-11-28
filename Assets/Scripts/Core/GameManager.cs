@@ -110,6 +110,7 @@ namespace SunnySettlers.Core
         {
             Time.timeScale = 1f;
             Palette.ClearCaches();
+            ToyTerrainMeshFactory.ClearCache();
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
@@ -117,6 +118,7 @@ namespace SunnySettlers.Core
         {
             Time.timeScale = 1f;
             Palette.ClearCaches();
+            ToyTerrainMeshFactory.ClearCache();
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 

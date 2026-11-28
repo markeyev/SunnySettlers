@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.10.0 (2026-11-28)
+### World Generation, Balance & Visuals — Procedural Maps, 3D Grass & Harmonized Water
+- **Balanced Procedural Map Generation (`DioramaWorldBuilder.cs`, `MAP_GENERATION_BALANCE.md`)**:
+  - Added documented generation invariants (`B1`–`B7`) and unique per-match seeds (`DioramaWorldBuilder.CurrentSeed`), automatically rolling a new distinct layout on every match launch or restart while clearing cached meshes/materials (`GameManager.cs`).
+  - Randomized river meander direction (`±`), curvature amplitude/frequency/phase (`SampleRiverLat`), all `5` bridge positions within corridor bounds, dynamic road splines (always clamped onto dry land via `KeepOnSideOfRiver`), mirrored rocky highland zones across 4 strategic distance tiers, and `180°` mirrored forests and deer glades.
+  - Strictly preserves `24` starter stone per Heartland, exact `BlueSideStone == RedSideStone` parity (`260–272` total map stone), exact `6/6` Heartland trees and `1:1` mirrored forest groves, symmetric deer glades (`0` wet deer), `5/5` navigable bridges, `0` wet road points, and `25/25` unobstructed zone centers.
+- **Realistic Meadow Turf, 3D Batched Grass & Harmonized Water (`Palette.cs`, `ToyTerrainMeshFactory.cs`, `DioramaWorldBuilder.cs`)**:
+  - Updated meadow colors to natural pastoral sunlit greens (`MeadowGrass`, `MeadowAlt`, `MeadowHighlight`, `HighlandGrass`), refined the `128×128` `"grass"` texture, and added `"grass_blade"` root-to-tip shading.
+  - Added `CreateBatchedGrassFieldMesh` rendering ~`1,180` multi-blade double-sided 3D grass tufts (`59,000` vertices across 3 color-tiered draw calls) swaying organically in drifts across open meadows and clear of roads, rivers, plazas, and cliffs.
+  - Harmonized river and coastal ocean water hues toward natural alpine-teal (`RiverTurquoise`, `RiverWaterClear`, `OceanShallowClear`, `OceanDeepRich`) to blend seamlessly with stonework, terrain, and foliage.
+
 ## v0.9.0 (2026-11-28)
 ### Visual Overhaul — Sculpted Multi-Species Trees & Translucent Animated Water
 - **Sculpted Multi-Species Trees, Shrubs & River Flora (`ResourceNode.cs`, `ToyTerrainMeshFactory.cs`, `Palette.cs`)**:

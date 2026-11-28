@@ -1110,6 +1110,97 @@ namespace SunnySettlers.Visuals
             return new Vector3(t.z, 0f, -t.x);
         }
 
+        /// <summary>
+        /// Combines hundreds of arched 3D grass tufts into one batched double-sided mesh
+        /// with root-to-tip UVs for rich sunlit meadows in a single draw call.
+        /// </summary>
+        public static Mesh CreateBatchedGrassFieldMesh(
+            List<Vector3> positions,
+            List<float> scales,
+            List<float> yaws,
+            int seed,
+            int bladesPerTuft = 5)
+        {
+            int count = positions != null ? positions.Count : 0;
+            if (count == 0) return new Mesh { name = "M_EmptyGrass" };
+
+            int vertsPerBlade = 10; // 5 front + 5 back for clean double-sided visibility from all angles
+            int totalVerts = count * bladesPerTuft * vertsPerBlade;
+            int totalIndices = count * bladesPerTuft * 18; // 6 tris * 3
+
+            Vector3[] verts = new Vector3[totalVerts];
+            Vector2[] uvs = new Vector2[totalVerts];
+            int[] tris = new int[totalIndices];
+
+            int vi = 0;
+            int ti = 0;
+
+            for (int t = 0; t < count; t++)
+            {
+                Vector3 pos = positions[t];
+                float sc = (scales != null && t < scales.Count) ? scales[t] : 1f;
+                float baseYaw = (yaws != null && t < yaws.Count) ? yaws[t] : 0f;
+
+                for (int b = 0; b < bladesPerTuft; b++)
+                {
+                    int salt = t * 17 + b;
+                    float ang = baseYaw + (b / (float)bladesPerTuft) * Mathf.PI * 2f + HashSigned(seed, salt) * 0.42f;
+                    Vector3 outDir = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                    Vector3 sideDir = new Vector3(-outDir.z, 0f, outDir.x);
+
+                    float bh = sc * (0.28f + HashFloat(seed, 5000 + salt) * 0.19f);
+                    float bw = sc * (0.048f + HashFloat(seed, 9000 + salt) * 0.022f);
+                    float lean = sc * (0.11f + HashFloat(seed, 13000 + salt) * 0.14f);
+                    Vector3 rootOrigin = pos + outDir * (sc * 0.055f);
+
+                    Vector3 vBL = rootOrigin - sideDir * bw + Vector3.up * -0.015f;
+                    Vector3 vBR = rootOrigin + sideDir * bw + Vector3.up * -0.015f;
+                    Vector3 vML = rootOrigin + outDir * (lean * 0.42f) - sideDir * (bw * 0.62f) + Vector3.up * (bh * 0.56f);
+                    Vector3 vMR = rootOrigin + outDir * (lean * 0.42f) + sideDir * (bw * 0.62f) + Vector3.up * (bh * 0.56f);
+                    Vector3 vTip = rootOrigin + outDir * lean + Vector3.up * bh;
+
+                    Vector2 uvBL = new Vector2(0f, 0f);
+                    Vector2 uvBR = new Vector2(1f, 0f);
+                    Vector2 uvML = new Vector2(0f, 0.55f);
+                    Vector2 uvMR = new Vector2(1f, 0.55f);
+                    Vector2 uvTip = new Vector2(0.5f, 1f);
+
+                    int f0 = vi;
+                    verts[vi] = vBL; uvs[vi++] = uvBL;
+                    verts[vi] = vBR; uvs[vi++] = uvBR;
+                    verts[vi] = vML; uvs[vi++] = uvML;
+                    verts[vi] = vMR; uvs[vi++] = uvMR;
+                    verts[vi] = vTip; uvs[vi++] = uvTip;
+
+                    // Front face winding
+                    tris[ti++] = f0 + 0; tris[ti++] = f0 + 2; tris[ti++] = f0 + 3;
+                    tris[ti++] = f0 + 0; tris[ti++] = f0 + 3; tris[ti++] = f0 + 1;
+                    tris[ti++] = f0 + 2; tris[ti++] = f0 + 4; tris[ti++] = f0 + 3;
+
+                    int b0 = vi;
+                    verts[vi] = vBL; uvs[vi++] = uvBL;
+                    verts[vi] = vBR; uvs[vi++] = uvBR;
+                    verts[vi] = vML; uvs[vi++] = uvML;
+                    verts[vi] = vMR; uvs[vi++] = uvMR;
+                    verts[vi] = vTip; uvs[vi++] = uvTip;
+
+                    // Back face winding for opposite-side sunlight & camera orbit
+                    tris[ti++] = b0 + 0; tris[ti++] = b0 + 3; tris[ti++] = b0 + 2;
+                    tris[ti++] = b0 + 0; tris[ti++] = b0 + 1; tris[ti++] = b0 + 3;
+                    tris[ti++] = b0 + 2; tris[ti++] = b0 + 3; tris[ti++] = b0 + 4;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = $"M_BatchedGrass_{seed}" };
+            if (totalVerts > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
         {
             float t2 = t * t;
