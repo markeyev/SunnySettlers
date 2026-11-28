@@ -54,6 +54,7 @@ namespace SunnySettlers.Gameplay
             if (hunters < 1 && TryBuildInOwnedZone(BuildingType.HunterLodge)) return;
             if (barracks < 1 && TryBuildInOwnedZone(BuildingType.Barracks)) return;
             if (woodcutters < 2 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
+            if (quarries < 2 && _director.GetRemainingStoneInZone(new Vector2Int(4, 4)) == 0 && TryBuildInOwnedZone(BuildingType.StoneQuarry)) return;
 
             // Calmly claim adjacent unowned neutral zones (Heartland + up to 4 neutral zones on the 25-zone map)
             if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < 5 && econ.CanAfford(2, 3))
@@ -85,6 +86,8 @@ namespace SunnySettlers.Gameplay
                     Vector2Int z = new Vector2Int(gx, gz);
                     if (_director.Territory.GetZoneOwner(z) != Faction.Red) continue;
                     if (type == BuildingType.StoneQuarry && _director.GetRemainingStoneInZone(z) <= 0) continue;
+                    if (type == BuildingType.Woodcutter && _director.GetTreeCountInZone(z) <= 0) continue;
+                    if (type == BuildingType.HunterLodge && _director.GetDeerCountInZone(z) <= 0) continue;
                     Vector3 center = _director.Territory.GetZoneCenter(z);
 
                     for (int attempt = 0; attempt < 14; attempt++)

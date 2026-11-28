@@ -218,16 +218,14 @@ namespace SunnySettlers.Gameplay
             if (b.State == BuildingState.Complete)
             {
                 woodBack = b.Spec.WoodCost / 2;
-                stoneBack = b.Spec.StoneCost / 2;
+                stoneBack = b.Spec.StoneCost;
             }
             else
             {
                 int delivW = Mathf.Min(b.RequiredWood, b.DeliveredWood);
-                int delivS = Mathf.Min(b.RequiredStone, b.DeliveredStone);
                 int undelivW = Mathf.Max(0, b.RequiredWood - delivW);
-                int undelivS = Mathf.Max(0, b.RequiredStone - delivS);
                 woodBack = undelivW + (delivW / 2);
-                stoneBack = undelivS + (delivS / 2);
+                stoneBack = b.RequiredStone;
             }
         }
 
@@ -271,7 +269,7 @@ namespace SunnySettlers.Gameplay
                 if (undelivW > 0 || undelivS > 0) econ.RefundReserved(undelivW, undelivS);
 
                 econ.AddResource(ResourceType.Wood, delivW / 2);
-                econ.AddResource(ResourceType.Stone, delivS / 2);
+                econ.AddResource(ResourceType.Stone, delivS);
             }
 
             if (building.ActiveAssault != null && building.ActiveAssault.Attacker == faction && building.ActiveAssault.TargetTower == building)
@@ -600,20 +598,21 @@ namespace SunnySettlers.Gameplay
         }
 
         public int GetRemainingStoneInZone(Vector2Int zone) => Territory != null ? Territory.CountRemainingStoneInZone(zone) : 0;
+        public int GetTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountAvailableTreesInZone(zone) : 0;
+        public int GetDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
 
-        public ResourceNode FindNearestResource(Faction gathererFaction, ResourceType resType, Vector3 fromPos)
+        public ResourceNode FindNearestResource(Faction gathererFaction, Vector2Int homeZone, ResourceType resType, Vector3 fromPos)
         {
+            if (Territory == null || Territory.GetZoneOwner(homeZone) != gathererFaction) return null;
+
             ResourceNode best = null;
-            float bestDist = resType == ResourceType.Stone ? GameConfig.StoneGatherMaxRange : GameConfig.WoodGatherMaxRange;
+            float bestDist = float.MaxValue;
             var nodes = World.ResourceNodes;
             for (int i = 0; i < nodes.Count; i++)
             {
                 ResourceNode node = nodes[i];
                 if (node == null || node.Type != resType || !node.IsAvailable) continue;
-
-                // Strictly only harvest wood or stone inside zones controlled by gathererFaction
-                Faction zoneOwner = Territory.GetOwnerAt(node.transform.position);
-                if (zoneOwner != gathererFaction) continue;
+                if (Territory.WorldToZone(node.transform.position) != homeZone) continue;
 
                 float d = Vector3.Distance(fromPos, node.transform.position);
                 if (d < bestDist)
@@ -625,13 +624,14 @@ namespace SunnySettlers.Gameplay
             return best;
         }
 
-        public bool CanHuntAt(Faction hunterFaction, Vector3 pos)
+        public bool CanHuntAt(Faction hunterFaction, Vector2Int homeZone, Vector3 pos)
         {
-            if (!Territory.IsInsidePlayableZones(pos)) return false;
-            return Territory.GetOwnerAt(pos) == hunterFaction;
+            if (Territory == null || !Territory.IsInsidePlayableZones(pos)) return false;
+            if (Territory.GetZoneOwner(homeZone) != hunterFaction) return false;
+            return Territory.WorldToZone(pos) == homeZone;
         }
 
-        public WildlifeAgent FindNearestWildlife(Faction hunterFaction, Vector3 fromPos)
+        public WildlifeAgent FindNearestWildlife(Faction hunterFaction, Vector2Int homeZone, Vector3 fromPos)
         {
             WildlifeAgent best = null;
             float bestDist = float.MaxValue;
@@ -640,7 +640,7 @@ namespace SunnySettlers.Gameplay
             {
                 WildlifeAgent deer = deerList[i];
                 if (deer == null || (!deer.IsAlive && !deer.HasMeatPickup)) continue;
-                if (!CanHuntAt(hunterFaction, deer.transform.position)) continue;
+                if (!CanHuntAt(hunterFaction, homeZone, deer.transform.position)) continue;
                 float d = Vector3.Distance(fromPos, deer.transform.position);
                 if (d < bestDist)
                 {

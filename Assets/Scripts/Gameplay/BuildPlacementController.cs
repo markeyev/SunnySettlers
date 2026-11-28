@@ -323,6 +323,8 @@ namespace SunnySettlers.Gameplay
             HoverIsAssault = isAssault && HoverIsValid;
 
             int stoneLeft = _director.GetRemainingStoneInZone(zone);
+            int treesLeft = _director.GetTreeCountInZone(zone);
+            int deerLeft = _director.GetDeerCountInZone(zone);
             if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (!validSpot) HoverStatusText = reason;
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
@@ -330,9 +332,13 @@ namespace SunnySettlers.Gameplay
             else if (bType == BuildingType.DefenseTower)
                 HoverStatusText = stoneLeft > 0
                     ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{stoneLeft} Stone!]"
-                    : $"Click to claim Neutral Zone ({zone.x},{zone.y})";
+                    : (deerLeft > 0 ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{deerLeft} Deer]" : $"Click to claim Neutral Zone ({zone.x},{zone.y})");
             else if (bType == BuildingType.StoneQuarry)
-                HoverStatusText = $"Click to place Stone Quarry in Zone ({zone.x},{zone.y}) — {stoneLeft} Stone left";
+                HoverStatusText = $"Click to place Stone Quarry in Zone ({zone.x},{zone.y}) — {stoneLeft} Stone in zone";
+            else if (bType == BuildingType.Woodcutter)
+                HoverStatusText = $"Click to place Woodcutter in Zone ({zone.x},{zone.y}) — {treesLeft} Trees in zone";
+            else if (bType == BuildingType.HunterLodge)
+                HoverStatusText = $"Click to place Hunter's Lodge in Zone ({zone.x},{zone.y}) — {deerLeft} Deer in zone";
             else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);

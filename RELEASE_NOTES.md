@@ -1,5 +1,12 @@
 # Sunny Settlers — Release Notes
 
+## v0.6.0 (2026-11-28)
+### Bug Fixes & Economy Balance
+- **Guaranteed Full Stone & Resource Collection**: Fixed an issue where mined Stone sat queued inside the quarry instead of entering your stockpile (and could be permanently lost if you removed a depleted quarry). Gatherers and Hunters now credit Stone, Wood, and Food directly to your kingdom upon returning to their hut, while Carriers still haul construction materials and run visual village errands.
+- **100% Stone Refund on Building Removal**: Demolishing any house or Defense Tower (`[X] REMOVE`) now returns **100% of all Stone** invested plus integer half (`50%`) of Wood (`50%W · 100%S`), eliminating soft-locks when Stone runs scarce.
+- **Strict Home-Zone-Only Workers**: Each Woodcutter, Stone Quarry, and Hunter's Lodge operates strictly inside the single zone where it was built (`Home zone only`), preventing cross-zone harvesting and validating placement against the zone's live trees, stone, and deer.
+- **Balanced Map Resources**: Upgraded Heartland stone (`24` each) and Rocky Highland zones (`20–30` stone each, `0` in meadow/forest zones), added a 2nd starter deer in each Heartland with faster deer respawns (`26s`), and sped up Carriers (`5.2`) across the `5 × 5` map.
+
 ## v0.5.0 (2026-11-28)
 ### Gameplay — River Bridges, Own-Zone Resources & Building Removal
 - **Dry-Land Pathing & 5 Wooden Arch Bridges**: Settlers and deer can no longer walk on river water; cross-river marches automatically route over the nearest wooden arch bridge (`5` bridges along the river) and smoothly walk over the bridge arch.

@@ -499,15 +499,15 @@ namespace SunnySettlers.World
             var stoneRoot = new GameObject("FiniteStoneDeposits").transform;
             stoneRoot.SetParent(parent, false);
 
-            // Deterministic per-zone finite stone budgets (16-30 in stone zones, 0 everywhere else, NEVER respawns)
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(0, 0), new[] { 6, 6, 6 });       // Blue Heartland: 18
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(4, 4), new[] { 6, 6, 6 });       // Red Heartland: 18
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(1, 0), new[] { 8, 8 });          // West Foothills: 16
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(3, 4), new[] { 8, 8 });          // North Ridge: 16
+            // Deterministic per-zone finite stone budgets (20-30 in stone zones, 0 everywhere else, NEVER respawns)
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(0, 0), new[] { 8, 8, 8 });       // Blue Heartland: 24
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(4, 4), new[] { 8, 8, 8 });       // Red Heartland: 24
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(1, 0), new[] { 7, 7, 6 });       // West Foothills: 20
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(3, 4), new[] { 7, 7, 6 });       // North Ridge: 20
             PlaceZoneStoneBudget(stoneRoot, new Vector2Int(0, 2), new[] { 8, 8, 8 });       // Emerald Crag: 24
             PlaceZoneStoneBudget(stoneRoot, new Vector2Int(4, 2), new[] { 8, 8, 8 });       // East Quarries: 24
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(2, 1), new[] { 7, 7, 6 });       // South Highs: 20
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(2, 3), new[] { 7, 7, 6 });       // North Highs: 20
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(2, 1), new[] { 8, 7, 7 });       // South Highs: 22
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(2, 3), new[] { 8, 7, 7 });       // North Highs: 22
             PlaceZoneStoneBudget(stoneRoot, new Vector2Int(2, 2), new[] { 8, 8, 7, 7 });    // Heartstone Peak: 30
             PlaceZoneStoneBudget(stoneRoot, new Vector2Int(0, 4), new[] { 7, 7, 7, 7 });    // NW Granite Peak: 28
             PlaceZoneStoneBudget(stoneRoot, new Vector2Int(4, 0), new[] { 7, 7, 7, 7 });    // SE Granite Peak: 28
@@ -701,8 +701,10 @@ namespace SunnySettlers.World
 
             Vector3[] glades =
             {
-                new Vector3(-57f, 0f, -46f), // Symmetric Blue Heartland starter deer Zone (0,0)
-                new Vector3(57f, 0f, 46f),   // Symmetric Red Heartland starter deer Zone (4,4)
+                new Vector3(-57f, 0f, -46f), // Blue Heartland Zone (0,0) starter deer #1
+                new Vector3(-46f, 0f, -58f), // Blue Heartland Zone (0,0) starter deer #2
+                new Vector3(57f, 0f, 46f),   // Red Heartland Zone (4,4) starter deer #1
+                new Vector3(46f, 0f, 58f),   // Red Heartland Zone (4,4) starter deer #2
                 new Vector3(-52f, 0f, -26f), // Zone (0,1)
                 new Vector3(-26f, 0f, -52f), // Zone (1,0)
                 new Vector3(-52f, 0f, 2f),   // Zone (0,2)
@@ -718,7 +720,9 @@ namespace SunnySettlers.World
                 new Vector3(24f, 0f, 28f),   // Zone (3,3)
                 new Vector3(52f, 0f, -24f),  // Zone (4,1)
                 new Vector3(52f, 0f, 24f),   // Zone (4,3)
-                new Vector3(28f, 0f, 52f)    // Zone (3,4)
+                new Vector3(28f, 0f, 52f),   // Zone (3,4)
+                new Vector3(-26f, 0f, 52f),  // Zone (1,4)
+                new Vector3(52f, 0f, -2f)    // Zone (4,2)
             };
 
             for (int i = 0; i < glades.Length; i++)

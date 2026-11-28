@@ -25,10 +25,10 @@ namespace SunnySettlers.Core
         public const int StartingFood = 5;
 
         public const int StartingBlueWood = 12;
-        public const int StartingBlueStone = 9;
+        public const int StartingBlueStone = 10;
         public const int StartingBlueFood = 6;
         public const int StartingRedWood = 10;
-        public const int StartingRedStone = 8;
+        public const int StartingRedStone = 9;
         public const int StartingRedFood = 5;
 
         public const int StartingCarriers = 3;
@@ -37,7 +37,7 @@ namespace SunnySettlers.Core
         public const int StartingBlueSoldiers = 3;
         public const int StartingRedSoldiers = 2;
 
-        public const int MaxCarriersPerFaction = 5;
+        public const int MaxCarriersPerFaction = 6;
         public const int MaxBuildersPerFaction = 3;
         public const int MaxSoldiersPerFaction = 8;
         public const int MaxRedSoldiers = 4;
@@ -67,6 +67,7 @@ namespace SunnySettlers.Core
         public static float GetSoldierTrainDuration(Faction faction) => faction == Faction.Blue ? SoldierTrainDuration : RedSoldierTrainDuration;
 
         public const float WorkerMoveSpeed = 4.0f;
+        public const float CarrierMoveSpeed = 5.2f;
         public const float HunterStalkRange = 8.0f;
         public const float StoneGatherMaxRange = 30.0f;
         public const float WoodGatherMaxRange = 28.0f;
@@ -115,7 +116,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.0f,
                     MaxHp = 140f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Chops trees inside your owned zones into Wood logs."
+                    ShortSummary = "Chops trees in its home zone into Wood logs."
                 }
             },
             {
@@ -133,7 +134,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.5f,
                     MaxHp = 160f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Mines finite granite deposits (16-30 per rocky zone). Never respawns!"
+                    ShortSummary = "Mines finite granite deposits (20-30) in its home zone. Never respawns!"
                 }
             },
             {
@@ -151,7 +152,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.0f,
                     MaxHp = 150f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Hunts deer inside your owned zones for Food."
+                    ShortSummary = "Hunts deer in its home zone for Food."
                 }
             },
             {

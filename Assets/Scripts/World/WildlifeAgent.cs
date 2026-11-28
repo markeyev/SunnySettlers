@@ -12,6 +12,7 @@ namespace SunnySettlers.World
     {
         public bool IsAlive { get; private set; } = true;
         public bool HasMeatPickup { get; private set; }
+        public Vector2Int HomeZone { get; private set; }
 
         private Vector3 _homeOrigin;
         private Vector3 _targetPos;
@@ -39,6 +40,7 @@ namespace SunnySettlers.World
 
             int gx = Mathf.Clamp(Mathf.FloorToInt((spawnPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
             int gz = Mathf.Clamp(Mathf.FloorToInt((spawnPos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            HomeZone = new Vector2Int(gx, gz);
             _zoneMinX = GameConfig.ZoneOrigin + gx * GameConfig.ZoneSize + 1.8f;
             _zoneMaxX = GameConfig.ZoneOrigin + (gx + 1) * GameConfig.ZoneSize - 1.8f;
             _zoneMinZ = GameConfig.ZoneOrigin + gz * GameConfig.ZoneSize + 1.8f;
@@ -115,7 +117,7 @@ namespace SunnySettlers.World
             if (!IsAlive) return;
             IsAlive = false;
             HasMeatPickup = true;
-            _respawnTimer = 38f;
+            _respawnTimer = 26f;
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.6f, Palette.MeatCoral, 10, 3.0f, 0.14f);
             StartCoroutine(FallRoutine());
         }

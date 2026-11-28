@@ -221,7 +221,7 @@ namespace SunnySettlers.Gameplay
 
         public void AddProducedOutput(int amount = 1)
         {
-            OutputAvailable += amount;
+            OutputAvailable = Mathf.Min(3, OutputAvailable + amount);
         }
 
         public bool TryReservePickup()

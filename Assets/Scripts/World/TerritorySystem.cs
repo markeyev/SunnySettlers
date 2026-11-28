@@ -49,6 +49,36 @@ namespace SunnySettlers.World
             return total;
         }
 
+        public int CountAvailableTreesInZone(Vector2Int zone)
+        {
+            if (_world == null) return 0;
+            int total = 0;
+            var nodes = _world.ResourceNodes;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                ResourceNode node = nodes[i];
+                if (node == null || node.Type != ResourceType.Wood) continue;
+                if (WorldToZone(node.transform.position) == zone)
+                {
+                    total++;
+                }
+            }
+            return total;
+        }
+
+        public int CountWildlifeInZone(Vector2Int zone)
+        {
+            if (_world == null) return 0;
+            int total = 0;
+            var deerList = _world.Wildlife;
+            for (int i = 0; i < deerList.Count; i++)
+            {
+                WildlifeAgent deer = deerList[i];
+                if (deer != null && deer.HomeZone == zone) total++;
+            }
+            return total;
+        }
+
         public Vector2Int WorldToZone(Vector3 worldPos)
         {
             int gx = Mathf.FloorToInt((worldPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize);
@@ -228,10 +258,23 @@ namespace SunnySettlers.World
             {
                 if (zoneOwner == builderFaction)
                 {
-                    if (type == BuildingType.StoneQuarry && _world != null && CountRemainingStoneInZone(zone) <= 0)
+                    if (_world != null)
                     {
-                        reason = $"No Stone in Zone ({zone.x},{zone.y})! Build in a rocky highland zone.";
-                        return false;
+                        if (type == BuildingType.StoneQuarry && CountRemainingStoneInZone(zone) <= 0)
+                        {
+                            reason = $"No Stone in Zone ({zone.x},{zone.y})! Build in a rocky highland zone.";
+                            return false;
+                        }
+                        if (type == BuildingType.Woodcutter && CountAvailableTreesInZone(zone) <= 0)
+                        {
+                            reason = $"No Trees in Zone ({zone.x},{zone.y})! Build in a forested zone.";
+                            return false;
+                        }
+                        if (type == BuildingType.HunterLodge && CountWildlifeInZone(zone) <= 0)
+                        {
+                            reason = $"No Deer in Zone ({zone.x},{zone.y})! Build in a zone with wildlife.";
+                            return false;
+                        }
                     }
                     return true;
                 }

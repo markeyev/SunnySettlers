@@ -206,7 +206,7 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
-                if (MoveTowards(_haulSourceBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed, dt, UnitActionAnim.Walk))
+                if (MoveTowards(_haulSourceBuilding.GetFrontEntryPoint(), GameConfig.CarrierMoveSpeed, dt, UnitActionAnim.Walk))
                 {
                     if (!_deliveringToConstruction)
                     {
@@ -232,7 +232,7 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
-                if (MoveTowards(_haulTargetBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.9f, dt, UnitActionAnim.Carry))
+                if (MoveTowards(_haulTargetBuilding.GetFrontEntryPoint(), GameConfig.CarrierMoveSpeed * 0.92f, dt, UnitActionAnim.Carry))
                 {
                     ResourceType res = _carryingResource ?? ResourceType.Wood;
                     if (_deliveringToConstruction)
@@ -240,11 +240,7 @@ namespace SunnySettlers.Gameplay
                         _haulTargetBuilding.DeliverMaterial(res);
                         FloatingFeedback.SpawnText(_haulTargetBuilding.transform.position + Vector3.up * 1.4f, $"+1 {res}", Palette.UiParchment, 0.78f);
                     }
-                    else
-                    {
-                        _director.DepositToKingdom(Owner, res, 1);
-                        FloatingFeedback.SpawnText(_haulTargetBuilding.transform.position + Vector3.up * 2.1f, $"+1 {res}", Palette.AccentGold, 0.9f);
-                    }
+                    // Production huts already credit resources upon worker return; carrier run provides lively town hall logistics
 
                     ToyAudioManager.Instance?.PlayPickupBlip(transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null);
@@ -354,7 +350,7 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.Idle)
             {
-                _gatherNode = _director.FindNearestResource(Owner, targetType, HomeBuilding.transform.position);
+                _gatherNode = _director.FindNearestResource(Owner, HomeBuilding.ZoneCoord, targetType, HomeBuilding.transform.position);
                 if (_gatherNode != null)
                 {
                     _phase = SubPhase.MoveToTarget;
@@ -413,9 +409,12 @@ namespace SunnySettlers.Gameplay
             {
                 if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.88f, dt, UnitActionAnim.Carry))
                 {
+                    _director.DepositToKingdom(Owner, targetType, 1);
                     HomeBuilding.AddProducedOutput(1);
+                    ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null);
-                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.6f, "+1 Ready", Palette.UiParchment, 0.72f);
+                    Color col = targetType == ResourceType.Stone ? Palette.StoneLight : Palette.AccentGold;
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, $"+1 {targetType}", col, 0.85f);
                     _phase = SubPhase.Idle;
                 }
             }
@@ -431,7 +430,7 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.Idle)
             {
-                _huntTarget = _director.FindNearestWildlife(Owner, transform.position);
+                _huntTarget = _director.FindNearestWildlife(Owner, HomeBuilding.ZoneCoord, transform.position);
                 if (_huntTarget != null)
                 {
                     _arrowShotFired = false;
@@ -472,7 +471,7 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
-                if (!_director.CanHuntAt(Owner, _huntTarget.transform.position))
+                if (!_director.CanHuntAt(Owner, HomeBuilding.ZoneCoord, _huntTarget.transform.position))
                 {
                     _huntTarget = null;
                     _phase = SubPhase.Idle;
@@ -494,7 +493,7 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.PerformAction)
             {
-                if (_huntTarget == null || !_director.CanHuntAt(Owner, _huntTarget.transform.position))
+                if (_huntTarget == null || !_director.CanHuntAt(Owner, HomeBuilding.ZoneCoord, _huntTarget.transform.position))
                 {
                     _huntTarget = null;
                     _phase = SubPhase.Idle;
@@ -533,9 +532,11 @@ namespace SunnySettlers.Gameplay
             {
                 if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.90f, dt, UnitActionAnim.Carry))
                 {
-                    HomeBuilding.AddProducedOutput(2); // 1 deer yields 2 Food!
+                    _director.DepositToKingdom(Owner, ResourceType.Food, 2); // 1 deer yields +2 Food immediately
+                    HomeBuilding.AddProducedOutput(1);
+                    ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null);
-                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food Ready", Palette.MeatCoral, 0.8f);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.MeatCoral, 0.85f);
                     _phase = SubPhase.Idle;
                 }
             }

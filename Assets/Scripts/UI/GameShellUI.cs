@@ -299,8 +299,8 @@ namespace SunnySettlers.UI
 
             string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adjacent"
                 : bType == BuildingType.Barracks ? "3F+1W -> Soldier"
-                : bType == BuildingType.HunterLodge ? "Hunts own zones"
-                : "Own zones only";
+                : bType == BuildingType.HunterLodge ? "Hunts home zone"
+                : "Home zone only";
             CreateText(cardObj.transform, "Hint", roleHint, 10, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(28f, -27f), new Vector2(104f, 20f));
         }
 
@@ -318,7 +318,7 @@ namespace SunnySettlers.UI
             });
 
             _removeTitleText = CreateText(cardObj.transform, "Title", "[X] REMOVE", 15, Palette.TeamRed, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(158f, 26f));
-            CreateText(cardObj.transform, "Cost", "50% Refund", 14, Palette.UiTextDark, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(158f, 22f));
+            CreateText(cardObj.transform, "Cost", "50%W · 100%S", 14, Palette.UiTextDark, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(158f, 22f));
             CreateText(cardObj.transform, "Hint", "Houses & Towers", 10, Palette.TimberDark, TextAlignmentOptions.Center, new Vector2(0f, -26f), new Vector2(158f, 20f));
         }
 
