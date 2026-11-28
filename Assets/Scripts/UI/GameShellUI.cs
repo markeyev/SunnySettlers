@@ -152,10 +152,11 @@ namespace SunnySettlers.UI
 
         private void BuildTitleScreen()
         {
-            _titlePanel = CreatePanel("TitleScreen", transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0f));
+            _titlePanel = CreateContainer("TitleScreen", transform, new Vector2(0f, 0f), new Vector2(1f, 1f));
 
             // Top-center title card framing the sunlit village below cleanly
             var titleCard = CreatePanel("TitleBanner", _titlePanel.transform, new Vector2(0.5f, 0.77f), new Vector2(0.5f, 0.77f), new Vector2(680f, 148f), Vector2.zero, new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.90f));
+            titleCard.GetComponent<Image>().raycastTarget = false;
             AddStyledBorder(titleCard, Palette.AccentGold);
 
             var titleTmp = CreateText(titleCard.transform, "GameTitle", "SUNNY SETTLERS", 54, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(640f, 76f));
@@ -180,7 +181,7 @@ namespace SunnySettlers.UI
 
         private void BuildPlayingHud()
         {
-            _hudPanel = CreatePanel("PlayingHUD", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0f));
+            _hudPanel = CreateContainer("PlayingHUD", transform, Vector2.zero, Vector2.one);
 
             // Top Wooden Resource Bar
             var topBar = CreatePanel("TopResourceBar", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(1180f, 62f), new Vector2(0f, -40f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
@@ -195,14 +196,17 @@ namespace SunnySettlers.UI
 
             // Territory Tug-of-War Bar
             var terrBg = CreatePanel("TerritoryBarBg", topBar.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(230f, 22f), new Vector2(275f, -10f), Palette.ShadowSlate);
+            terrBg.GetComponent<Image>().raycastTarget = false;
             var blueFillObj = CreatePanel("BlueTerrFill", terrBg.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Palette.TeamBlue);
             _blueTerritoryFill = blueFillObj.GetComponent<Image>();
+            _blueTerritoryFill.raycastTarget = false;
             _blueTerritoryFill.type = Image.Type.Filled;
             _blueTerritoryFill.fillMethod = Image.FillMethod.Horizontal;
             _blueTerritoryFill.fillOrigin = 0;
 
             var redFillObj = CreatePanel("RedTerrFill", terrBg.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Palette.TeamRed);
             _redTerritoryFill = redFillObj.GetComponent<Image>();
+            _redTerritoryFill.raycastTarget = false;
             _redTerritoryFill.type = Image.Type.Filled;
             _redTerritoryFill.fillMethod = Image.FillMethod.Horizontal;
             _redTerritoryFill.fillOrigin = 1;
@@ -227,6 +231,7 @@ namespace SunnySettlers.UI
 
             // Placement Status Banner
             _placementBannerObj = CreatePanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(620f, 38f), new Vector2(0f, 134f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
+            _placementBannerObj.GetComponent<Image>().raycastTarget = false;
             _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 17, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(600f, 32f));
             _placementBannerObj.SetActive(false);
 
@@ -244,9 +249,12 @@ namespace SunnySettlers.UI
 
             // Right-Side Event Toast Feed
             var toastObj = CreatePanel("EventToast", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(360f, 64f), new Vector2(-200f, -118f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
+            toastObj.GetComponent<Image>().raycastTarget = false;
             AddStyledBorder(toastObj, Palette.AccentGold);
             _toastGroup = toastObj.AddComponent<CanvasGroup>();
             _toastGroup.alpha = 0f;
+            _toastGroup.blocksRaycasts = false;
+            _toastGroup.interactable = false;
             _toastText = CreateText(toastObj.transform, "ToastTxt", "", 15, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(336f, 52f));
         }
 
@@ -276,6 +284,7 @@ namespace SunnySettlers.UI
             var iconImg = iconObj.AddComponent<Image>();
             iconImg.sprite = ToyIconGenerator.CreateBuildingIcon(bType);
             iconImg.color = Palette.PureWhitePreserve;
+            iconImg.raycastTarget = false;
 
             string title = bType == BuildingType.DefenseTower ? $"[{spec.Hotkey}] TOWER *" : $"[{spec.Hotkey}] {spec.DisplayName.ToUpper()}";
             CreateText(cardObj.transform, "Title", title, 12, Palette.UiTextDark, TextAlignmentOptions.Left, new Vector2(30f, 22f), new Vector2(106f, 28f));
@@ -290,6 +299,7 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI CreateResourceChip(Transform parent, string name, Sprite icon, string label, float xPos)
         {
             var chip = CreatePanel(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(126f, 42f), new Vector2(xPos, 0f), new Color(Palette.UiParchment.r, Palette.UiParchment.g, Palette.UiParchment.b, 0.16f));
+            chip.GetComponent<Image>().raycastTarget = false;
             var iconObj = new GameObject("Icon");
             iconObj.transform.SetParent(chip.transform, false);
             iconObj.layer = gameObject.layer;
@@ -299,6 +309,7 @@ namespace SunnySettlers.UI
             var img = iconObj.AddComponent<Image>();
             img.sprite = icon;
             img.color = Palette.PureWhitePreserve;
+            img.raycastTarget = false;
 
             CreateText(chip.transform, "Lbl", label, 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(14f, 11f), new Vector2(68f, 18f));
             return CreateText(chip.transform, "Val", "0", 19, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(14f, -8f), new Vector2(68f, 24f));
@@ -485,6 +496,19 @@ namespace SunnySettlers.UI
                         : (_placement.HoverIsValid ? Palette.ValidMint : Palette.TeamRedLight);
                 }
             }
+        }
+
+        private GameObject CreateContainer(string name, Transform parent, Vector2 minA, Vector2 maxA)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.layer = gameObject.layer;
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = minA;
+            rect.anchorMax = maxA;
+            rect.sizeDelta = Vector2.zero;
+            rect.anchoredPosition = Vector2.zero;
+            return go;
         }
 
         private GameObject CreatePanel(string name, Transform parent, Vector2 minA, Vector2 maxA, Vector2 size, Vector2 pos, Color color)

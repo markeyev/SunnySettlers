@@ -26,6 +26,7 @@ namespace SunnySettlers.Gameplay
         private Material _assaultMat;
         private Material _invalidMat;
         private Plane _groundPlane = new Plane(Vector3.up, Vector3.zero);
+        private int _selectedFrame = -1;
 
         public void Initialize(SettlementDirector director)
         {
@@ -40,6 +41,7 @@ namespace SunnySettlers.Gameplay
         public void SelectBuilding(BuildingType? type)
         {
             SelectedType = type;
+            _selectedFrame = Time.frameCount;
             ClearPreview();
 
             if (!type.HasValue)
@@ -51,9 +53,22 @@ namespace SunnySettlers.Gameplay
             _previewRoot = new GameObject($"Preview_{type.Value}");
             BuildingVisualRefs refs = ToyBuildingFactory.Build(type.Value, Faction.Blue, _previewRoot.transform);
             ToyBuildingFactory.SetVisibleStage(refs, BuildingState.Complete, 1f);
-            _previewRenderers = _previewRoot.GetComponentsInChildren<Renderer>();
+            foreach (ParticleSystem ps in _previewRoot.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                ps.gameObject.SetActive(false);
+            }
 
             BuildingSpec spec = GameConfig.GetSpec(type.Value);
+            ToyBuildingFactory.AddPart(
+                _previewRoot.transform,
+                PrimitiveType.Cylinder,
+                "FootprintPreviewRing",
+                new Vector3(0f, 0.03f, 0f),
+                new Vector3(spec.FootprintRadius * 2f, 0.02f, spec.FootprintRadius * 2f),
+                Vector3.zero,
+                _validMat);
+
             if (spec.TerritoryRadius > 0.1f)
             {
                 _rangeRing = ToyBuildingFactory.AddPart(
@@ -65,6 +80,8 @@ namespace SunnySettlers.Gameplay
                     Vector3.zero,
                     _validMat);
             }
+
+            _previewRenderers = _previewRoot.GetComponentsInChildren<Renderer>(true);
         }
 
         private void ClearPreview()
@@ -106,7 +123,7 @@ namespace SunnySettlers.Gameplay
             if (_cam == null) _cam = Camera.main;
             if (_cam == null) return;
 
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            if (EventSystem.current != null && IsScreenPosOverUI(mouse.position.ReadValue()))
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 HoverStatusText = "";
@@ -114,11 +131,28 @@ namespace SunnySettlers.Gameplay
             }
 
             Vector2 screenPos = mouse.position.ReadValue();
+            bool clickLeft = mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
+            TryProcessPointerAt(screenPos, clickLeft);
+        }
+
+        public bool TryProcessPointerAt(Vector2 screenPos, bool clickLeft)
+        {
+            if (!SelectedType.HasValue || _director == null) return false;
+            if (_cam == null) _cam = Camera.main;
+            if (_cam == null) return false;
+
+            if (EventSystem.current != null && IsScreenPosOverUI(screenPos))
+            {
+                if (_previewRoot != null) _previewRoot.SetActive(false);
+                HoverStatusText = "";
+                return false;
+            }
+
             Ray ray = _cam.ScreenPointToRay(screenPos);
             if (!_groundPlane.Raycast(ray, out float enter))
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
-                return;
+                return false;
             }
 
             Vector3 hitPos = ray.GetPoint(enter);
@@ -155,17 +189,29 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (mouse.leftButton.wasPressedThisFrame)
+            if (clickLeft)
             {
                 if (_director.TryPlaceBuilding(Faction.Blue, bType, hitPos, out string msg))
                 {
                     SelectBuilding(null);
+                    return true;
                 }
                 else
                 {
                     FloatingFeedback.SpawnText(hitPos + Vector3.up * 1.2f, msg, Palette.AlertCoral, 0.9f);
                 }
             }
+            return false;
+        }
+
+        private bool IsScreenPosOverUI(Vector2 screenPos)
+        {
+            var es = EventSystem.current;
+            if (es == null) return false;
+            var ped = new PointerEventData(es) { position = screenPos };
+            var results = new System.Collections.Generic.List<RaycastResult>();
+            es.RaycastAll(ped, results);
+            return results.Count > 0;
         }
 
         private void HandleHotkeys()
