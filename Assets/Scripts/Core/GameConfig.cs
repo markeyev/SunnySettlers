@@ -24,28 +24,28 @@ namespace SunnySettlers.Core
         public const int StartingStone = 8;
         public const int StartingFood = 5;
 
-        public const int StartingBlueWood = 12;
-        public const int StartingBlueStone = 10;
+        public const int StartingBlueWood = 10;
+        public const int StartingBlueStone = 9;
         public const int StartingBlueFood = 6;
         public const int StartingRedWood = 10;
         public const int StartingRedStone = 9;
-        public const int StartingRedFood = 5;
+        public const int StartingRedFood = 6;
 
         public const int StartingCarriers = 3;
         public const int StartingBuilders = 2;
         public const int StartingSoldiers = 2;
-        public const int StartingBlueSoldiers = 3;
+        public const int StartingBlueSoldiers = 2;
         public const int StartingRedSoldiers = 2;
 
         public const int MaxCarriersPerFaction = 6;
         public const int MaxBuildersPerFaction = 3;
         public const int MaxSoldiersPerFaction = 8;
-        public const int MaxRedSoldiers = 4;
+        public const int MaxRedSoldiers = 6;
 
         public const int SoldierTrainWoodCost = 1;
         public const int SoldierTrainFoodCost = 3;
         public const float SoldierTrainDuration = 20.0f;
-        public const float RedSoldierTrainDuration = 32.0f;
+        public const float RedSoldierTrainDuration = 24.0f;
 
         public const float SoldierMaxHp = 100f;
         public const float SoldierMinDamage = 14f;
@@ -60,14 +60,14 @@ namespace SunnySettlers.Core
         public const float TownHallDefenseRange = 17.5f;
         public const float TowerArrowCooldown = 2.0f;
         public const float TowerArrowDamage = 15f;
-        public const int RedMaxAssaultSquadSize = 3;
+        public const int RedMaxAssaultSquadSize = 5;
 
         public static int GetStartingSoldiers(Faction faction) => faction == Faction.Blue ? StartingBlueSoldiers : StartingRedSoldiers;
         public static int GetMaxSoldiers(Faction faction) => faction == Faction.Blue ? MaxSoldiersPerFaction : MaxRedSoldiers;
         public static float GetSoldierTrainDuration(Faction faction) => faction == Faction.Blue ? SoldierTrainDuration : RedSoldierTrainDuration;
 
         public const float WorkerMoveSpeed = 4.0f;
-        public const float CarrierMoveSpeed = 5.2f;
+        public const float CarrierMoveSpeed = 6.0f;
         public const float HunterStalkRange = 8.0f;
         public const float StoneGatherMaxRange = 30.0f;
         public const float WoodGatherMaxRange = 28.0f;
@@ -185,7 +185,7 @@ namespace SunnySettlers.Core
                     FoodCost = 0,
                     FootprintRadius = 2.2f,
                     TerritoryRadius = 0f,
-                    BuildWorkSeconds = 9.0f,
+                    BuildWorkSeconds = 7.5f,
                     MaxHp = 180f,
                     CanPlaceOnEnemyLand = true,
                     ShortSummary = "1 per Zone. Fires arrows at invaders! Place in adjacent Neutral/Enemy zone."

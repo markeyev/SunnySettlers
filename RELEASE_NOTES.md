@@ -1,5 +1,13 @@
 # Sunny Settlers — Release Notes
 
+## v0.7.0 (2026-11-28)
+### Balance — Competitive Red AI & Center-Map Contests
+- **Fair Starting Parity & Stronger AI Army**: Symmetrized both kingdoms (`10 Wood / 9 Stone / 6 Food`, `2` starting Soldiers), raised Red AI cap from `4` to `6` Soldiers (`24s` training vs player `20s`), and increased Red assault squad size from `3` to `5` Soldiers.
+- **Strategic, Bridge-Crossing Red AI**:
+  - AI reacts cleanly on a `4.5s` cadence, actively expands toward the center ridge (`(2,2)` Heartstone Peak), rocky highlands, and Blue frontier across the river bridges (up to `10` zones).
+  - AI scales up to `2` Woodcutters, `2` Hunter's Lodges (when deer zones are held), and `2` Stone Quarries, automatically demolishes depleted quarries, and targets valuable Blue frontier zones.
+- **Siege Logistics & Morale Boost**: Sped up Carriers (`6.0`) and Defense Tower construction (`7.5s`) across the `5 × 5` map, and granted victorious assaulting soldiers a `+25 HP` morale heal upon destroying an enemy Defense Tower.
+
 ## v0.6.0 (2026-11-28)
 ### Bug Fixes & Economy Balance
 - **Guaranteed Full Stone & Resource Collection**: Fixed an issue where mined Stone sat queued inside the quarry instead of entering your stockpile (and could be permanently lost if you removed a depleted quarry). Gatherers and Hunters now credit Stone, Wood, and Food directly to your kingdom upon returning to their hut, while Carriers still haul construction materials and run visual village errands.

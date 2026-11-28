@@ -118,6 +118,12 @@ namespace SunnySettlers.Gameplay
             Health = Mathf.Clamp(newHp, 1f, MaxHealth);
         }
 
+        public void Heal(float amount)
+        {
+            if (!IsAlive || amount <= 0f) return;
+            Health = Mathf.Min(MaxHealth, Health + amount);
+        }
+
         public ToyUnitAnimator GetAnimator() => _anim;
 
         private void Die()
