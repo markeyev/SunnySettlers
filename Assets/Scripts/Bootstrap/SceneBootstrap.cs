@@ -1,0 +1,97 @@
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using SunnySettlers.Audio;
+using SunnySettlers.CameraRig;
+using SunnySettlers.Core;
+using SunnySettlers.Gameplay;
+using SunnySettlers.UI;
+using SunnySettlers.World;
+
+namespace SunnySettlers.Bootstrap
+{
+    /// <summary>
+    /// Deterministic scene composition entry point creating and wiring every game subsystem cleanly.
+    /// </summary>
+    public class SceneBootstrap : MonoBehaviour
+    {
+        private void Awake()
+        {
+            EnsureAtmosphereDefaults();
+            EnsureMainCamera();
+            EnsureEventSystem();
+
+            var gmObj = new GameObject("GameManager");
+            gmObj.AddComponent<GameManager>();
+
+            var audioObj = new GameObject("ToyAudioManager");
+            audioObj.AddComponent<ToyAudioManager>();
+
+            var worldObj = new GameObject("DioramaWorld");
+            var world = worldObj.AddComponent<DioramaWorldBuilder>();
+            world.BuildWorld();
+
+            var terrObj = new GameObject("TerritorySystem");
+            var terr = terrObj.AddComponent<TerritorySystem>();
+            terr.Initialize();
+
+            var dirObj = new GameObject("SettlementDirector");
+            var director = dirObj.AddComponent<SettlementDirector>();
+            director.Initialize(world, terr);
+
+            var aiObj = new GameObject("EnemyAIController");
+            var enemyAi = aiObj.AddComponent<EnemyAIController>();
+            enemyAi.Initialize(director);
+
+            var placeObj = new GameObject("BuildPlacementController");
+            var placement = placeObj.AddComponent<BuildPlacementController>();
+            placement.Initialize(director);
+
+            var uiObj = new GameObject("GameShellCanvas");
+            var shellUi = uiObj.AddComponent<GameShellUI>();
+            shellUi.Initialize(null, director, placement);
+        }
+
+        private void EnsureAtmosphereDefaults()
+        {
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Palette.AmbientSky;
+            RenderSettings.ambientEquatorColor = Palette.AmbientEquator;
+            RenderSettings.ambientGroundColor = Palette.AmbientGround;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = Palette.FogMist;
+            RenderSettings.fogDensity = 0.0038f;
+        }
+
+        private void EnsureMainCamera()
+        {
+            Camera mainCam = Camera.main;
+            if (mainCam == null)
+            {
+                var camObj = new GameObject("Main Camera");
+                camObj.tag = "MainCamera";
+                mainCam = camObj.AddComponent<Camera>();
+            }
+
+            if (mainCam.GetComponent<DioramaCameraController>() == null)
+            {
+                mainCam.gameObject.AddComponent<DioramaCameraController>();
+            }
+
+            var mainData = mainCam.GetUniversalAdditionalCameraData();
+            mainData.renderPostProcessing = true;
+            mainData.renderType = CameraRenderType.Base;
+        }
+
+        private void EnsureEventSystem()
+        {
+            if (FindAnyObjectByType<EventSystem>() != null) return;
+            var es = new GameObject("EventSystem");
+            es.AddComponent<EventSystem>();
+            es.AddComponent<InputSystemUIInputModule>();
+        }
+    }
+}

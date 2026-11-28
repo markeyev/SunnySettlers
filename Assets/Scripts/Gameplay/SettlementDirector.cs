@@ -1,0 +1,546 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using SunnySettlers.Audio;
+using SunnySettlers.Core;
+using SunnySettlers.Visuals;
+using SunnySettlers.World;
+
+namespace SunnySettlers.Gameplay
+{
+    /// <summary>
+    /// Central simulation coordinator for both Blue (Player) and Red (AI) kingdoms:
+    /// manages economies, autonomous job matching, Defense Tower assaults, territory flips, and win/loss.
+    /// </summary>
+    public class SettlementDirector : MonoBehaviour
+    {
+        public static SettlementDirector Instance { get; private set; }
+
+        public DioramaWorldBuilder World { get; private set; }
+        public TerritorySystem Territory { get; private set; }
+
+        public FactionEconomy BlueEconomy { get; private set; }
+        public FactionEconomy RedEconomy { get; private set; }
+
+        public readonly List<BuildingInstance> Buildings = new List<BuildingInstance>();
+        public readonly List<SettlerUnit> Units = new List<SettlerUnit>();
+        public readonly List<AssaultOperation> ActiveAssaults = new List<AssaultOperation>();
+
+        public int PlayerBuildingsBuilt { get; private set; }
+        public int PlayerBattlesWon { get; private set; }
+        public int PlayerAssaultsLost { get; private set; }
+
+        public event Action<string, bool> OnStatusToast;
+
+        private Transform _buildingsRoot;
+        private Transform _unitsRoot;
+        private float _replenishTimer;
+        private bool _matchEnded;
+
+        private void Awake()
+        {
+            Instance = this;
+        }
+
+        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory)
+        {
+            World = world;
+            Territory = territory;
+
+            _buildingsRoot = new GameObject("Buildings").transform;
+            _buildingsRoot.SetParent(transform, false);
+            _unitsRoot = new GameObject("SettlerUnits").transform;
+            _unitsRoot.SetParent(transform, false);
+
+            BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingWood, GameConfig.StartingStone, GameConfig.StartingFood);
+            RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingWood, GameConfig.StartingStone, GameConfig.StartingFood);
+
+            SetupStarterKingdom(Faction.Blue, GameConfig.BlueTownHallPos);
+            SetupStarterKingdom(Faction.Red, GameConfig.RedTownHallPos);
+
+            Territory.Recalculate(Buildings);
+        }
+
+        public FactionEconomy GetEconomy(Faction faction) => faction == Faction.Blue ? BlueEconomy : RedEconomy;
+
+        private void SetupStarterKingdom(Faction faction, Vector3 hallPos)
+        {
+            BuildingInstance hall = SpawnBuildingInternal(BuildingType.TownHall, faction, BuildingState.Complete, hallPos);
+            Vector3 front = hall.GetFrontEntryPoint();
+
+            for (int i = 0; i < GameConfig.StartingCarriers; i++)
+                SpawnUnit(UnitType.Carrier, faction, front + new Vector3((i - 0.5f) * 1.4f, 0f, -0.5f), hall);
+
+            for (int i = 0; i < GameConfig.StartingBuilders; i++)
+                SpawnUnit(UnitType.Builder, faction, front + new Vector3(-2.0f + i * 1.3f, 0f, -1.6f), hall);
+
+            for (int i = 0; i < GameConfig.StartingSoldiers; i++)
+                SpawnUnit(UnitType.Soldier, faction, front + new Vector3(1.5f + i * 1.2f, 0f, -1.5f), hall);
+        }
+
+        public bool TryPlaceBuilding(Faction faction, BuildingType type, Vector3 pos, out string feedback)
+        {
+            pos.y = 0f;
+            FactionEconomy econ = GetEconomy(faction);
+            BuildingSpec spec = GameConfig.GetSpec(type);
+
+            if (!Territory.IsValidBuildSpot(type, faction, pos, Buildings, out bool isEnemyLandAssault, out string reason))
+            {
+                feedback = reason;
+                return false;
+            }
+
+            if (!econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost))
+            {
+                feedback = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone!";
+                return false;
+            }
+
+            if (isEnemyLandAssault)
+            {
+                List<SettlerUnit> availableSoldiers = GetAvailableSoldiers(faction);
+                if (availableSoldiers.Count == 0)
+                {
+                    feedback = "Need at least 1 idle Soldier to attack enemy land!";
+                    return false;
+                }
+
+                econ.TryReserve(spec.WoodCost, spec.StoneCost, spec.FoodCost);
+                BuildingInstance contestedSite = SpawnBuildingInternal(BuildingType.DefenseTower, faction, BuildingState.AssaultContested, pos);
+
+                Faction defender = faction == Faction.Blue ? Faction.Red : Faction.Blue;
+                var assault = new AssaultOperation(contestedSite, faction, defender, spec.WoodCost, spec.StoneCost);
+                contestedSite.ActiveAssault = assault;
+
+                // Send up to all idle soldiers (at least 1) on the assault!
+                for (int i = 0; i < availableSoldiers.Count; i++)
+                {
+                    availableSoldiers[i].AssignToAssault(assault, true);
+                    assault.Attackers.Add(availableSoldiers[i]);
+                }
+
+                ActiveAssaults.Add(assault);
+                ToyAudioManager.Instance?.PlayWarHorn(pos);
+
+                if (faction == Faction.Blue)
+                {
+                    feedback = $"Army marching to invade! ({availableSoldiers.Count} Soldiers)";
+                    OnStatusToast?.Invoke(feedback, false);
+                }
+                else
+                {
+                    feedback = "Red army is invading your borders!";
+                    OnStatusToast?.Invoke(feedback, true);
+                }
+                return true;
+            }
+
+            // Normal friendly-land blueprint placement
+            econ.TryReserve(spec.WoodCost, spec.StoneCost, spec.FoodCost);
+            SpawnBuildingInternal(type, faction, BuildingState.Blueprint, pos);
+            ToyAudioManager.Instance?.PlayPlaceBlueprint(pos);
+            feedback = $"{spec.DisplayName} blueprint placed!";
+            if (faction == Faction.Blue) OnStatusToast?.Invoke(feedback, false);
+            return true;
+        }
+
+        private BuildingInstance SpawnBuildingInternal(BuildingType type, Faction owner, BuildingState state, Vector3 pos)
+        {
+            var go = new GameObject($"Bldg_{owner}_{type}_{Buildings.Count}");
+            go.transform.SetParent(_buildingsRoot, false);
+            var inst = go.AddComponent<BuildingInstance>();
+            inst.Initialize(type, owner, state, pos);
+            Buildings.Add(inst);
+            return inst;
+        }
+
+        public SettlerUnit SpawnUnit(UnitType type, Faction owner, Vector3 pos, BuildingInstance home, GathererRole gatherRole = GathererRole.Woodcutter)
+        {
+            var go = new GameObject($"Unit_{owner}_{type}_{Units.Count}");
+            go.transform.SetParent(_unitsRoot, false);
+            var unit = go.AddComponent<SettlerUnit>();
+            unit.Initialize(type, owner, pos, home, this, gatherRole);
+            Units.Add(unit);
+            return unit;
+        }
+
+        public void OnBuildingCompleted(BuildingInstance b)
+        {
+            if (b == null) return;
+            GetEconomy(b.Owner).ConsumeReserved(b.RequiredWood, b.RequiredStone);
+            if (b.Owner == Faction.Blue) PlayerBuildingsBuilt++;
+
+            // Spawn specialist worker for production houses
+            if (!b.HasAssignedProducer)
+            {
+                if (b.Type == BuildingType.Woodcutter)
+                {
+                    b.HasAssignedProducer = true;
+                    SpawnUnit(UnitType.Gatherer, b.Owner, b.GetFrontEntryPoint(), b, GathererRole.Woodcutter);
+                }
+                else if (b.Type == BuildingType.StoneQuarry)
+                {
+                    b.HasAssignedProducer = true;
+                    SpawnUnit(UnitType.Gatherer, b.Owner, b.GetFrontEntryPoint(), b, GathererRole.Stonemason);
+                }
+                else if (b.Type == BuildingType.HunterLodge)
+                {
+                    b.HasAssignedProducer = true;
+                    SpawnUnit(UnitType.Hunter, b.Owner, b.GetFrontEntryPoint(), b);
+                }
+            }
+
+            if (b.Type == BuildingType.DefenseTower)
+            {
+                Territory.Recalculate(Buildings);
+                CheckTerritoryCaptureAfterTower(b);
+            }
+        }
+
+        private void CheckTerritoryCaptureAfterTower(BuildingInstance newTower)
+        {
+            if (_matchEnded) return;
+            Faction enemy = newTower.Owner == Faction.Blue ? Faction.Red : Faction.Blue;
+            float captureRadius = GameConfig.GetSpec(BuildingType.DefenseTower).TerritoryRadius;
+
+            bool needsRecalc = false;
+            for (int i = Buildings.Count - 1; i >= 0; i--)
+            {
+                BuildingInstance other = Buildings[i];
+                if (other == null || other.IsDestroyed || other.Owner != enemy) continue;
+                if (other.State != BuildingState.Complete) continue;
+
+                // Enemy Town Hall falls if a rival Defense Tower completes right on/beside its heartland or its land flips!
+                if (other.Type == BuildingType.TownHall)
+                {
+                    float dist = Vector3.Distance(other.transform.position, newTower.transform.position);
+                    if (dist <= captureRadius + 1.5f || Territory.GetOwnerAt(other.transform.position) == newTower.Owner)
+                    {
+                        other.DestroyBuilding(true);
+                        EndMatch(newTower.Owner == Faction.Blue);
+                        return;
+                    }
+                }
+                else if (Territory.GetOwnerAt(other.transform.position) == newTower.Owner)
+                {
+                    FloatingFeedback.SpawnText(other.transform.position + Vector3.up * 2f, "Captured!", Palette.GetFactionColor(newTower.Owner, true), 1f);
+                    other.DestroyBuilding(true);
+                    needsRecalc = true;
+                }
+            }
+
+            if (needsRecalc)
+            {
+                Territory.Recalculate(Buildings);
+            }
+        }
+
+        public void EndMatch(bool playerWon)
+        {
+            if (_matchEnded) return;
+            _matchEnded = true;
+            GameManager.Instance?.TriggerMatchEnd(playerWon);
+        }
+
+        public void DepositToKingdom(Faction faction, ResourceType res, int amount)
+        {
+            GetEconomy(faction).AddResource(res, amount);
+        }
+
+        private void Update()
+        {
+            if (_matchEnded) return;
+            if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing) return;
+
+            float dt = Time.deltaTime;
+
+            // Prune destroyed references
+            for (int i = Units.Count - 1; i >= 0; i--)
+                if (Units[i] == null) Units.RemoveAt(i);
+            for (int i = Buildings.Count - 1; i >= 0; i--)
+                if (Buildings[i] == null || Buildings[i].IsDestroyed) Buildings.RemoveAt(i);
+
+            // Evaluate active Defense Tower assaults
+            for (int i = ActiveAssaults.Count - 1; i >= 0; i--)
+            {
+                AssaultOperation op = ActiveAssaults[i];
+                op.Evaluate(Units, GetEconomy(op.Attacker), out bool wonBattle, out bool lostAndRefunded);
+
+                if (wonBattle && op.Attacker == Faction.Blue)
+                {
+                    PlayerBattlesWon++;
+                    OnStatusToast?.Invoke("Enemy defenders defeated! Building Watchtower...", false);
+                }
+                else if (lostAndRefunded)
+                {
+                    if (op.Attacker == Faction.Blue)
+                    {
+                        PlayerAssaultsLost++;
+                        ToyAudioManager.Instance?.PlayRefundChime(op.RallyPoint);
+                        OnStatusToast?.Invoke($"Assault failed! Tower canceled — {op.ReservedWood}W & {op.ReservedStone}S returned.", true);
+                    }
+                    else
+                    {
+                        OnStatusToast?.Invoke("Defended our borders! Enemy assault repelled!", false);
+                    }
+                }
+
+                if (op.State == AssaultState.Completed || op.State == AssaultState.FailedCanceled)
+                {
+                    ActiveAssaults.RemoveAt(i);
+                }
+            }
+
+            // Barracks Soldier Training
+            int blueSoldiers = CountUnits(Faction.Blue, UnitType.Soldier);
+            int redSoldiers = CountUnits(Faction.Red, UnitType.Soldier);
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed || b.Type != BuildingType.Barracks || b.State != BuildingState.Complete) continue;
+                int count = b.Owner == Faction.Blue ? blueSoldiers : redSoldiers;
+                b.TickBarracksTraining(dt, GetEconomy(b.Owner), count, barrack =>
+                {
+                    SpawnUnit(UnitType.Soldier, barrack.Owner, barrack.GetFrontEntryPoint(), barrack);
+                    FloatingFeedback.SpawnText(barrack.transform.position + Vector3.up * 2.1f, "+1 Soldier!", Palette.GetFactionColor(barrack.Owner, true), 0.9f);
+                    if (barrack.Owner == Faction.Blue)
+                    {
+                        blueSoldiers++;
+                        ToyAudioManager.Instance?.PlayBuildComplete(barrack.transform.position);
+                    }
+                    else
+                    {
+                        redSoldiers++;
+                    }
+                });
+            }
+
+            // Gentle Carrier/Builder replenishment from Town Hall using Food if lost or kingdom grows
+            _replenishTimer += dt;
+            if (_replenishTimer >= 6.5f)
+            {
+                _replenishTimer = 0f;
+                TryReplenishCivilianWorkers(Faction.Blue);
+                TryReplenishCivilianWorkers(Faction.Red);
+            }
+        }
+
+        private void TryReplenishCivilianWorkers(Faction faction)
+        {
+            BuildingInstance hall = GetTownHall(faction);
+            if (hall == null) return;
+            FactionEconomy econ = GetEconomy(faction);
+
+            int carriers = CountUnits(faction, UnitType.Carrier);
+            int targetCarriers = Mathf.Min(GameConfig.MaxCarriersPerFaction, 2 + CountBuildings(faction, BuildingType.Woodcutter) / 1);
+            if (carriers < targetCarriers && econ.TryConsumeImmediate(0, 0, 1))
+            {
+                SpawnUnit(UnitType.Carrier, faction, hall.GetFrontEntryPoint(), hall);
+                return;
+            }
+
+            int builders = CountUnits(faction, UnitType.Builder);
+            int targetBuilders = Mathf.Min(GameConfig.MaxBuildersPerFaction, 1 + CountBuildings(faction, BuildingType.Barracks));
+            if (builders < targetBuilders && econ.TryConsumeImmediate(0, 0, 1))
+            {
+                SpawnUnit(UnitType.Builder, faction, hall.GetFrontEntryPoint(), hall);
+            }
+        }
+
+        public BuildingInstance GetTownHall(Faction faction)
+        {
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b != null && !b.IsDestroyed && b.Owner == faction && b.Type == BuildingType.TownHall)
+                    return b;
+            }
+            return null;
+        }
+
+        public BuildingInstance FindSiteNeedingDelivery(Faction faction, out ResourceType neededRes)
+        {
+            neededRes = ResourceType.Wood;
+            BuildingInstance fallback = null;
+            ResourceType fallbackRes = ResourceType.Wood;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != faction) continue;
+                if (b.NeedsWoodDelivery)
+                {
+                    if (b.Type == BuildingType.DefenseTower) { neededRes = ResourceType.Wood; return b; }
+                    if (fallback == null) { fallback = b; fallbackRes = ResourceType.Wood; }
+                }
+                else if (b.NeedsStoneDelivery)
+                {
+                    if (b.Type == BuildingType.DefenseTower) { neededRes = ResourceType.Stone; return b; }
+                    if (fallback == null) { fallback = b; fallbackRes = ResourceType.Stone; }
+                }
+            }
+            neededRes = fallbackRes;
+            return fallback;
+        }
+
+        public BuildingInstance FindHutWithPickup(Faction faction)
+        {
+            BuildingInstance best = null;
+            int bestAmount = 0;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != faction || !b.HasPickupReady) continue;
+                int avail = b.OutputAvailable - b.OutputReservedForPickup;
+                if (avail > bestAmount)
+                {
+                    bestAmount = avail;
+                    best = b;
+                }
+            }
+            return best;
+        }
+
+        public BuildingInstance FindSiteNeedingBuilder(Faction faction)
+        {
+            BuildingInstance fallback = null;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != faction || !b.CanBeWorkedByBuilder) continue;
+                if (b.Type == BuildingType.DefenseTower) return b;
+                if (fallback == null) fallback = b;
+            }
+            return fallback;
+        }
+
+        public ResourceNode FindNearestResource(ResourceType resType, Vector3 fromPos)
+        {
+            ResourceNode best = null;
+            float bestDist = float.MaxValue;
+            var nodes = World.ResourceNodes;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                ResourceNode node = nodes[i];
+                if (node == null || node.Type != resType || !node.IsAvailable) continue;
+                float d = Vector3.Distance(fromPos, node.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = node;
+                }
+            }
+            return best;
+        }
+
+        public WildlifeAgent FindNearestWildlife(Vector3 fromPos)
+        {
+            WildlifeAgent best = null;
+            float bestDist = float.MaxValue;
+            var deerList = World.Wildlife;
+            for (int i = 0; i < deerList.Count; i++)
+            {
+                WildlifeAgent deer = deerList[i];
+                if (deer == null || (!deer.IsAlive && !deer.HasMeatPickup)) continue;
+                float d = Vector3.Distance(fromPos, deer.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = deer;
+                }
+            }
+            return best;
+        }
+
+        public SettlerUnit FindNearestEnemySoldier(Faction myFaction, Vector3 pos, float maxRadius)
+        {
+            SettlerUnit best = null;
+            float bestDist = maxRadius;
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
+                float d = Vector3.Distance(pos, u.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = u;
+                }
+            }
+            return best;
+        }
+
+        public BuildingInstance FindGuardPostForSoldier(Faction faction, int seed)
+        {
+            var candidates = new List<BuildingInstance>();
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != faction || b.State != BuildingState.Complete) continue;
+                if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.Barracks || b.Type == BuildingType.TownHall)
+                {
+                    candidates.Add(b);
+                }
+            }
+            if (candidates.Count == 0) return null;
+            return candidates[Mathf.Abs(seed) % candidates.Count];
+        }
+
+        public List<SettlerUnit> GetAvailableSoldiers(Faction faction)
+        {
+            var list = new List<SettlerUnit>();
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null)
+                {
+                    list.Add(u);
+                }
+            }
+            return list;
+        }
+
+        public int CountUnits(Faction faction, UnitType? filterType = null)
+        {
+            int count = 0;
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.IsAlive && u.Owner == faction && (!filterType.HasValue || u.Type == filterType.Value))
+                    count++;
+            }
+            return count;
+        }
+
+        public int CountBuildings(Faction faction, BuildingType type)
+        {
+            int count = 0;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b != null && !b.IsDestroyed && b.Owner == faction && b.Type == type)
+                    count++;
+            }
+            return count;
+        }
+
+        public Vector3 ComputeSeparationVector(SettlerUnit self)
+        {
+            Vector3 push = Vector3.zero;
+            Vector3 myPos = self.transform.position;
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit other = Units[i];
+                if (other == null || other == self || !other.IsAlive) continue;
+                Vector3 diff = myPos - other.transform.position;
+                diff.y = 0f;
+                float sqr = diff.sqrMagnitude;
+                if (sqr > 0.0001f && sqr < 0.85f)
+                {
+                    push += diff.normalized * (0.95f - Mathf.Sqrt(sqr));
+                }
+            }
+            return push;
+        }
+    }
+}

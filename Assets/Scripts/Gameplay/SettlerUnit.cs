@@ -1,0 +1,688 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using SunnySettlers.Audio;
+using SunnySettlers.Core;
+using SunnySettlers.Visuals;
+using SunnySettlers.World;
+
+namespace SunnySettlers.Gameplay
+{
+    /// <summary>
+    /// Autonomous Settler brain for all 5 unit types: Carrier, Builder, Gatherer, Hunter, Soldier.
+    /// Drives smooth obstacle-avoiding movement, job execution, combat, and expressive animations.
+    /// </summary>
+    public class SettlerUnit : MonoBehaviour
+    {
+        public UnitType Type { get; private set; }
+        public Faction Owner { get; private set; }
+        public GathererRole GatherRole { get; private set; }
+        public bool IsAlive { get; private set; } = true;
+        public float Health { get; private set; }
+        public float MaxHealth { get; private set; }
+        public BuildingInstance HomeBuilding { get; private set; }
+        public AssaultOperation AssignedAssault { get; private set; }
+
+        private bool _isAssaultAttacker;
+        private ToyUnitRig _rig;
+        private ToyUnitAnimator _anim;
+        private SettlementDirector _director;
+
+        private enum SubPhase
+        {
+            Idle,
+            MoveToTarget,
+            PerformAction,
+            ReturnHome
+        }
+
+        private SubPhase _phase = SubPhase.Idle;
+        private Vector3 _moveTarget;
+        private float _jobTimer;
+        private float _attackCooldown;
+        private float _patrolWait;
+
+        // Carrier job state
+        private BuildingInstance _haulSourceBuilding;
+        private BuildingInstance _haulTargetBuilding;
+        private ResourceType? _carryingResource;
+        private bool _deliveringToConstruction;
+
+        // Builder job state
+        private BuildingInstance _buildTarget;
+        private int _buildCornerIdx;
+
+        // Gatherer job state
+        private ResourceNode _gatherNode;
+
+        // Hunter job state
+        private WildlifeAgent _huntTarget;
+        private bool _arrowShotFired;
+
+        // Soldier combat state
+        private SettlerUnit _combatEnemy;
+        private int _unitSeed;
+
+        public void Initialize(
+            UnitType type,
+            Faction owner,
+            Vector3 spawnPos,
+            BuildingInstance home,
+            SettlementDirector director,
+            GathererRole gatherRole = GathererRole.Woodcutter)
+        {
+            Type = type;
+            Owner = owner;
+            HomeBuilding = home;
+            _director = director;
+            GatherRole = gatherRole;
+            _unitSeed = Random.Range(0, 10000);
+
+            transform.position = spawnPos;
+            MaxHealth = type == UnitType.Soldier ? GameConfig.SoldierMaxHp : 50f;
+            Health = MaxHealth;
+
+            _rig = ToyUnitFactory.Build(type, owner, transform);
+            _anim = gameObject.AddComponent<ToyUnitAnimator>();
+            _anim.Initialize(_rig);
+            _anim.OnActionImpact += HandleAnimImpact;
+
+            if (type == UnitType.Gatherer)
+            {
+                ToyUnitFactory.SetGathererKit(_rig, gatherRole);
+            }
+
+            FloatingFeedback.SpawnBurst(spawnPos + Vector3.up * 0.6f, Palette.GetFactionColor(owner, true), 8, 2.6f, 0.14f);
+        }
+
+        public void AssignToAssault(AssaultOperation op, bool asAttacker)
+        {
+            AssignedAssault = op;
+            _isAssaultAttacker = asAttacker;
+            _combatEnemy = null;
+        }
+
+        public void TakeDamage(float dmg, Vector3 fromPos)
+        {
+            if (!IsAlive) return;
+            Health -= dmg;
+            FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.7f, Palette.TeamRedLight, 5, 2.4f, 0.10f);
+            if (Health <= 0f)
+            {
+                Die();
+            }
+        }
+
+        public void ForceWeakenForTest(float newHp)
+        {
+            Health = Mathf.Clamp(newHp, 1f, MaxHealth);
+        }
+
+        public ToyUnitAnimator GetAnimator() => _anim;
+
+        private void Die()
+        {
+            if (!IsAlive) return;
+            IsAlive = false;
+            Health = 0f;
+            _anim.SetAction(UnitActionAnim.Die);
+            FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.1f, "Defeated!", Palette.AlertCoral, 0.85f);
+            StartCoroutine(CleanupDeadRoutine());
+        }
+
+        private IEnumerator CleanupDeadRoutine()
+        {
+            yield return new WaitForSeconds(0.95f);
+            FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.3f, Palette.SmokeSoft, 8, 2.2f, 0.16f);
+            Destroy(gameObject);
+        }
+
+        private void Update()
+        {
+            if (!IsAlive || _director == null) return;
+            float dt = Time.deltaTime;
+            _attackCooldown = Mathf.Max(0f, _attackCooldown - dt);
+
+            switch (Type)
+            {
+                case UnitType.Carrier: UpdateCarrier(dt); break;
+                case UnitType.Builder: UpdateBuilder(dt); break;
+                case UnitType.Gatherer: UpdateGatherer(dt); break;
+                case UnitType.Hunter: UpdateHunter(dt); break;
+                case UnitType.Soldier: UpdateSoldier(dt); break;
+            }
+        }
+
+        private void UpdateCarrier(float dt)
+        {
+            if (_phase == SubPhase.Idle)
+            {
+                // 1. Prioritize delivering reserved materials from Town Hall to waiting construction sites
+                BuildingInstance site = _director.FindSiteNeedingDelivery(Owner, out ResourceType neededRes);
+                BuildingInstance hall = _director.GetTownHall(Owner);
+                if (site != null && hall != null)
+                {
+                    site.ReserveIncomingMaterial(neededRes);
+                    _haulSourceBuilding = hall;
+                    _haulTargetBuilding = site;
+                    _carryingResource = neededRes;
+                    _deliveringToConstruction = true;
+                    _moveTarget = hall.GetFrontEntryPoint();
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+
+                // 2. Otherwise haul finished production output from huts back to Town Hall
+                BuildingInstance prod = _director.FindHutWithPickup(Owner);
+                if (prod != null && hall != null && prod.TryReservePickup())
+                {
+                    _haulSourceBuilding = prod;
+                    _haulTargetBuilding = hall;
+                    _carryingResource = prod.OutputType;
+                    _deliveringToConstruction = false;
+                    _moveTarget = prod.GetFrontEntryPoint();
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+
+                // Idle near Town Hall
+                if (hall != null)
+                {
+                    WanderNear(hall.GetFrontEntryPoint(), 2.8f, dt);
+                }
+                else
+                {
+                    _anim.SetAction(UnitActionAnim.Idle);
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (_haulSourceBuilding == null || _haulTargetBuilding == null || _haulTargetBuilding.IsDestroyed)
+                {
+                    CancelHaulJob();
+                    return;
+                }
+
+                if (MoveTowards(_haulSourceBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed, dt, UnitActionAnim.Walk))
+                {
+                    if (!_deliveringToConstruction)
+                    {
+                        if (!_haulSourceBuilding.TakeProducedOutput())
+                        {
+                            CancelHaulJob();
+                            return;
+                        }
+                    }
+
+                    ToyUnitFactory.SetCarriedVisual(_rig, _carryingResource);
+                    _phase = SubPhase.ReturnHome;
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.ReturnHome)
+            {
+                if (_haulTargetBuilding == null || _haulTargetBuilding.IsDestroyed)
+                {
+                    CancelHaulJob();
+                    return;
+                }
+
+                if (MoveTowards(_haulTargetBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.9f, dt, UnitActionAnim.Carry))
+                {
+                    ResourceType res = _carryingResource ?? ResourceType.Wood;
+                    if (_deliveringToConstruction)
+                    {
+                        _haulTargetBuilding.DeliverMaterial(res);
+                        FloatingFeedback.SpawnText(_haulTargetBuilding.transform.position + Vector3.up * 1.4f, $"+1 {res}", Palette.UiParchment, 0.78f);
+                    }
+                    else
+                    {
+                        _director.DepositToKingdom(Owner, res, 1);
+                        FloatingFeedback.SpawnText(_haulTargetBuilding.transform.position + Vector3.up * 2.1f, $"+1 {res}", Palette.AccentGold, 0.9f);
+                    }
+
+                    ToyAudioManager.Instance?.PlayPickupBlip(transform.position);
+                    ToyUnitFactory.SetCarriedVisual(_rig, null);
+                    _carryingResource = null;
+                    _haulSourceBuilding = null;
+                    _haulTargetBuilding = null;
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
+        private void CancelHaulJob()
+        {
+            if (_deliveringToConstruction && _haulTargetBuilding != null && !_haulTargetBuilding.IsDestroyed && _carryingResource.HasValue)
+            {
+                _haulTargetBuilding.CancelIncomingMaterial(_carryingResource.Value);
+            }
+            else if (!_deliveringToConstruction && _haulSourceBuilding != null)
+            {
+                _haulSourceBuilding.ReleasePickupReservation();
+            }
+            ToyUnitFactory.SetCarriedVisual(_rig, null);
+            _carryingResource = null;
+            _haulSourceBuilding = null;
+            _haulTargetBuilding = null;
+            _phase = SubPhase.Idle;
+        }
+
+        private void UpdateBuilder(float dt)
+        {
+            if (_phase == SubPhase.Idle)
+            {
+                _buildTarget = _director.FindSiteNeedingBuilder(Owner);
+                if (_buildTarget != null)
+                {
+                    _buildCornerIdx = Random.Range(0, 4);
+                    _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
+                    _phase = SubPhase.MoveToTarget;
+                    _jobTimer = 0f;
+                    return;
+                }
+
+                BuildingInstance hall = _director.GetTownHall(Owner);
+                if (hall != null) WanderNear(hall.GetFrontEntryPoint() + Vector3.right * 1.6f, 2.5f, dt);
+                else _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            if (_buildTarget == null || _buildTarget.IsDestroyed || _buildTarget.State == BuildingState.Complete)
+            {
+                _buildTarget = null;
+                _phase = SubPhase.Idle;
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (MoveTowards(_moveTarget, GameConfig.WorkerMoveSpeed, dt, UnitActionAnim.Walk))
+                {
+                    _phase = SubPhase.PerformAction;
+                    _jobTimer = 0f;
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.PerformAction)
+            {
+                FaceTarget(_buildTarget.transform.position, dt);
+                if (!_buildTarget.HasAllMaterialsDelivered)
+                {
+                    _anim.SetAction(UnitActionAnim.Idle);
+                    return;
+                }
+
+                _anim.SetAction(UnitActionAnim.HammerBuild);
+                _jobTimer += dt;
+                _buildTarget.AdvanceBuildWork(dt, out bool justCompleted);
+
+                if (justCompleted)
+                {
+                    _director.OnBuildingCompleted(_buildTarget);
+                    ToyAudioManager.Instance?.PlayBuildComplete(_buildTarget.transform.position);
+                    _buildTarget = null;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                // Walk around to next corner periodically so construction looks lively
+                if (_jobTimer > 3.1f)
+                {
+                    _buildCornerIdx = (_buildCornerIdx + 1) % 4;
+                    _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
+                    _phase = SubPhase.MoveToTarget;
+                }
+            }
+        }
+
+        private void UpdateGatherer(float dt)
+        {
+            if (HomeBuilding == null || HomeBuilding.IsDestroyed || HomeBuilding.State != BuildingState.Complete)
+            {
+                _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            ResourceType targetType = GatherRole == GathererRole.Woodcutter ? ResourceType.Wood : ResourceType.Stone;
+
+            if (_phase == SubPhase.Idle)
+            {
+                _gatherNode = _director.FindNearestResource(targetType, HomeBuilding.transform.position);
+                if (_gatherNode != null)
+                {
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+                WanderNear(HomeBuilding.GetFrontEntryPoint(), 2.2f, dt);
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (_gatherNode == null || !_gatherNode.IsAvailable)
+                {
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                Vector3 stopSpot = _gatherNode.transform.position + (HomeBuilding.transform.position - _gatherNode.transform.position).normalized * 1.15f;
+                if (MoveTowards(stopSpot, GameConfig.WorkerMoveSpeed, dt, UnitActionAnim.Walk))
+                {
+                    _phase = SubPhase.PerformAction;
+                    _jobTimer = 0f;
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.PerformAction)
+            {
+                if (_gatherNode == null || !_gatherNode.IsAvailable)
+                {
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                FaceTarget(_gatherNode.transform.position, dt);
+                _anim.SetAction(GatherRole == GathererRole.Woodcutter ? UnitActionAnim.ChopTree : UnitActionAnim.MineStone);
+                _jobTimer += dt;
+
+                float harvestDuration = GatherRole == GathererRole.Woodcutter ? 3.2f : 3.6f;
+                if (_jobTimer >= harvestDuration)
+                {
+                    if (_gatherNode.TryHarvestOne())
+                    {
+                        ToyUnitFactory.SetCarriedVisual(_rig, targetType);
+                        _phase = SubPhase.ReturnHome;
+                    }
+                    else
+                    {
+                        _phase = SubPhase.Idle;
+                    }
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.ReturnHome)
+            {
+                if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.88f, dt, UnitActionAnim.Carry))
+                {
+                    HomeBuilding.AddProducedOutput(1);
+                    ToyUnitFactory.SetCarriedVisual(_rig, null);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.6f, "+1 Ready", Palette.UiParchment, 0.72f);
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
+        private void UpdateHunter(float dt)
+        {
+            if (HomeBuilding == null || HomeBuilding.IsDestroyed || HomeBuilding.State != BuildingState.Complete)
+            {
+                _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            if (_phase == SubPhase.Idle)
+            {
+                _huntTarget = _director.FindNearestWildlife(transform.position);
+                if (_huntTarget != null)
+                {
+                    _arrowShotFired = false;
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+                WanderNear(HomeBuilding.GetFrontEntryPoint(), 2.5f, dt);
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (_huntTarget == null)
+                {
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                if (!_huntTarget.IsAlive)
+                {
+                    if (_huntTarget.HasMeatPickup)
+                    {
+                        if (MoveTowards(_huntTarget.transform.position, GameConfig.WorkerMoveSpeed * 1.05f, dt, UnitActionAnim.Walk))
+                        {
+                            if (_huntTarget.CollectMeat())
+                            {
+                                ToyUnitFactory.SetCarriedVisual(_rig, ResourceType.Food);
+                                _phase = SubPhase.ReturnHome;
+                            }
+                            else
+                            {
+                                _phase = SubPhase.Idle;
+                            }
+                        }
+                        return;
+                    }
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                float dist = Vector3.Distance(transform.position, _huntTarget.transform.position);
+                if (dist <= GameConfig.HunterStalkRange)
+                {
+                    _phase = SubPhase.PerformAction;
+                    _jobTimer = 0f;
+                    _arrowShotFired = false;
+                    return;
+                }
+
+                MoveTowards(_huntTarget.transform.position, GameConfig.WorkerMoveSpeed * 0.92f, dt, UnitActionAnim.Stalk);
+                return;
+            }
+
+            if (_phase == SubPhase.PerformAction)
+            {
+                if (_huntTarget == null)
+                {
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                FaceTarget(_huntTarget.transform.position, dt);
+                _jobTimer += dt;
+
+                if (!_arrowShotFired)
+                {
+                    _anim.SetAction(UnitActionAnim.AimBow);
+                    if (_jobTimer >= 0.65f)
+                    {
+                        _arrowShotFired = true;
+                        _anim.SetAction(UnitActionAnim.ShootBow);
+                        ToyAudioManager.Instance?.PlayBowTwang(transform.position);
+
+                        WildlifeAgent shotDeer = _huntTarget;
+                        Vector3 start = transform.position + Vector3.up * 1.05f + transform.forward * 0.35f;
+                        Vector3 end = shotDeer.transform.position + Vector3.up * 0.55f;
+                        ArrowProjectile.Spawn(start, end, 15f, () =>
+                        {
+                            if (shotDeer != null) shotDeer.TakeArrowHit();
+                        });
+                    }
+                }
+                else if (_jobTimer >= 1.35f)
+                {
+                    _phase = SubPhase.MoveToTarget; // Walk over to collect meat
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.ReturnHome)
+            {
+                if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.90f, dt, UnitActionAnim.Carry))
+                {
+                    HomeBuilding.AddProducedOutput(2); // 1 deer yields 2 Food!
+                    ToyUnitFactory.SetCarriedVisual(_rig, null);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food Ready", Palette.MeatCoral, 0.8f);
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
+        private void UpdateSoldier(float dt)
+        {
+            // Clean finished assault reference
+            if (AssignedAssault != null && (AssignedAssault.State == AssaultState.Completed || AssignedAssault.State == AssaultState.FailedCanceled))
+            {
+                AssignedAssault = null;
+            }
+
+            // Acquire nearby enemy soldier to fight
+            if (_combatEnemy == null || !_combatEnemy.IsAlive)
+            {
+                float searchRange = AssignedAssault != null ? 16f : 10f;
+                _combatEnemy = _director.FindNearestEnemySoldier(Owner, transform.position, searchRange);
+            }
+
+            if (_combatEnemy != null && _combatEnemy.IsAlive)
+            {
+                float dist = Vector3.Distance(transform.position, _combatEnemy.transform.position);
+                if (dist > GameConfig.SoldierReach)
+                {
+                    MoveTowards(_combatEnemy.transform.position, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
+                }
+                else
+                {
+                    FaceTarget(_combatEnemy.transform.position, dt);
+                    _anim.SetAction(UnitActionAnim.CombatSlash);
+                    if (_attackCooldown <= 0f)
+                    {
+                        _attackCooldown = GameConfig.SoldierAttackCooldown;
+                        float dmg = Random.Range(GameConfig.SoldierMinDamage, GameConfig.SoldierMaxDamage);
+                        _combatEnemy.TakeDamage(dmg, transform.position);
+                        ToyAudioManager.Instance?.PlaySwordClash(transform.position);
+                        FloatingFeedback.SpawnBurst(
+                            Vector3.Lerp(transform.position, _combatEnemy.transform.position, 0.5f) + Vector3.up * 0.85f,
+                            Palette.AccentGold, 6, 3.0f, 0.11f);
+                    }
+                }
+                return;
+            }
+
+            // If assigned to an active assault (attacking or defending), march to rally point!
+            if (AssignedAssault != null)
+            {
+                Vector3 rally = AssignedAssault.RallyPoint;
+                Vector3 offset = Quaternion.Euler(0f, (_unitSeed % 6) * 60f, 0f) * Vector3.forward * 2.3f;
+                Vector3 targetSpot = rally + offset;
+                if (MoveTowards(targetSpot, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk))
+                {
+                    _anim.SetAction(AssignedAssault.State == AssaultState.WonAwaitingBuild ? UnitActionAnim.Cheer : UnitActionAnim.Idle);
+                }
+                return;
+            }
+
+            // Idle patrol near Barracks / frontier Defense Tower / Town Hall
+            BuildingInstance guardPost = _director.FindGuardPostForSoldier(Owner, _unitSeed);
+            if (guardPost != null)
+            {
+                WanderNear(guardPost.GetFrontEntryPoint(), 3.8f, dt);
+            }
+            else
+            {
+                _anim.SetAction(UnitActionAnim.Idle);
+            }
+        }
+
+        private void HandleAnimImpact(UnitActionAnim animType)
+        {
+            if (!IsAlive) return;
+            switch (animType)
+            {
+                case UnitActionAnim.HammerBuild:
+                    ToyAudioManager.Instance?.PlayHammer(transform.position);
+                    if (_buildTarget != null)
+                        FloatingFeedback.SpawnBurst(_buildTarget.transform.position + Vector3.up * 0.7f, Palette.TimberLight, 4, 2.2f, 0.09f);
+                    break;
+                case UnitActionAnim.SawBuild:
+                    ToyAudioManager.Instance?.PlaySaw(transform.position);
+                    break;
+                case UnitActionAnim.ChopTree:
+                    ToyAudioManager.Instance?.PlayAxeChop(transform.position);
+                    if (_gatherNode != null) _gatherNode.HitVisualFeedback(transform.position);
+                    break;
+                case UnitActionAnim.MineStone:
+                    ToyAudioManager.Instance?.PlayPickaxe(transform.position);
+                    if (_gatherNode != null) _gatherNode.HitVisualFeedback(transform.position);
+                    break;
+            }
+        }
+
+        private bool MoveTowards(Vector3 target, float speed, float dt, UnitActionAnim moveAnim)
+        {
+            Vector3 toTarget = target - transform.position;
+            toTarget.y = 0f;
+            float dist = toTarget.magnitude;
+            if (dist <= 0.35f)
+            {
+                _anim.SetVelocityHint(0f, 0f);
+                return true;
+            }
+
+            Vector3 dir = toTarget / dist;
+            // Soft separation from other units & buildings so settlers flow around obstacles smoothly
+            Vector3 steer = dir + _director.ComputeSeparationVector(this) * 0.85f;
+            steer.y = 0f;
+            if (steer.sqrMagnitude < 0.01f) steer = dir;
+            steer.Normalize();
+
+            Vector3 nextPos = transform.position + steer * (speed * dt);
+            nextPos.x = Mathf.Clamp(nextPos.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+            nextPos.z = Mathf.Clamp(nextPos.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+            nextPos.y = 0f;
+
+            transform.position = nextPos;
+            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(steer), dt * 10f);
+            _anim.SetAction(moveAnim);
+            _anim.SetVelocityHint(1f, 0f);
+            return false;
+        }
+
+        private void WanderNear(Vector3 anchor, float radius, float dt)
+        {
+            if (_patrolWait > 0f)
+            {
+                _patrolWait -= dt;
+                _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            if (Vector3.Distance(transform.position, _moveTarget) < 0.5f || _moveTarget == Vector3.zero)
+            {
+                Vector2 rnd = Random.insideUnitCircle * radius;
+                _moveTarget = anchor + new Vector3(rnd.x, 0f, rnd.y);
+                _moveTarget.x = Mathf.Clamp(_moveTarget.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                _moveTarget.z = Mathf.Clamp(_moveTarget.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                _patrolWait = Random.Range(1.8f, 3.6f);
+                return;
+            }
+
+            if (MoveTowards(_moveTarget, GameConfig.WorkerMoveSpeed * 0.55f, dt, UnitActionAnim.Walk))
+            {
+                _patrolWait = Random.Range(2.0f, 4.0f);
+            }
+        }
+
+        private void FaceTarget(Vector3 target, float dt)
+        {
+            Vector3 d = target - transform.position;
+            d.y = 0f;
+            if (d.sqrMagnitude > 0.001f)
+            {
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(d.normalized), dt * 12f);
+            }
+        }
+    }
+}

@@ -1,0 +1,585 @@
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using SunnySettlers.Audio;
+using SunnySettlers.Core;
+using SunnySettlers.Gameplay;
+
+namespace SunnySettlers.UI
+{
+    /// <summary>
+    /// Complete palette-styled UI shell (Title, Playing HUD, Pause/Settings, Victory/Defeat, Transitions)
+    /// rendered on a ScreenSpaceCamera Canvas attached to the dedicated UICamera overlay.
+    /// </summary>
+    public class GameShellUI : MonoBehaviour
+    {
+        public static GameShellUI Instance { get; private set; }
+
+        private Canvas _canvas;
+        private Sprite _panelSprite;
+        private GameObject _titlePanel;
+        private GameObject _hudPanel;
+        private GameObject _pausePanel;
+        private GameObject _endPanel;
+        private Image _fadeOverlay;
+
+        private TextMeshProUGUI _titlePromptText;
+        private TextMeshProUGUI _woodText;
+        private TextMeshProUGUI _stoneText;
+        private TextMeshProUGUI _foodText;
+        private TextMeshProUGUI _soldiersText;
+        private TextMeshProUGUI _villagersText;
+        private TextMeshProUGUI _territoryText;
+        private Image _blueTerritoryFill;
+        private Image _redTerritoryFill;
+        private TextMeshProUGUI _speedBtnLabel;
+        private TextMeshProUGUI _placementBannerText;
+        private GameObject _placementBannerObj;
+        private TextMeshProUGUI _toastText;
+        private CanvasGroup _toastGroup;
+        private float _toastTimer;
+
+        private TextMeshProUGUI _endHeading;
+        private TextMeshProUGUI _endSummary;
+        private RectTransform _endCardRect;
+
+        private readonly Dictionary<BuildingType, Image> _cardBackgrounds = new Dictionary<BuildingType, Image>();
+
+        private SettlementDirector _director;
+        private BuildPlacementController _placement;
+        private float _titlePulsePhase;
+
+        private float _dispWood, _dispStone, _dispFood;
+
+        private void Awake()
+        {
+            Instance = this;
+        }
+
+        public void Initialize(Camera uiCamera, SettlementDirector director, BuildPlacementController placement)
+        {
+            _director = director;
+            _placement = placement;
+            _panelSprite = ToyIconGenerator.CreateRoundedRectSprite();
+
+            if (_director != null)
+            {
+                _director.OnStatusToast += ShowToast;
+                _dispWood = _director.BlueEconomy.Wood;
+                _dispStone = _director.BlueEconomy.Stone;
+                _dispFood = _director.BlueEconomy.Food;
+            }
+
+            CreateCanvas(uiCamera);
+            BuildTitleScreen();
+            BuildPlayingHud();
+            BuildPauseOverlay();
+            BuildEndOverlay();
+            BuildFadeScrim();
+        }
+
+        public void SyncState(GameState state, bool playerWon = false)
+        {
+            StopCoroutine(nameof(FadeTransitionRoutine));
+            StartCoroutine(FadeTransitionRoutine(state, playerWon));
+        }
+
+        public void ApplyStateImmediate(GameState state, bool playerWon = false)
+        {
+            _titlePanel.SetActive(state == GameState.Title);
+            _hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
+            _pausePanel.SetActive(state == GameState.Paused);
+            _endPanel.SetActive(state == GameState.Victory || state == GameState.Defeat);
+
+            if (state == GameState.Victory || state == GameState.Defeat)
+            {
+                PopulateEndPanel(state == GameState.Victory);
+            }
+        }
+
+        private IEnumerator FadeTransitionRoutine(GameState state, bool playerWon)
+        {
+            if (_fadeOverlay != null)
+            {
+                yield return Ease.Tween(0.15f, t =>
+                {
+                    Color c = Palette.ShadowSlate;
+                    c.a = t * 0.85f;
+                    _fadeOverlay.color = c;
+                }, Ease.OutCubic, true);
+            }
+
+            ApplyStateImmediate(state, playerWon);
+
+            if (_fadeOverlay != null)
+            {
+                yield return Ease.Tween(0.18f, t =>
+                {
+                    Color c = Palette.ShadowSlate;
+                    c.a = (1f - t) * 0.85f;
+                    _fadeOverlay.color = c;
+                }, Ease.OutCubic, true);
+            }
+        }
+
+        private void CreateCanvas(Camera uiCamera)
+        {
+            int uiLayer = LayerMask.NameToLayer("UI");
+            gameObject.layer = uiLayer >= 0 ? uiLayer : 5;
+
+            _canvas = gameObject.AddComponent<Canvas>();
+            if (uiCamera != null)
+            {
+                _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                _canvas.worldCamera = uiCamera;
+                _canvas.planeDistance = 5f;
+            }
+            else
+            {
+                _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            }
+            _canvas.sortingOrder = 10;
+
+            var scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280f, 720f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            gameObject.AddComponent<GraphicRaycaster>();
+        }
+
+        private void BuildTitleScreen()
+        {
+            _titlePanel = CreatePanel("TitleScreen", transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0f));
+
+            // Top-center title card framing the sunlit village below cleanly
+            var titleCard = CreatePanel("TitleBanner", _titlePanel.transform, new Vector2(0.5f, 0.77f), new Vector2(0.5f, 0.77f), new Vector2(680f, 148f), Vector2.zero, new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.90f));
+            AddStyledBorder(titleCard, Palette.AccentGold);
+
+            var titleTmp = CreateText(titleCard.transform, "GameTitle", "SUNNY SETTLERS", 54, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(640f, 76f));
+            titleTmp.outlineWidth = 0.24f;
+            titleTmp.outlineColor = Palette.UiTextDark;
+
+            CreateText(titleCard.transform, "Subtitle", "HANDCRAFTED TOY-DIORAMA KINGDOM SKIRMISH", 17, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -36f), new Vector2(600f, 32f));
+
+            var playBtn = CreateButton(_titlePanel.transform, "PlayButton", "PLAY SKIRMISH", new Vector2(0.5f, 0.22f), new Vector2(280f, 58f), Palette.ValidMint, Palette.UiTextLight, 23, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.StartNewGame();
+            });
+            _titlePromptText = playBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            CreateButton(_titlePanel.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.11f), new Vector2(220f, 42f), Palette.UiWoodPanel, Palette.UiParchment, 15, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.QuitGame();
+            });
+        }
+
+        private void BuildPlayingHud()
+        {
+            _hudPanel = CreatePanel("PlayingHUD", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0f));
+
+            // Top Wooden Resource Bar
+            var topBar = CreatePanel("TopResourceBar", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(1180f, 62f), new Vector2(0f, -40f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
+            AddStyledBorder(topBar, Palette.UiWoodBorder);
+
+            _woodText = CreateResourceChip(topBar.transform, "WoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Wood), "WOOD", -470f);
+            _stoneText = CreateResourceChip(topBar.transform, "StoneChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Stone), "STONE", -330f);
+            _foodText = CreateResourceChip(topBar.transform, "FoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Food), "FOOD", -190f);
+
+            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "ARMY: 2", 18, Palette.TeamBlueLight, TextAlignmentOptions.Left, new Vector2(-30f, 0f), new Vector2(140f, 36f));
+            _villagersText = CreateText(topBar.transform, "VillagersCount", "FOLK: 3", 18, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(95f, 0f), new Vector2(130f, 36f));
+
+            // Territory Tug-of-War Bar
+            var terrBg = CreatePanel("TerritoryBarBg", topBar.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(230f, 22f), new Vector2(275f, -10f), Palette.ShadowSlate);
+            var blueFillObj = CreatePanel("BlueTerrFill", terrBg.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Palette.TeamBlue);
+            _blueTerritoryFill = blueFillObj.GetComponent<Image>();
+            _blueTerritoryFill.type = Image.Type.Filled;
+            _blueTerritoryFill.fillMethod = Image.FillMethod.Horizontal;
+            _blueTerritoryFill.fillOrigin = 0;
+
+            var redFillObj = CreatePanel("RedTerrFill", terrBg.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Palette.TeamRed);
+            _redTerritoryFill = redFillObj.GetComponent<Image>();
+            _redTerritoryFill.type = Image.Type.Filled;
+            _redTerritoryFill.fillMethod = Image.FillMethod.Horizontal;
+            _redTerritoryFill.fillOrigin = 1;
+
+            _territoryText = CreateText(topBar.transform, "TerritoryLabel", "LAND 15% vs 15%", 14, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(275f, 14f), new Vector2(230f, 24f));
+
+            // Speed & Pause Buttons
+            var speedBtn = CreateButton(topBar.transform, "SpeedButton", "1x", new Vector2(0.5f, 0.5f), new Vector2(58f, 40f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.ToggleSpeed();
+            });
+            speedBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(445f, 0f);
+            _speedBtnLabel = speedBtn.GetComponentInChildren<TextMeshProUGUI>();
+
+            var pauseBtn = CreateButton(topBar.transform, "PauseButton", "PAUSE", new Vector2(0.5f, 0.5f), new Vector2(86f, 40f), Palette.RoofTerracotta, Palette.UiTextLight, 15, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.TogglePause();
+            });
+            pauseBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(525f, 0f);
+
+            // Placement Status Banner
+            _placementBannerObj = CreatePanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(620f, 38f), new Vector2(0f, 134f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
+            _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 17, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(600f, 32f));
+            _placementBannerObj.SetActive(false);
+
+            // Bottom 5-House Build Dock
+            var dock = CreatePanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(980f, 108f), new Vector2(0f, 64f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
+            AddStyledBorder(dock, Palette.UiWoodBorder);
+
+            for (int i = 0; i < GameConfig.BuildableOrder.Length; i++)
+            {
+                BuildingType bType = GameConfig.BuildableOrder[i];
+                BuildingSpec spec = GameConfig.GetSpec(bType);
+                float x = (i - 2f) * 190f;
+                CreateBuildingCard(dock.transform, bType, spec, x);
+            }
+
+            // Right-Side Event Toast Feed
+            var toastObj = CreatePanel("EventToast", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(360f, 64f), new Vector2(-200f, -118f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
+            AddStyledBorder(toastObj, Palette.AccentGold);
+            _toastGroup = toastObj.AddComponent<CanvasGroup>();
+            _toastGroup.alpha = 0f;
+            _toastText = CreateText(toastObj.transform, "ToastTxt", "", 15, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(336f, 52f));
+        }
+
+        private void CreateBuildingCard(Transform parent, BuildingType bType, BuildingSpec spec, float xOffset)
+        {
+            var cardObj = CreatePanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(178f, 92f), new Vector2(xOffset, 0f), Palette.UiParchment);
+            Image bg = cardObj.GetComponent<Image>();
+            _cardBackgrounds[bType] = bg;
+
+            var btn = cardObj.AddComponent<Button>();
+            btn.onClick.AddListener(() =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                if (_placement != null)
+                {
+                    if (_placement.SelectedType == bType) _placement.SelectBuilding(null);
+                    else _placement.SelectBuilding(bType);
+                }
+            });
+
+            var iconObj = new GameObject("Icon");
+            iconObj.transform.SetParent(cardObj.transform, false);
+            iconObj.layer = gameObject.layer;
+            var iconRect = iconObj.AddComponent<RectTransform>();
+            iconRect.anchoredPosition = new Vector2(-56f, 2f);
+            iconRect.sizeDelta = new Vector2(46f, 46f);
+            var iconImg = iconObj.AddComponent<Image>();
+            iconImg.sprite = ToyIconGenerator.CreateBuildingIcon(bType);
+            iconImg.color = Palette.PureWhitePreserve;
+
+            string title = bType == BuildingType.DefenseTower ? $"[{spec.Hotkey}] TOWER *" : $"[{spec.Hotkey}] {spec.DisplayName.ToUpper()}";
+            CreateText(cardObj.transform, "Title", title, 12, Palette.UiTextDark, TextAlignmentOptions.Left, new Vector2(30f, 22f), new Vector2(106f, 28f));
+
+            string cost = $"{spec.WoodCost}W" + (spec.StoneCost > 0 ? $"  {spec.StoneCost}S" : "");
+            CreateText(cardObj.transform, "Cost", cost, 14, Palette.RoofTerracotta, TextAlignmentOptions.Left, new Vector2(30f, -6f), new Vector2(102f, 24f));
+
+            string roleHint = bType == BuildingType.DefenseTower ? "Invade Enemy!" : "Build House";
+            CreateText(cardObj.transform, "Hint", roleHint, 11, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(30f, -27f), new Vector2(102f, 20f));
+        }
+
+        private TextMeshProUGUI CreateResourceChip(Transform parent, string name, Sprite icon, string label, float xPos)
+        {
+            var chip = CreatePanel(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(126f, 42f), new Vector2(xPos, 0f), new Color(Palette.UiParchment.r, Palette.UiParchment.g, Palette.UiParchment.b, 0.16f));
+            var iconObj = new GameObject("Icon");
+            iconObj.transform.SetParent(chip.transform, false);
+            iconObj.layer = gameObject.layer;
+            var r = iconObj.AddComponent<RectTransform>();
+            r.anchoredPosition = new Vector2(-38f, 0f);
+            r.sizeDelta = new Vector2(32f, 32f);
+            var img = iconObj.AddComponent<Image>();
+            img.sprite = icon;
+            img.color = Palette.PureWhitePreserve;
+
+            CreateText(chip.transform, "Lbl", label, 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(14f, 11f), new Vector2(68f, 18f));
+            return CreateText(chip.transform, "Val", "0", 19, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(14f, -8f), new Vector2(68f, 24f));
+        }
+
+        private void BuildPauseOverlay()
+        {
+            _pausePanel = CreatePanel("PauseOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.72f));
+            var card = CreatePanel("PauseCard", _pausePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(440f, 390f), Vector2.zero, Palette.UiWoodPanel);
+            AddStyledBorder(card, Palette.AccentGold);
+
+            CreateText(card.transform, "PauseHeading", "GAME PAUSED", 34, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 145f), new Vector2(380f, 50f));
+
+            CreateSliderRow(card.transform, "MUSIC VOLUME", 72f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f, val =>
+            {
+                if (ToyAudioManager.Instance != null)
+                {
+                    ToyAudioManager.Instance.SetVolumes(val, ToyAudioManager.Instance.SfxVolume);
+                    GameManager.Instance?.SaveVolumes(val, ToyAudioManager.Instance.SfxVolume);
+                }
+            });
+
+            CreateSliderRow(card.transform, "SFX VOLUME", 10f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.SfxVolume : 0.85f, val =>
+            {
+                if (ToyAudioManager.Instance != null)
+                {
+                    ToyAudioManager.Instance.SetVolumes(ToyAudioManager.Instance.MusicVolume, val);
+                    GameManager.Instance?.SaveVolumes(ToyAudioManager.Instance.MusicVolume, val);
+                }
+            });
+
+            var resumeBtn = CreateButton(card.transform, "ResumeBtn", "RESUME", new Vector2(0.5f, 0.5f), new Vector2(260f, 46f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.TogglePause();
+            });
+            resumeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -55f);
+
+            var restartBtn = CreateButton(card.transform, "RestartBtn", "RESTART MATCH", new Vector2(0.5f, 0.5f), new Vector2(260f, 44f), Palette.TimberLight, Palette.UiTextDark, 17, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.RestartMatch();
+            });
+            restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -108f);
+
+            var titleBtn = CreateButton(card.transform, "TitleBtn", "MAIN TITLE", new Vector2(0.5f, 0.5f), new Vector2(260f, 42f), Palette.RoofTerracotta, Palette.UiTextLight, 16, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.ReturnToTitle();
+            });
+            titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -158f);
+        }
+
+        private void BuildEndOverlay()
+        {
+            _endPanel = CreatePanel("EndOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.76f));
+            var card = CreatePanel("EndCard", _endPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(520f, 340f), Vector2.zero, Palette.UiWoodPanel);
+            AddStyledBorder(card, Palette.AccentGold);
+            _endCardRect = card.GetComponent<RectTransform>();
+
+            _endHeading = CreateText(card.transform, "EndHeading", "VICTORY!", 44, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 106f), new Vector2(460f, 64f));
+            _endSummary = CreateText(card.transform, "EndSummary", "", 19, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, 14f), new Vector2(450f, 110f));
+
+            var againBtn = CreateButton(card.transform, "AgainBtn", "PLAY AGAIN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.RestartMatch();
+            });
+            againBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-115f, -105f);
+
+            var menuBtn = CreateButton(card.transform, "MenuBtn", "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.UiParchment, Palette.UiTextDark, 18, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.ReturnToTitle();
+            });
+            menuBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(115f, -105f);
+        }
+
+        private void BuildFadeScrim()
+        {
+            var fadeObj = CreatePanel("TransitionFade", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0f));
+            _fadeOverlay = fadeObj.GetComponent<Image>();
+            _fadeOverlay.raycastTarget = false;
+        }
+
+        private void PopulateEndPanel(bool won)
+        {
+            if (_endHeading != null)
+            {
+                _endHeading.text = won ? "KINGDOM VICTORY!" : "KINGDOM FALLEN";
+                _endHeading.color = won ? Palette.AccentGold : Palette.AlertCoral;
+            }
+            if (_endSummary != null && _director != null)
+            {
+                float mins = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds / 60f : 0f;
+                _endSummary.text =
+                    $"Land Controlled: {_director.Territory.BluePercent:F0}%\n" +
+                    $"Houses Built: {_director.PlayerBuildingsBuilt}   |   Assaults Won: {_director.PlayerBattlesWon}\n" +
+                    $"Match Time: {mins:F1} min";
+            }
+            if (_endCardRect != null)
+            {
+                StartCoroutine(Ease.Tween(0.35f, t =>
+                {
+                    if (_endCardRect != null) _endCardRect.localScale = Vector3.one * t;
+                }, Ease.OutBack, true));
+            }
+        }
+
+        public void ShowToast(string message, bool isAlert)
+        {
+            if (_toastText == null || _toastGroup == null) return;
+            _toastText.text = message;
+            _toastText.color = isAlert ? Palette.TeamRedLight : Palette.UiParchment;
+            _toastTimer = 4.2f;
+            _toastGroup.alpha = 1f;
+        }
+
+        private void Update()
+        {
+            float udt = Time.unscaledDeltaTime;
+
+            if (_titlePanel != null && _titlePanel.activeSelf && _titlePromptText != null)
+            {
+                _titlePulsePhase += udt;
+                float a = 0.65f + 0.35f * Mathf.Sin(_titlePulsePhase * 3.8f);
+                Color c = _titlePromptText.color;
+                c.a = a;
+                _titlePromptText.color = c;
+            }
+
+            if (_toastGroup != null && _toastTimer > 0f)
+            {
+                _toastTimer -= udt;
+                _toastGroup.alpha = _toastTimer > 0.6f ? 1f : Mathf.Clamp01(_toastTimer / 0.6f);
+            }
+
+            if (_director == null || _hudPanel == null || !_hudPanel.activeInHierarchy) return;
+
+            // Smoothly animate HUD numbers instead of snapping
+            FactionEconomy econ = _director.BlueEconomy;
+            _dispWood = Mathf.MoveTowards(_dispWood, econ.Wood, udt * 18f);
+            _dispStone = Mathf.MoveTowards(_dispStone, econ.Stone, udt * 18f);
+            _dispFood = Mathf.MoveTowards(_dispFood, econ.Food, udt * 18f);
+
+            _woodText.text = $"{Mathf.RoundToInt(_dispWood)}";
+            _stoneText.text = $"{Mathf.RoundToInt(_dispStone)}";
+            _foodText.text = $"{Mathf.RoundToInt(_dispFood)}";
+
+            int soldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
+            int totalFolk = _director.CountUnits(Faction.Blue);
+            _soldiersText.text = $"ARMY: {soldiers}";
+            _villagersText.text = $"FOLK: {totalFolk - soldiers}";
+
+            float bluePct = _director.Territory.BluePercent;
+            float redPct = _director.Territory.RedPercent;
+            float sum = Mathf.Max(1f, bluePct + redPct);
+            _blueTerritoryFill.fillAmount = bluePct / sum;
+            _redTerritoryFill.fillAmount = redPct / sum;
+            _territoryText.text = $"LAND {bluePct:F0}% vs {redPct:F0}%";
+
+            if (_speedBtnLabel != null && GameManager.Instance != null)
+            {
+                _speedBtnLabel.text = GameManager.Instance.SpeedMultiplier > 1.5f ? "2x" : "1x";
+            }
+
+            // Highlight selected build card & affordability
+            foreach (var kvp in _cardBackgrounds)
+            {
+                BuildingSpec spec = GameConfig.GetSpec(kvp.Key);
+                bool selected = _placement != null && _placement.SelectedType == kvp.Key;
+                bool afford = econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
+                kvp.Value.color = selected ? Palette.AccentGold : (afford ? Palette.UiParchment : Palette.StoneLight);
+            }
+
+            if (_placementBannerObj != null && _placement != null)
+            {
+                bool show = _placement.SelectedType.HasValue && !string.IsNullOrEmpty(_placement.HoverStatusText);
+                _placementBannerObj.SetActive(show);
+                if (show)
+                {
+                    _placementBannerText.text = _placement.HoverStatusText;
+                    _placementBannerText.color = _placement.HoverIsAssault ? Palette.AccentGold
+                        : (_placement.HoverIsValid ? Palette.ValidMint : Palette.TeamRedLight);
+                }
+            }
+        }
+
+        private GameObject CreatePanel(string name, Transform parent, Vector2 minA, Vector2 maxA, Vector2 size, Vector2 pos, Color color)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.layer = gameObject.layer;
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = minA;
+            rect.anchorMax = maxA;
+            rect.sizeDelta = size;
+            rect.anchoredPosition = pos;
+            var img = go.AddComponent<Image>();
+            img.sprite = _panelSprite;
+            img.type = Image.Type.Sliced;
+            img.color = color;
+            return go;
+        }
+
+        private void AddStyledBorder(GameObject panel, Color borderCol)
+        {
+            var outline = panel.AddComponent<Outline>();
+            outline.effectColor = borderCol;
+            outline.effectDistance = new Vector2(2f, -2f);
+        }
+
+        private TextMeshProUGUI CreateText(Transform parent, string name, string text, int size, Color color, TextAlignmentOptions align, Vector2 pos, Vector2 box)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.layer = gameObject.layer;
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchoredPosition = pos;
+            rect.sizeDelta = box;
+
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.fontSize = size;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.characterSpacing = 3.5f;
+            tmp.color = color;
+            tmp.alignment = align;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
+        private GameObject CreateButton(Transform parent, string name, string label, Vector2 anchor, Vector2 size, Color bgCol, Color txtCol, int fontSize, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = CreatePanel(name, parent, anchor, anchor, size, Vector2.zero, bgCol);
+            AddStyledBorder(go, Palette.UiTextDark);
+            var btn = go.AddComponent<Button>();
+            btn.onClick.AddListener(onClick);
+            CreateText(go.transform, "Label", label, fontSize, txtCol, TextAlignmentOptions.Center, Vector2.zero, size - new Vector2(12f, 6f));
+            return go;
+        }
+
+        private void CreateSliderRow(Transform parent, string label, float yPos, float initialVal, UnityEngine.Events.UnityAction<float> onChanged)
+        {
+            CreateText(parent, label, label, 15, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(-105f, yPos), new Vector2(170f, 30f));
+
+            var sliderObj = new GameObject($"{label}_Slider");
+            sliderObj.transform.SetParent(parent, false);
+            sliderObj.layer = gameObject.layer;
+            var rect = sliderObj.AddComponent<RectTransform>();
+            rect.anchoredPosition = new Vector2(85f, yPos);
+            rect.sizeDelta = new Vector2(180f, 24f);
+
+            var bg = CreatePanel("Bg", sliderObj.transform, new Vector2(0f, 0.35f), new Vector2(1f, 0.65f), Vector2.zero, Vector2.zero, Palette.ShadowSlate);
+            var fillArea = new GameObject("FillArea");
+            fillArea.transform.SetParent(sliderObj.transform, false);
+            fillArea.layer = gameObject.layer;
+            var faRect = fillArea.AddComponent<RectTransform>();
+            faRect.anchorMin = new Vector2(0f, 0.35f);
+            faRect.anchorMax = new Vector2(1f, 0.65f);
+            faRect.sizeDelta = Vector2.zero;
+
+            var fill = CreatePanel("Fill", fillArea.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Palette.AccentGold);
+            var handleArea = new GameObject("HandleArea");
+            handleArea.transform.SetParent(sliderObj.transform, false);
+            handleArea.layer = gameObject.layer;
+            var haRect = handleArea.AddComponent<RectTransform>();
+            haRect.anchorMin = Vector2.zero;
+            haRect.anchorMax = Vector2.one;
+            haRect.sizeDelta = Vector2.zero;
+
+            var handle = CreatePanel("Handle", handleArea.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(20f, 24f), Vector2.zero, Palette.UiParchment);
+
+            var slider = sliderObj.AddComponent<Slider>();
+            slider.fillRect = fill.GetComponent<RectTransform>();
+            slider.handleRect = handle.GetComponent<RectTransform>();
+            slider.targetGraphic = handle.GetComponent<Image>();
+            slider.minValue = 0f;
+            slider.maxValue = 1f;
+            slider.value = initialVal;
+            slider.onValueChanged.AddListener(onChanged);
+        }
+    }
+}
