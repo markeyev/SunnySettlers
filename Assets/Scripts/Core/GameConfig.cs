@@ -115,7 +115,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.0f,
                     MaxHp = 140f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Chops nearby pine & oak trees into Wood logs."
+                    ShortSummary = "Chops trees inside your owned zones into Wood logs."
                 }
             },
             {
@@ -151,7 +151,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.0f,
                     MaxHp = 150f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Hunts deer in own or unowned zones only for Food."
+                    ShortSummary = "Hunts deer inside your owned zones for Food."
                 }
             },
             {

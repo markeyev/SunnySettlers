@@ -49,6 +49,11 @@ namespace SunnySettlers.Gameplay
 
         public Vector3 RallyPoint => TargetTower != null ? TargetTower.transform.position : Vector3.zero;
 
+        public void CancelByOwner()
+        {
+            State = AssaultState.FailedCanceled;
+        }
+
         public int AliveAttackerCount
         {
             get

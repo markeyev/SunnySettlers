@@ -47,6 +47,8 @@ namespace SunnySettlers.UI
         private RectTransform _endCardRect;
 
         private readonly Dictionary<BuildingType, Image> _cardBackgrounds = new Dictionary<BuildingType, Image>();
+        private Image _removeCardBg;
+        private TextMeshProUGUI _removeTitleText;
 
         private SettlementDirector _director;
         private BuildPlacementController _placement;
@@ -232,22 +234,23 @@ namespace SunnySettlers.UI
             pauseBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(525f, 0f);
 
             // Placement Status Banner
-            _placementBannerObj = CreatePanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(620f, 38f), new Vector2(0f, 134f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
+            _placementBannerObj = CreatePanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(720f, 38f), new Vector2(0f, 138f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
             _placementBannerObj.GetComponent<Image>().raycastTarget = false;
-            _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 17, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(600f, 32f));
+            _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 15, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(700f, 32f));
             _placementBannerObj.SetActive(false);
 
-            // Bottom 5-House Build Dock
-            var dock = CreatePanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(980f, 108f), new Vector2(0f, 64f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
+            // Bottom 5-House + [X] Remove Build Dock
+            var dock = CreatePanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(1140f, 108f), new Vector2(0f, 64f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
             AddStyledBorder(dock, Palette.UiWoodBorder);
 
             for (int i = 0; i < GameConfig.BuildableOrder.Length; i++)
             {
                 BuildingType bType = GameConfig.BuildableOrder[i];
                 BuildingSpec spec = GameConfig.GetSpec(bType);
-                float x = (i - 2f) * 190f;
+                float x = -465f + i * 186f;
                 CreateBuildingCard(dock.transform, bType, spec, x);
             }
+            CreateRemoveCard(dock.transform, 465f);
 
             // Right-Side Event Toast Feed
             var toastObj = CreatePanel("EventToast", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(360f, 64f), new Vector2(-200f, -118f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
@@ -262,7 +265,7 @@ namespace SunnySettlers.UI
 
         private void CreateBuildingCard(Transform parent, BuildingType bType, BuildingSpec spec, float xOffset)
         {
-            var cardObj = CreatePanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(178f, 92f), new Vector2(xOffset, 0f), Palette.UiParchment);
+            var cardObj = CreatePanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(174f, 92f), new Vector2(xOffset, 0f), Palette.UiParchment);
             Image bg = cardObj.GetComponent<Image>();
             _cardBackgrounds[bType] = bg;
 
@@ -281,24 +284,42 @@ namespace SunnySettlers.UI
             iconObj.transform.SetParent(cardObj.transform, false);
             iconObj.layer = gameObject.layer;
             var iconRect = iconObj.AddComponent<RectTransform>();
-            iconRect.anchoredPosition = new Vector2(-56f, 2f);
-            iconRect.sizeDelta = new Vector2(46f, 46f);
+            iconRect.anchoredPosition = new Vector2(-54f, 2f);
+            iconRect.sizeDelta = new Vector2(44f, 44f);
             var iconImg = iconObj.AddComponent<Image>();
             iconImg.sprite = ToyIconGenerator.CreateBuildingIcon(bType);
             iconImg.color = Palette.PureWhitePreserve;
             iconImg.raycastTarget = false;
 
             string title = bType == BuildingType.DefenseTower ? $"[{spec.Hotkey}] TOWER *" : $"[{spec.Hotkey}] {spec.DisplayName.ToUpper()}";
-            CreateText(cardObj.transform, "Title", title, 12, Palette.UiTextDark, TextAlignmentOptions.Left, new Vector2(30f, 22f), new Vector2(106f, 28f));
+            CreateText(cardObj.transform, "Title", title, 12, Palette.UiTextDark, TextAlignmentOptions.Left, new Vector2(28f, 22f), new Vector2(104f, 28f));
 
             string cost = $"{spec.WoodCost}W" + (spec.StoneCost > 0 ? $"  {spec.StoneCost}S" : "");
-            CreateText(cardObj.transform, "Cost", cost, 14, Palette.RoofTerracotta, TextAlignmentOptions.Left, new Vector2(30f, -6f), new Vector2(102f, 24f));
+            CreateText(cardObj.transform, "Cost", cost, 14, Palette.RoofTerracotta, TextAlignmentOptions.Left, new Vector2(28f, -6f), new Vector2(100f, 24f));
 
             string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adjacent"
                 : bType == BuildingType.Barracks ? "3F+1W -> Soldier"
-                : bType == BuildingType.HunterLodge ? "Hunts own/free"
-                : "Build House";
-            CreateText(cardObj.transform, "Hint", roleHint, 10, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(30f, -27f), new Vector2(108f, 20f));
+                : bType == BuildingType.HunterLodge ? "Hunts own zones"
+                : "Own zones only";
+            CreateText(cardObj.transform, "Hint", roleHint, 10, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(28f, -27f), new Vector2(104f, 20f));
+        }
+
+        private void CreateRemoveCard(Transform parent, float xOffset)
+        {
+            var cardObj = CreatePanel("Card_Remove", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(174f, 92f), new Vector2(xOffset, 0f), Palette.UiParchment);
+            AddStyledBorder(cardObj, Palette.AlertCoral);
+            _removeCardBg = cardObj.GetComponent<Image>();
+
+            var btn = cardObj.AddComponent<Button>();
+            btn.onClick.AddListener(() =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                _placement?.ToggleDemolishMode();
+            });
+
+            _removeTitleText = CreateText(cardObj.transform, "Title", "[X] REMOVE", 15, Palette.TeamRed, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(158f, 26f));
+            CreateText(cardObj.transform, "Cost", "50% Refund", 14, Palette.UiTextDark, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(158f, 22f));
+            CreateText(cardObj.transform, "Hint", "Houses & Towers", 10, Palette.TimberDark, TextAlignmentOptions.Center, new Vector2(0f, -26f), new Vector2(158f, 20f));
         }
 
         private TextMeshProUGUI CreateResourceChip(Transform parent, string name, Sprite icon, string label, float xPos)
@@ -492,15 +513,23 @@ namespace SunnySettlers.UI
                 kvp.Value.color = selected ? Palette.AccentGold : (afford ? Palette.UiParchment : Palette.StoneLight);
             }
 
+            if (_removeCardBg != null && _placement != null)
+            {
+                _removeCardBg.color = _placement.IsDemolishMode ? Palette.AlertCoral : Palette.UiParchment;
+                if (_removeTitleText != null) _removeTitleText.color = _placement.IsDemolishMode ? Palette.UiTextLight : Palette.TeamRed;
+            }
+
             if (_placementBannerObj != null && _placement != null)
             {
-                bool show = _placement.SelectedType.HasValue && !string.IsNullOrEmpty(_placement.HoverStatusText);
+                bool show = (_placement.SelectedType.HasValue || _placement.IsDemolishMode) && !string.IsNullOrEmpty(_placement.HoverStatusText);
                 _placementBannerObj.SetActive(show);
                 if (show)
                 {
                     _placementBannerText.text = _placement.HoverStatusText;
-                    _placementBannerText.color = _placement.HoverIsAssault ? Palette.AccentGold
-                        : (_placement.HoverIsValid ? Palette.ValidMint : Palette.TeamRedLight);
+                    _placementBannerText.color = _placement.IsDemolishMode
+                        ? (_placement.HoverIsValid ? Palette.AccentGold : Palette.AlertCoral)
+                        : (_placement.HoverIsAssault ? Palette.AccentGold
+                            : (_placement.HoverIsValid ? Palette.ValidMint : Palette.TeamRedLight));
                 }
             }
         }

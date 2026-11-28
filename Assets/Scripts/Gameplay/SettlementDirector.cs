@@ -209,6 +209,103 @@ namespace SunnySettlers.Gameplay
             }
         }
 
+        public static void ComputeDemolishRefund(BuildingInstance b, out int woodBack, out int stoneBack)
+        {
+            woodBack = 0;
+            stoneBack = 0;
+            if (b == null || b.Type == BuildingType.TownHall) return;
+
+            if (b.State == BuildingState.Complete)
+            {
+                woodBack = b.Spec.WoodCost / 2;
+                stoneBack = b.Spec.StoneCost / 2;
+            }
+            else
+            {
+                int delivW = Mathf.Min(b.RequiredWood, b.DeliveredWood);
+                int delivS = Mathf.Min(b.RequiredStone, b.DeliveredStone);
+                int undelivW = Mathf.Max(0, b.RequiredWood - delivW);
+                int undelivS = Mathf.Max(0, b.RequiredStone - delivS);
+                woodBack = undelivW + (delivW / 2);
+                stoneBack = undelivS + (delivS / 2);
+            }
+        }
+
+        public bool TryDemolishBuilding(Faction faction, BuildingInstance building, out string feedback)
+        {
+            if (building == null || building.IsDestroyed)
+            {
+                feedback = "No building selected.";
+                return false;
+            }
+            if (building.Owner != faction)
+            {
+                feedback = "Cannot remove enemy buildings!";
+                return false;
+            }
+            if (building.Type == BuildingType.TownHall)
+            {
+                feedback = "Cannot remove your Town Hall!";
+                return false;
+            }
+
+            Vector3 pos = building.transform.position;
+            FactionEconomy econ = GetEconomy(faction);
+            ComputeDemolishRefund(building, out int woodBack, out int stoneBack);
+
+            if (building.State == BuildingState.Complete)
+            {
+                econ.AddResource(ResourceType.Wood, woodBack);
+                econ.AddResource(ResourceType.Stone, stoneBack);
+            }
+            else
+            {
+                int delivW = Mathf.Min(building.RequiredWood, building.DeliveredWood);
+                int delivS = Mathf.Min(building.RequiredStone, building.DeliveredStone);
+                int consW = Mathf.Min(delivW, econ.ReservedWood);
+                int consS = Mathf.Min(delivS, econ.ReservedStone);
+                if (consW > 0 || consS > 0) econ.ConsumeReserved(consW, consS);
+
+                int undelivW = Mathf.Min(Mathf.Max(0, building.RequiredWood - delivW), econ.ReservedWood);
+                int undelivS = Mathf.Min(Mathf.Max(0, building.RequiredStone - delivS), econ.ReservedStone);
+                if (undelivW > 0 || undelivS > 0) econ.RefundReserved(undelivW, undelivS);
+
+                econ.AddResource(ResourceType.Wood, delivW / 2);
+                econ.AddResource(ResourceType.Stone, delivS / 2);
+            }
+
+            if (building.ActiveAssault != null && building.ActiveAssault.Attacker == faction && building.ActiveAssault.TargetTower == building)
+            {
+                building.ActiveAssault.CancelByOwner();
+            }
+
+            // Release any specialist unit bound solely to this removed hut
+            for (int i = Units.Count - 1; i >= 0; i--)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.HomeBuilding == building && (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter))
+                {
+                    Destroy(u.gameObject);
+                    Units.RemoveAt(i);
+                }
+            }
+
+            bool wasTower = building.Type == BuildingType.DefenseTower;
+            string name = building.Spec.DisplayName;
+            building.DestroyBuilding(true);
+            Buildings.Remove(building);
+            NotifyBuildingDemolished(building);
+
+            ToyAudioManager.Instance?.PlayRefundChime(pos);
+            string refundStr = $"+{woodBack}W" + (stoneBack > 0 ? $" +{stoneBack}S" : "");
+            FloatingFeedback.SpawnText(pos + Vector3.up * 2.1f, $"Removed! {refundStr}", Palette.AccentGold, 1.0f);
+            feedback = wasTower
+                ? $"{name} removed ({refundStr}) — zone is now Neutral!"
+                : $"{name} removed! Refunded {refundStr}.";
+            if (faction == Faction.Blue) OnStatusToast?.Invoke(feedback, false);
+            return true;
+        }
+
         public void NotifyBuildingDemolished(BuildingInstance destroyedBuilding)
         {
             if (destroyedBuilding == null) return;
@@ -514,15 +611,9 @@ namespace SunnySettlers.Gameplay
                 ResourceNode node = nodes[i];
                 if (node == null || node.Type != resType || !node.IsAvailable) continue;
 
+                // Strictly only harvest wood or stone inside zones controlled by gathererFaction
                 Faction zoneOwner = Territory.GetOwnerAt(node.transform.position);
-                if (resType == ResourceType.Stone)
-                {
-                    if (zoneOwner != gathererFaction) continue;
-                }
-                else
-                {
-                    if (zoneOwner != gathererFaction && zoneOwner != Faction.None) continue;
-                }
+                if (zoneOwner != gathererFaction) continue;
 
                 float d = Vector3.Distance(fromPos, node.transform.position);
                 if (d < bestDist)
@@ -537,8 +628,7 @@ namespace SunnySettlers.Gameplay
         public bool CanHuntAt(Faction hunterFaction, Vector3 pos)
         {
             if (!Territory.IsInsidePlayableZones(pos)) return false;
-            Faction zoneOwner = Territory.GetOwnerAt(pos);
-            return zoneOwner == Faction.None || zoneOwner == hunterFaction;
+            return Territory.GetOwnerAt(pos) == hunterFaction;
         }
 
         public WildlifeAgent FindNearestWildlife(Faction hunterFaction, Vector3 fromPos)

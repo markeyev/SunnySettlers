@@ -19,6 +19,9 @@ namespace SunnySettlers.World
         private float _phase;
         private float _respawnTimer;
         private bool _isGrazing;
+        private DioramaWorldBuilder _world;
+        private float _homeSideSign = -1f;
+        private float _zoneMinX, _zoneMaxX, _zoneMinZ, _zoneMaxZ;
 
         private Transform _bodyPivot;
         private Transform _neckPivot;
@@ -27,11 +30,20 @@ namespace SunnySettlers.World
         private GameObject _deerVisual;
         private GameObject _meatBundle;
 
-        public void Initialize(Vector3 spawnPos)
+        public void Initialize(Vector3 spawnPos, DioramaWorldBuilder world = null)
         {
+            _world = world;
             _homeOrigin = spawnPos;
             transform.position = spawnPos;
             _phase = Random.Range(0f, 6.28f);
+
+            int gx = Mathf.Clamp(Mathf.FloorToInt((spawnPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            int gz = Mathf.Clamp(Mathf.FloorToInt((spawnPos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            _zoneMinX = GameConfig.ZoneOrigin + gx * GameConfig.ZoneSize + 1.8f;
+            _zoneMaxX = GameConfig.ZoneOrigin + (gx + 1) * GameConfig.ZoneSize - 1.8f;
+            _zoneMinZ = GameConfig.ZoneOrigin + gz * GameConfig.ZoneSize + 1.8f;
+            _zoneMaxZ = GameConfig.ZoneOrigin + (gz + 1) * GameConfig.ZoneSize - 1.8f;
+            _homeSideSign = _world != null && _world.GetRiverSignedDistance(spawnPos) >= 0f ? 1f : -1f;
 
             BuildDeerModel();
             PickNextWanderTarget();
@@ -175,7 +187,15 @@ namespace SunnySettlers.World
             }
 
             Vector3 dir = delta.normalized;
-            transform.position += dir * (1.85f * dt);
+            Vector3 nextPos = transform.position + dir * (1.85f * dt);
+            nextPos.x = Mathf.Clamp(nextPos.x, _zoneMinX, _zoneMaxX);
+            nextPos.z = Mathf.Clamp(nextPos.z, _zoneMinZ, _zoneMaxZ);
+            if (_world != null)
+            {
+                nextPos = _world.ClampOutOfRiverWater(nextPos, _homeSideSign);
+            }
+            nextPos.y = 0f;
+            transform.position = nextPos;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), dt * 6f);
 
             float stride = Mathf.Sin(_phase * 8f) * 28f;
@@ -197,20 +217,42 @@ namespace SunnySettlers.World
 
         private void PickNextWanderTarget()
         {
-            Vector2 rnd = Random.insideUnitCircle * 9.5f;
-            Vector3 candidate = _homeOrigin + new Vector3(rnd.x, 0f, rnd.y);
-            candidate.x = Mathf.Clamp(candidate.x, -GameConfig.PlayableHalfExtent + 2f, GameConfig.PlayableHalfExtent - 2f);
-            candidate.z = Mathf.Clamp(candidate.z, -GameConfig.PlayableHalfExtent + 2f, GameConfig.PlayableHalfExtent - 2f);
+            Vector3 candidate = _homeOrigin;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                Vector2 rnd = Random.insideUnitCircle * 8.5f;
+                Vector3 p = _homeOrigin + new Vector3(rnd.x, 0f, rnd.y);
+                p.x = Mathf.Clamp(p.x, _zoneMinX, _zoneMaxX);
+                p.z = Mathf.Clamp(p.z, _zoneMinZ, _zoneMaxZ);
+                if (_world != null)
+                {
+                    p = _world.ClampOutOfRiverWater(p, _homeSideSign);
+                    if (_world.GetRiverSignedDistance(p) * _homeSideSign < 0.2f) continue;
+                }
+                candidate = p;
+                break;
+            }
             _targetPos = candidate;
             _stateTimer = Random.Range(3.5f, 6.5f);
         }
 
         private void Respawn()
         {
-            Vector2 rnd = Random.insideUnitCircle * 6f;
-            Vector3 p = _homeOrigin + new Vector3(rnd.x, 0f, rnd.y);
-            p.x = Mathf.Clamp(p.x, -GameConfig.PlayableHalfExtent + 2f, GameConfig.PlayableHalfExtent - 2f);
-            p.z = Mathf.Clamp(p.z, -GameConfig.PlayableHalfExtent + 2f, GameConfig.PlayableHalfExtent - 2f);
+            Vector3 p = _homeOrigin;
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                Vector2 rnd = Random.insideUnitCircle * 5.5f;
+                Vector3 c = _homeOrigin + new Vector3(rnd.x, 0f, rnd.y);
+                c.x = Mathf.Clamp(c.x, _zoneMinX, _zoneMaxX);
+                c.z = Mathf.Clamp(c.z, _zoneMinZ, _zoneMaxZ);
+                if (_world != null)
+                {
+                    c = _world.ClampOutOfRiverWater(c, _homeSideSign);
+                    if (_world.GetRiverSignedDistance(c) * _homeSideSign < 0.2f) continue;
+                }
+                p = c;
+                break;
+            }
             transform.position = p;
 
             IsAlive = true;

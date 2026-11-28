@@ -5,9 +5,20 @@ using SunnySettlers.Visuals;
 
 namespace SunnySettlers.World
 {
+    public struct BridgeInfo
+    {
+        public Vector3 Center;
+        public Vector3 BlueBankEntry;
+        public Vector3 RedBankEntry;
+        public Vector3 CrossDir;
+        public Vector3 RiverDir;
+        public float HalfWidth;
+        public float HalfLength;
+    }
+
     /// <summary>
     /// Builds the 5x5 handcrafted wooden-toy diorama island featuring varied biomes,
-    /// a winding turquoise river with 3 arched wooden bridges, rocky highlands with finite
+    /// a winding turquoise river with 5 arched wooden bridges, rocky highlands with finite
     /// non-respawning stone deposits (16-30 per rocky zone), outlying coastal islets,
     /// animated sailboats, forest glades, meadows, and roaming toy deer.
     /// </summary>
@@ -16,6 +27,7 @@ namespace SunnySettlers.World
         public GameObject GroundObject { get; private set; }
         public readonly List<ResourceNode> ResourceNodes = new List<ResourceNode>();
         public readonly List<WildlifeAgent> Wildlife = new List<WildlifeAgent>();
+        public readonly List<BridgeInfo> Bridges = new List<BridgeInfo>();
 
         // (x, z, radius, kind: 1=river, 2=cliff)
         public readonly List<Vector4> BlockedLandmarks = new List<Vector4>();
@@ -90,6 +102,71 @@ namespace SunnySettlers.World
                 boat.position = basePos + orbitOffset;
                 boat.rotation = Quaternion.Euler(Mathf.Sin(p * 1.8f) * 3.5f, _sailboatPhases[i] * 50f + p * 8f, Mathf.Cos(p * 1.5f) * 2.5f);
             }
+        }
+
+        private static readonly Vector3 RiverPerp = new Vector3(0.70710678f, 0f, 0.70710678f);
+
+        public float GetRiverSignedDistance(Vector3 pos)
+        {
+            float s = (pos.x - pos.z) * 0.5f;
+            float u = (pos.x + pos.z) * 0.70710678f;
+            float riverU = 7.4f + Mathf.Cos(s * 0.055f) * 2.4f;
+            return u - riverU;
+        }
+
+        public bool IsOnBridge(Vector3 pos, out float deckY, out BridgeInfo bridgeOut)
+        {
+            for (int i = 0; i < Bridges.Count; i++)
+            {
+                BridgeInfo b = Bridges[i];
+                Vector3 d = pos - b.Center;
+                d.y = 0f;
+                float along = Vector3.Dot(d, b.CrossDir);
+                float side = Vector3.Dot(d, b.RiverDir);
+                if (Mathf.Abs(along) <= b.HalfLength && Mathf.Abs(side) <= b.HalfWidth)
+                {
+                    float t = Mathf.Clamp01(1f - (along * along) / (b.HalfLength * b.HalfLength));
+                    deckY = t * 0.72f;
+                    bridgeOut = b;
+                    return true;
+                }
+            }
+            deckY = 0f;
+            bridgeOut = default;
+            return false;
+        }
+
+        public bool IsInRiverWater(Vector3 pos)
+        {
+            return Mathf.Abs(GetRiverSignedDistance(pos)) < 2.25f && !IsOnBridge(pos, out _, out _);
+        }
+
+        public Vector3 ClampOutOfRiverWater(Vector3 candidate, float preferredSideSign)
+        {
+            if (!IsInRiverWater(candidate)) return candidate;
+            float signedDist = GetRiverSignedDistance(candidate);
+            float safeSigned = preferredSideSign >= 0f ? 2.45f : -2.45f;
+            candidate += RiverPerp * (safeSigned - signedDist);
+            candidate.x = Mathf.Clamp(candidate.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+            candidate.z = Mathf.Clamp(candidate.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+            return candidate;
+        }
+
+        public BridgeInfo FindBestBridge(Vector3 fromPos, Vector3 toPos)
+        {
+            if (Bridges.Count == 0) return default;
+            BridgeInfo best = Bridges[0];
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < Bridges.Count; i++)
+            {
+                float score = Vector3.Distance(fromPos, Bridges[i].Center) + Vector3.Distance(Bridges[i].Center, toPos);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = Bridges[i];
+                }
+            }
+            return best;
         }
 
         public bool IsBlockedByLandmark(Vector3 pos, float footprintRadius, out string reason)
@@ -236,8 +313,9 @@ namespace SunnySettlers.World
                 }
             }
 
-            // 3 Handcrafted Wooden Arch Bridges spanning across the river
-            float[] bridgeS = { -26f, 0f, 26f };
+            // 5 Handcrafted Wooden Arch Bridges spanning across the river
+            Bridges.Clear();
+            float[] bridgeS = { -52f, -26f, 0f, 26f, 52f };
             for (int b = 0; b < bridgeS.Length; b++)
             {
                 float s = bridgeS[b];
@@ -246,7 +324,20 @@ namespace SunnySettlers.World
                 float sNext = s + 1.5f;
                 float latNext = 7.4f + Mathf.Cos(sNext * 0.055f) * 2.4f;
                 Vector3 riverDir = (new Vector3(sNext, 0f, -sNext) + perp * latNext - center).normalized;
-                float crossYaw = Quaternion.LookRotation(Vector3.Cross(Vector3.up, riverDir)).eulerAngles.y;
+                Vector3 crossDir = Vector3.Cross(Vector3.up, riverDir).normalized;
+                if (Vector3.Dot(crossDir, RiverPerp) < 0f) crossDir = -crossDir;
+                float crossYaw = Quaternion.LookRotation(crossDir).eulerAngles.y;
+
+                Bridges.Add(new BridgeInfo
+                {
+                    Center = center,
+                    BlueBankEntry = center - crossDir * 4.2f,
+                    RedBankEntry = center + crossDir * 4.2f,
+                    CrossDir = crossDir,
+                    RiverDir = riverDir,
+                    HalfWidth = 1.65f,
+                    HalfLength = 3.65f
+                });
 
                 var bridge = new GameObject($"WoodenBridge_{b}").transform;
                 bridge.SetParent(riverRoot, false);
@@ -635,7 +726,7 @@ namespace SunnySettlers.World
                 var go = new GameObject($"ToyDeer_{i}");
                 go.transform.SetParent(deerRoot, false);
                 var deer = go.AddComponent<WildlifeAgent>();
-                deer.Initialize(glades[i]);
+                deer.Initialize(glades[i], this);
                 Wildlife.Add(deer);
             }
         }

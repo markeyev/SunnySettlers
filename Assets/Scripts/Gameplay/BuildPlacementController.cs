@@ -13,6 +13,7 @@ namespace SunnySettlers.Gameplay
     public class BuildPlacementController : MonoBehaviour
     {
         public BuildingType? SelectedType { get; private set; }
+        public bool IsDemolishMode { get; private set; }
         public string HoverStatusText { get; private set; } = "";
         public bool HoverIsValid { get; private set; }
         public bool HoverIsAssault { get; private set; }
@@ -21,6 +22,7 @@ namespace SunnySettlers.Gameplay
         private Camera _cam;
         private GameObject _previewRoot;
         private GameObject _rangeRing;
+        private GameObject _demolishRing;
         private Renderer[] _previewRenderers;
         private Material _validMat;
         private Material _assaultMat;
@@ -40,13 +42,14 @@ namespace SunnySettlers.Gameplay
 
         public void SelectBuilding(BuildingType? type)
         {
+            if (type.HasValue) SetDemolishMode(false);
             SelectedType = type;
             _selectedFrame = Time.frameCount;
             ClearPreview();
 
             if (!type.HasValue)
             {
-                HoverStatusText = "";
+                if (!IsDemolishMode) HoverStatusText = "";
                 return;
             }
 
@@ -84,6 +87,49 @@ namespace SunnySettlers.Gameplay
             _previewRenderers = _previewRoot.GetComponentsInChildren<Renderer>(true);
         }
 
+        public void SetDemolishMode(bool enabled)
+        {
+            if (enabled)
+            {
+                SelectedType = null;
+                ClearPreview();
+            }
+            IsDemolishMode = enabled;
+            _selectedFrame = Time.frameCount;
+
+            if (!enabled)
+            {
+                if (_demolishRing != null) _demolishRing.SetActive(false);
+                HoverStatusText = "";
+                HoverIsValid = false;
+                HoverIsAssault = false;
+            }
+            else
+            {
+                EnsureDemolishRing();
+                HoverStatusText = "REMOVE MODE: Click your house or Defense Tower (Esc / Right-click exits)";
+            }
+        }
+
+        public void ToggleDemolishMode()
+        {
+            SetDemolishMode(!IsDemolishMode);
+        }
+
+        private void EnsureDemolishRing()
+        {
+            if (_demolishRing != null) return;
+            _demolishRing = ToyBuildingFactory.AddPart(
+                null,
+                PrimitiveType.Cylinder,
+                "DemolishSelectRing",
+                Vector3.zero,
+                new Vector3(5.4f, 0.04f, 5.4f),
+                Vector3.zero,
+                _invalidMat);
+            _demolishRing.SetActive(false);
+        }
+
         private void ClearPreview()
         {
             if (_previewRoot != null)
@@ -100,13 +146,15 @@ namespace SunnySettlers.Gameplay
             if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing)
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
+                if (_demolishRing != null) _demolishRing.SetActive(false);
                 return;
             }
 
             HandleHotkeys();
 
-            if (!SelectedType.HasValue || _director == null)
+            if ((!SelectedType.HasValue && !IsDemolishMode) || _director == null)
             {
+                if (_demolishRing != null) _demolishRing.SetActive(false);
                 HoverStatusText = "";
                 return;
             }
@@ -117,6 +165,7 @@ namespace SunnySettlers.Gameplay
             if (mouse.rightButton.wasPressedThisFrame || (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame))
             {
                 SelectBuilding(null);
+                SetDemolishMode(false);
                 return;
             }
 
@@ -126,13 +175,111 @@ namespace SunnySettlers.Gameplay
             if (EventSystem.current != null && IsScreenPosOverUI(mouse.position.ReadValue()))
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
-                HoverStatusText = "";
+                if (_demolishRing != null) _demolishRing.SetActive(false);
+                if (!IsDemolishMode) HoverStatusText = "";
                 return;
             }
 
             Vector2 screenPos = mouse.position.ReadValue();
             bool clickLeft = mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
-            TryProcessPointerAt(screenPos, clickLeft);
+            if (IsDemolishMode)
+            {
+                TryProcessDemolishAt(screenPos, clickLeft);
+            }
+            else
+            {
+                TryProcessPointerAt(screenPos, clickLeft);
+            }
+        }
+
+        public bool TryProcessDemolishAt(Vector2 screenPos, bool clickLeft)
+        {
+            if (!IsDemolishMode || _director == null) return false;
+            if (_cam == null) _cam = Camera.main;
+            if (_cam == null) return false;
+
+            if (EventSystem.current != null && IsScreenPosOverUI(screenPos))
+            {
+                if (_demolishRing != null) _demolishRing.SetActive(false);
+                return false;
+            }
+
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            BuildingInstance target = null;
+            RaycastHit[] hits = Physics.RaycastAll(ray, 300f);
+            float bestHitDist = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                BuildingInstance b = hits[i].collider != null ? hits[i].collider.GetComponentInParent<BuildingInstance>() : null;
+                if (b != null && !b.IsDestroyed && hits[i].distance < bestHitDist)
+                {
+                    bestHitDist = hits[i].distance;
+                    target = b;
+                }
+            }
+
+            if (target == null && _groundPlane.Raycast(ray, out float enter))
+            {
+                Vector3 hitPos = ray.GetPoint(enter);
+                float bestProx = float.MaxValue;
+                for (int i = 0; i < _director.Buildings.Count; i++)
+                {
+                    BuildingInstance b = _director.Buildings[i];
+                    if (b == null || b.IsDestroyed) continue;
+                    float d = Vector3.Distance(hitPos, b.transform.position);
+                    if (d <= b.Spec.FootprintRadius + 1.0f && d < bestProx)
+                    {
+                        bestProx = d;
+                        target = b;
+                    }
+                }
+            }
+
+            HoverIsAssault = false;
+            if (target == null)
+            {
+                if (_demolishRing != null) _demolishRing.SetActive(false);
+                HoverIsValid = false;
+                HoverStatusText = "REMOVE MODE: Click your house or Defense Tower (Esc / Right-click exits)";
+                return false;
+            }
+
+            EnsureDemolishRing();
+            _demolishRing.SetActive(true);
+            _demolishRing.transform.position = target.transform.position + Vector3.up * 0.05f;
+            float ringDiam = target.Spec.FootprintRadius * 2.4f;
+            _demolishRing.transform.localScale = new Vector3(ringDiam, 0.04f, ringDiam);
+
+            if (target.Owner != Faction.Blue)
+            {
+                HoverIsValid = false;
+                HoverStatusText = "Cannot remove enemy buildings!";
+                return false;
+            }
+            if (target.Type == BuildingType.TownHall)
+            {
+                HoverIsValid = false;
+                HoverStatusText = "Cannot remove your Town Hall!";
+                return false;
+            }
+
+            SettlementDirector.ComputeDemolishRefund(target, out int woodBack, out int stoneBack);
+            string refundTxt = $"+{woodBack}W" + (stoneBack > 0 ? $" +{stoneBack}S" : "");
+            HoverIsValid = true;
+            HoverStatusText = target.Type == BuildingType.DefenseTower
+                ? $"Click to remove Defense Tower ({refundTxt}) — zone becomes Neutral!"
+                : $"Click to remove {target.Spec.DisplayName} ({refundTxt} back)";
+
+            if (clickLeft)
+            {
+                if (_director.TryDemolishBuilding(Faction.Blue, target, out string msg))
+                {
+                    _demolishRing.SetActive(false);
+                    return true;
+                }
+                FloatingFeedback.SpawnText(target.transform.position + Vector3.up * 1.4f, msg, Palette.AlertCoral, 0.9f);
+            }
+            return false;
         }
 
         public bool TryProcessPointerAt(Vector2 screenPos, bool clickLeft)
@@ -231,6 +378,7 @@ namespace SunnySettlers.Gameplay
             else if (kb.digit3Key.wasPressedThisFrame) ToggleBuild(BuildingType.HunterLodge);
             else if (kb.digit4Key.wasPressedThisFrame) ToggleBuild(BuildingType.Barracks);
             else if (kb.digit5Key.wasPressedThisFrame) ToggleBuild(BuildingType.DefenseTower);
+            else if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) ToggleDemolishMode();
         }
 
         private void ToggleBuild(BuildingType t)

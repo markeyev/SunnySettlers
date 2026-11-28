@@ -680,18 +680,65 @@ namespace SunnySettlers.Gameplay
 
         private bool MoveTowards(Vector3 target, float speed, float dt, UnitActionAnim moveAnim)
         {
-            Vector3 toTarget = target - transform.position;
-            toTarget.y = 0f;
-            float dist = toTarget.magnitude;
-            if (dist <= 0.35f)
+            Vector3 toFinal = target - transform.position;
+            toFinal.y = 0f;
+            if (toFinal.magnitude <= 0.35f)
             {
                 _anim.SetVelocityHint(0f, 0f);
                 return true;
             }
 
-            Vector3 dir = toTarget / dist;
-            // Soft separation from other units & buildings so settlers flow around obstacles smoothly
-            Vector3 steer = dir + _director.ComputeSeparationVector(this) * 0.85f;
+            DioramaWorldBuilder world = _director != null ? _director.World : null;
+            Vector3 navTarget = target;
+            float mySide = 0f;
+            float sepWeight = 0.85f;
+
+            if (world != null)
+            {
+                mySide = world.GetRiverSignedDistance(transform.position);
+                float targetSide = world.GetRiverSignedDistance(target);
+
+                if (world.IsOnBridge(transform.position, out _, out BridgeInfo activeBridge))
+                {
+                    sepWeight = 0.15f;
+                    float along = Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir);
+                    if (Mathf.Abs(along) < activeBridge.HalfLength - 0.35f)
+                    {
+                        navTarget = targetSide >= 0f ? activeBridge.RedBankEntry : activeBridge.BlueBankEntry;
+                    }
+                }
+                else if ((mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f))
+                {
+                    BridgeInfo bridge = world.FindBestBridge(transform.position, target);
+                    Vector3 entry = mySide < 0f ? bridge.BlueBankEntry : bridge.RedBankEntry;
+                    Vector3 exit = mySide < 0f ? bridge.RedBankEntry : bridge.BlueBankEntry;
+
+                    Vector3 rel = transform.position - bridge.Center;
+                    rel.y = 0f;
+                    float sideOff = Mathf.Abs(Vector3.Dot(rel, bridge.RiverDir));
+                    float alongOff = Mathf.Abs(Vector3.Dot(rel, bridge.CrossDir));
+                    float entryDist = Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z), new Vector3(entry.x, 0f, entry.z));
+
+                    if (entryDist <= 1.85f || (sideOff <= 1.25f && alongOff <= 4.6f))
+                    {
+                        navTarget = exit;
+                        sepWeight = 0.15f;
+                    }
+                    else
+                    {
+                        navTarget = entry;
+                        if (entryDist <= 6.0f) sepWeight = 0.35f;
+                    }
+                }
+            }
+
+            Vector3 toNav = navTarget - transform.position;
+            toNav.y = 0f;
+            if (toNav.sqrMagnitude < 0.0004f) toNav = toFinal;
+            Vector3 dir = toNav.normalized;
+
+            // Soft separation from other units so settlers flow smoothly without pushing off bridges
+            Vector3 steer = dir + _director.ComputeSeparationVector(this) * sepWeight;
             steer.y = 0f;
             if (steer.sqrMagnitude < 0.01f) steer = dir;
             steer.Normalize();
@@ -699,7 +746,15 @@ namespace SunnySettlers.Gameplay
             Vector3 nextPos = transform.position + steer * (speed * dt);
             nextPos.x = Mathf.Clamp(nextPos.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
             nextPos.z = Mathf.Clamp(nextPos.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
-            nextPos.y = 0f;
+            if (world != null)
+            {
+                nextPos = world.ClampOutOfRiverWater(nextPos, mySide);
+                nextPos.y = world.IsOnBridge(nextPos, out float deckY, out _) ? deckY : 0f;
+            }
+            else
+            {
+                nextPos.y = 0f;
+            }
 
             transform.position = nextPos;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(steer), dt * 10f);
@@ -719,10 +774,24 @@ namespace SunnySettlers.Gameplay
 
             if (Vector3.Distance(transform.position, _moveTarget) < 0.5f || _moveTarget == Vector3.zero)
             {
-                Vector2 rnd = Random.insideUnitCircle * radius;
-                _moveTarget = anchor + new Vector3(rnd.x, 0f, rnd.y);
-                _moveTarget.x = Mathf.Clamp(_moveTarget.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
-                _moveTarget.z = Mathf.Clamp(_moveTarget.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                DioramaWorldBuilder world = _director != null ? _director.World : null;
+                float anchorSide = world != null ? world.GetRiverSignedDistance(anchor) : 0f;
+                _moveTarget = anchor;
+
+                for (int attempt = 0; attempt < 5; attempt++)
+                {
+                    Vector2 rnd = Random.insideUnitCircle * radius;
+                    Vector3 cand = anchor + new Vector3(rnd.x, 0f, rnd.y);
+                    cand.x = Mathf.Clamp(cand.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                    cand.z = Mathf.Clamp(cand.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                    if (world != null)
+                    {
+                        cand = world.ClampOutOfRiverWater(cand, anchorSide);
+                        if (Mathf.Abs(anchorSide) > 0.1f && world.GetRiverSignedDistance(cand) * anchorSide < 0f) continue;
+                    }
+                    _moveTarget = cand;
+                    break;
+                }
                 _patrolWait = Random.Range(1.8f, 3.6f);
                 return;
             }

@@ -1,5 +1,11 @@
 # Sunny Settlers — Release Notes
 
+## v0.5.0 (2026-11-28)
+### Gameplay — River Bridges, Own-Zone Resources & Building Removal
+- **Dry-Land Pathing & 5 Wooden Arch Bridges**: Settlers and deer can no longer walk on river water; cross-river marches automatically route over the nearest wooden arch bridge (`5` bridges along the river) and smoothly walk over the bridge arch.
+- **Strict Own-Zone-Only Harvesting & Hunting**: Woodcutters, Stonemasons, and Hunters can now only gather trees, finite stone deposits, and deer inside zones your kingdom actually controls — making territory expansion and Defense Tower conquest essential for resources.
+- **Remove Buildings & Towers (`[X] REMOVE`) with 50% Integer Refund**: Added a `[X] REMOVE` dock button (`X` or `Delete` hotkey) to demolish any of your houses or Defense Towers (excluding Town Hall), returning integer half (`cost / 2`) of Wood and Stone, cleaning up bound workers (such as Stonemasons on depleted quarries), and releasing removed Defense Tower zones back to Neutral.
+
 ## v0.4.0 (2026-11-28)
 ### Major World & Resource Overhaul
 - **3× Bigger Map (`5 × 5 = 25 Zones`, `130m × 130m` playable plateau)**: Expanded island size cleanly from `3 × 3` to `5 × 5` zones (`26m × 26m` each), with zoomed camera bounds (`14m–82m`) and tuned atmospheric haze for wide strategic overviews.
