@@ -211,6 +211,7 @@ namespace SunnySettlers.World
 
             Vector3[] glades =
             {
+                new Vector3(-29f, 0f, -18f), // Symmetric starter deer inside Blue Heartland Zone (0,0)
                 new Vector3(-22f, 0f, 2f),   // Neutral Zone (0,1)
                 new Vector3(-2f, 0f, -22f),  // Neutral Zone (1,0)
                 new Vector3(-24f, 0f, 22f),  // Neutral Zone (0,2)

@@ -52,8 +52,8 @@ namespace SunnySettlers.Gameplay
             _unitsRoot = new GameObject("SettlerUnits").transform;
             _unitsRoot.SetParent(transform, false);
 
-            BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingWood, GameConfig.StartingStone, GameConfig.StartingFood);
-            RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingWood, GameConfig.StartingStone, GameConfig.StartingFood);
+            BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingBlueWood, GameConfig.StartingBlueStone, GameConfig.StartingBlueFood);
+            RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingRedWood, GameConfig.StartingRedStone, GameConfig.StartingRedFood);
 
             SetupStarterKingdom(Faction.Blue, GameConfig.BlueTownHallPos);
             SetupStarterKingdom(Faction.Red, GameConfig.RedTownHallPos);
@@ -74,7 +74,8 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < GameConfig.StartingBuilders; i++)
                 SpawnUnit(UnitType.Builder, faction, front + new Vector3(-2.0f + i * 1.3f, 0f, -1.6f), hall);
 
-            for (int i = 0; i < GameConfig.StartingSoldiers; i++)
+            int startingSoldiers = GameConfig.GetStartingSoldiers(faction);
+            for (int i = 0; i < startingSoldiers; i++)
                 SpawnUnit(UnitType.Soldier, faction, front + new Vector3(1.5f + i * 1.2f, 0f, -1.5f), hall);
         }
 
@@ -117,7 +118,11 @@ namespace SunnySettlers.Gameplay
                 var assault = new AssaultOperation(zone, contestedSite, enemyTower, faction, defender, spec.WoodCost, spec.StoneCost);
                 contestedSite.ActiveAssault = assault;
 
-                for (int i = 0; i < availableSoldiers.Count; i++)
+                int sendCount = faction == Faction.Red
+                    ? Mathf.Min(availableSoldiers.Count, GameConfig.RedMaxAssaultSquadSize)
+                    : availableSoldiers.Count;
+
+                for (int i = 0; i < sendCount; i++)
                 {
                     availableSoldiers[i].AssignToAssault(assault, true);
                     assault.Attackers.Add(availableSoldiers[i]);
@@ -129,12 +134,12 @@ namespace SunnySettlers.Gameplay
 
                 if (faction == Faction.Blue)
                 {
-                    feedback = $"Army marching to Zone ({zone.x},{zone.y})! ({availableSoldiers.Count} Soldiers)";
+                    feedback = $"Army marching to Zone ({zone.x},{zone.y})! ({sendCount} Soldiers)";
                     OnStatusToast?.Invoke(feedback, false);
                 }
                 else
                 {
-                    feedback = $"Red army is invading Zone ({zone.x},{zone.y})!";
+                    feedback = $"ALERT: Red army ({sendCount} Soldiers) invading Zone ({zone.x},{zone.y})!";
                     OnStatusToast?.Invoke(feedback, true);
                 }
                 return true;
@@ -357,13 +362,21 @@ namespace SunnySettlers.Gameplay
                 Territory.Recalculate(Buildings, ActiveAssaults);
             }
 
-            // Barracks Soldier Training
+            // Barracks Soldier Training & Defense Tower / Town Hall arrow defense
             int blueSoldiers = CountUnits(Faction.Blue, UnitType.Soldier);
             int redSoldiers = CountUnits(Faction.Red, UnitType.Soldier);
             for (int i = 0; i < Buildings.Count; i++)
             {
                 BuildingInstance b = Buildings[i];
-                if (b == null || b.IsDestroyed || b.Type != BuildingType.Barracks || b.State != BuildingState.Complete) continue;
+                if (b == null || b.IsDestroyed || b.State != BuildingState.Complete) continue;
+
+                if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
+                {
+                    b.TickTowerDefense(dt, this);
+                    continue;
+                }
+
+                if (b.Type != BuildingType.Barracks) continue;
                 int count = b.Owner == Faction.Blue ? blueSoldiers : redSoldiers;
                 b.TickBarracksTraining(dt, GetEconomy(b.Owner), count, barrack =>
                 {
@@ -381,7 +394,7 @@ namespace SunnySettlers.Gameplay
                 });
             }
 
-            // Gentle Carrier/Builder replenishment from Town Hall using Food if lost or kingdom grows
+            // Gentle Carrier/Builder replenishment without starving Barracks Food
             _replenishTimer += dt;
             if (_replenishTimer >= 6.5f)
             {
@@ -398,8 +411,13 @@ namespace SunnySettlers.Gameplay
             FactionEconomy econ = GetEconomy(faction);
 
             int carriers = CountUnits(faction, UnitType.Carrier);
-            int targetCarriers = Mathf.Min(GameConfig.MaxCarriersPerFaction, 2 + CountBuildings(faction, BuildingType.Woodcutter) / 1);
-            if (carriers < targetCarriers && econ.TryConsumeImmediate(0, 0, 1))
+            int targetCarriers = Mathf.Min(GameConfig.MaxCarriersPerFaction, 2 + CountBuildings(faction, BuildingType.Woodcutter));
+            if (carriers < 2)
+            {
+                SpawnUnit(UnitType.Carrier, faction, hall.GetFrontEntryPoint(), hall);
+                return;
+            }
+            if (carriers < targetCarriers && econ.Food >= 6 && econ.TryConsumeImmediate(0, 0, 1))
             {
                 SpawnUnit(UnitType.Carrier, faction, hall.GetFrontEntryPoint(), hall);
                 return;
@@ -407,7 +425,12 @@ namespace SunnySettlers.Gameplay
 
             int builders = CountUnits(faction, UnitType.Builder);
             int targetBuilders = Mathf.Min(GameConfig.MaxBuildersPerFaction, 1 + CountBuildings(faction, BuildingType.Barracks));
-            if (builders < targetBuilders && econ.TryConsumeImmediate(0, 0, 1))
+            if (builders < 1)
+            {
+                SpawnUnit(UnitType.Builder, faction, hall.GetFrontEntryPoint(), hall);
+                return;
+            }
+            if (builders < targetBuilders && econ.Food >= 6 && econ.TryConsumeImmediate(0, 0, 1))
             {
                 SpawnUnit(UnitType.Builder, faction, hall.GetFrontEntryPoint(), hall);
             }
@@ -528,7 +551,7 @@ namespace SunnySettlers.Gameplay
         public string GetArmyGrowthStatusText(Faction faction)
         {
             int soldiers = CountUnits(faction, UnitType.Soldier);
-            if (soldiers >= GameConfig.MaxSoldiersPerFaction) return "Army Full";
+            if (soldiers >= GameConfig.GetMaxSoldiers(faction)) return "Army Full";
 
             BuildingInstance activeBarracks = null;
             bool hasAnyBarracks = false;
@@ -547,7 +570,7 @@ namespace SunnySettlers.Gameplay
             if (!hasAnyBarracks) return "Build [4] Barracks";
             if (activeBarracks != null)
             {
-                int pct = Mathf.RoundToInt((activeBarracks.TrainTimer / GameConfig.SoldierTrainDuration) * 100f);
+                int pct = Mathf.RoundToInt((activeBarracks.TrainTimer / GameConfig.GetSoldierTrainDuration(faction)) * 100f);
                 return $"Training {pct}% ({GameConfig.SoldierTrainFoodCost}F+{GameConfig.SoldierTrainWoodCost}W)";
             }
             return $"Need {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W";
@@ -571,20 +594,56 @@ namespace SunnySettlers.Gameplay
             return best;
         }
 
+        public SettlerUnit FindNearestEnemySoldierInZoneOrRange(Faction myFaction, Vector3 towerPos, Vector2Int towerZone, float maxRange)
+        {
+            SettlerUnit best = null;
+            float bestDist = maxRange;
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
+                if (Territory.WorldToZone(u.transform.position) != towerZone) continue;
+                float d = Vector3.Distance(towerPos, u.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = u;
+                }
+            }
+            return best;
+        }
+
         public BuildingInstance FindGuardPostForSoldier(Faction faction, int seed)
         {
-            var candidates = new List<BuildingInstance>();
+            Vector3 enemyHallPos = faction == Faction.Blue ? GameConfig.RedTownHallPos : GameConfig.BlueTownHallPos;
+            BuildingInstance frontierTower = null;
+            float bestDist = float.MaxValue;
+            var fallback = new List<BuildingInstance>();
+
             for (int i = 0; i < Buildings.Count; i++)
             {
                 BuildingInstance b = Buildings[i];
                 if (b == null || b.IsDestroyed || b.Owner != faction || b.State != BuildingState.Complete) continue;
-                if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.Barracks || b.Type == BuildingType.TownHall)
+
+                if (b.Type == BuildingType.DefenseTower)
                 {
-                    candidates.Add(b);
+                    float d = Vector3.Distance(b.transform.position, enemyHallPos);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        frontierTower = b;
+                    }
+                    fallback.Add(b);
+                }
+                else if (b.Type == BuildingType.TownHall || b.Type == BuildingType.Barracks)
+                {
+                    fallback.Add(b);
                 }
             }
-            if (candidates.Count == 0) return null;
-            return candidates[Mathf.Abs(seed) % candidates.Count];
+
+            if (frontierTower != null) return frontierTower;
+            if (fallback.Count == 0) return null;
+            return fallback[Mathf.Abs(seed) % fallback.Count];
         }
 
         public List<SettlerUnit> GetAvailableSoldiers(Faction faction)

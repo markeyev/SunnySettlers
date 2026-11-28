@@ -11,10 +11,10 @@ namespace SunnySettlers.Gameplay
     public class EnemyAIController : MonoBehaviour
     {
         private SettlementDirector _director;
-        private float _thinkTimer = 14f;
+        private float _thinkTimer = 20f;
         private float _matchElapsed;
-        private float _expandCooldown = 25f;
-        private float _assaultCooldown = 95f;
+        private float _expandCooldown = 40f;
+        private float _assaultCooldown = 120f;
 
         public void Initialize(SettlementDirector director)
         {
@@ -33,7 +33,7 @@ namespace SunnySettlers.Gameplay
 
             _thinkTimer -= dt;
             if (_thinkTimer > 0f) return;
-            _thinkTimer = 6.5f;
+            _thinkTimer = 10.5f;
 
             FactionEconomy econ = _director.RedEconomy;
             if (econ == null) return;
@@ -54,25 +54,24 @@ namespace SunnySettlers.Gameplay
             if (hunters < 1 && TryBuildInOwnedZone(BuildingType.HunterLodge)) return;
             if (barracks < 1 && TryBuildInOwnedZone(BuildingType.Barracks)) return;
             if (woodcutters < 2 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
-            if (hunters < 2 && TryBuildInOwnedZone(BuildingType.HunterLodge)) return;
 
-            // Calmly claim adjacent unowned neutral zones (up to 3 total Red zones before considering war)
-            if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < 4 && econ.CanAfford(2, 3))
+            // Calmly claim adjacent unowned neutral zones (Heartland + up to 2 neutral zones)
+            if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < 3 && econ.CanAfford(2, 3))
             {
                 if (TryClaimAdjacentNeutralZone())
                 {
-                    _expandCooldown = 55f;
+                    _expandCooldown = 70f;
                     return;
                 }
             }
 
-            // Deliberate, non-spammy assault on an adjacent Blue zone once Red has a real army
+            // Deliberate, non-spammy assault on an adjacent Blue zone once Red has a garrisoned army
             int idleSoldiers = _director.GetAvailableSoldiers(Faction.Red).Count;
-            if (_matchElapsed >= 160f && _assaultCooldown <= 0f && idleSoldiers >= 4 && econ.CanAfford(2, 3))
+            if (_matchElapsed >= 180f && _assaultCooldown <= 0f && idleSoldiers >= 4 && econ.CanAfford(2, 3))
             {
                 if (TryLaunchAdjacentAssaultOnBlue())
                 {
-                    _assaultCooldown = 95f;
+                    _assaultCooldown = 125f;
                 }
             }
         }

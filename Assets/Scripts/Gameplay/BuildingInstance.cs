@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using SunnySettlers.Audio;
 using SunnySettlers.Core;
 using SunnySettlers.Visuals;
 
@@ -46,6 +47,7 @@ namespace SunnySettlers.Gameplay
         private BuildingVisualRefs _visuals;
         private int _lastStageIndex = -1;
         private float _animPhase;
+        private float _towerDefenseCooldown;
         private GameObject _hpBarRoot;
         private Transform _hpBarFill;
         private Camera _mainCam;
@@ -245,7 +247,7 @@ namespace SunnySettlers.Gameplay
         public void TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers, Action<BuildingInstance> onSoldierTrained)
         {
             if (Type != BuildingType.Barracks || State != BuildingState.Complete || IsDestroyed) return;
-            if (currentSoldiers >= GameConfig.MaxSoldiersPerFaction)
+            if (currentSoldiers >= GameConfig.GetMaxSoldiers(Owner))
             {
                 IsTrainingSoldier = false;
                 return;
@@ -262,12 +264,37 @@ namespace SunnySettlers.Gameplay
             }
 
             TrainTimer += dt;
-            if (TrainTimer >= GameConfig.SoldierTrainDuration)
+            if (TrainTimer >= GameConfig.GetSoldierTrainDuration(Owner))
             {
                 IsTrainingSoldier = false;
                 TrainTimer = 0f;
                 onSoldierTrained?.Invoke(this);
             }
+        }
+
+        public void TickTowerDefense(float dt, SettlementDirector director)
+        {
+            if (IsDestroyed || State != BuildingState.Complete) return;
+            if (Type != BuildingType.DefenseTower && Type != BuildingType.TownHall) return;
+
+            _towerDefenseCooldown = Mathf.Max(0f, _towerDefenseCooldown - dt);
+            if (_towerDefenseCooldown > 0f || director == null) return;
+
+            float range = Type == BuildingType.TownHall ? GameConfig.TownHallDefenseRange : GameConfig.TowerDefenseRange;
+            SettlerUnit target = director.FindNearestEnemySoldierInZoneOrRange(Owner, transform.position, ZoneCoord, range);
+            if (target == null) return;
+
+            _towerDefenseCooldown = GameConfig.TowerArrowCooldown;
+            Vector3 start = transform.position + Vector3.up * (Type == BuildingType.TownHall ? 5.2f : 4.5f);
+            Vector3 end = target.transform.position + Vector3.up * 0.85f;
+            ToyAudioManager.Instance?.PlayBowTwang(start);
+            ArrowProjectile.Spawn(start, end, 22f, () =>
+            {
+                if (target != null && target.IsAlive)
+                {
+                    target.TakeDamage(GameConfig.TowerArrowDamage, start);
+                }
+            });
         }
 
         public Vector3 GetWorkCorner(int index)

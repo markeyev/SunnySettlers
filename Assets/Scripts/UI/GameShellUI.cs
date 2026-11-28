@@ -213,7 +213,7 @@ namespace SunnySettlers.UI
             _redTerritoryFill.fillMethod = Image.FillMethod.Horizontal;
             _redTerritoryFill.fillOrigin = 1;
 
-            _territoryText = CreateText(topBar.transform, "TerritoryLabel", "ZONES 1 vs 1", 14, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(275f, 14f), new Vector2(230f, 24f));
+            _territoryText = CreateText(topBar.transform, "TerritoryLabel", "ZONES 1v1  |  RED ARMY: 2", 13, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(275f, 14f), new Vector2(260f, 24f));
 
             // Speed & Pause Buttons
             var speedBtn = CreateButton(topBar.transform, "SpeedButton", "1x", new Vector2(0.5f, 0.5f), new Vector2(58f, 40f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
@@ -472,10 +472,11 @@ namespace SunnySettlers.UI
 
             int blueZones = _director.Territory.BlueZoneCount;
             int redZones = _director.Territory.RedZoneCount;
+            int redSoldiers = _director.CountUnits(Faction.Red, UnitType.Soldier);
             float sum = Mathf.Max(1f, blueZones + redZones);
             _blueTerritoryFill.fillAmount = blueZones / sum;
             _redTerritoryFill.fillAmount = redZones / sum;
-            _territoryText.text = $"ZONES {blueZones} vs {redZones} (of {GameConfig.TotalZones})";
+            _territoryText.text = $"ZONES {blueZones}v{redZones}  |  RED ARMY: {redSoldiers}";
 
             if (_speedBtnLabel != null && GameManager.Instance != null)
             {

@@ -119,12 +119,12 @@ namespace SunnySettlers.Gameplay
 
             _marchTimer += Time.deltaTime;
 
-            // Rally defender soldiers near the contested zone
+            // Rally all idle defender soldiers across the kingdom to protect any invaded zone
             for (int i = 0; i < allUnits.Count; i++)
             {
                 SettlerUnit u = allUnits[i];
                 if (u == null || !u.IsAlive || u.Type != UnitType.Soldier || u.Owner != Defender) continue;
-                if (u.AssignedAssault == null && Vector3.Distance(u.transform.position, RallyPoint) <= 34f)
+                if (u.AssignedAssault == null)
                 {
                     u.AssignToAssault(this, false);
                     if (!Defenders.Contains(u)) Defenders.Add(u);
@@ -207,7 +207,7 @@ namespace SunnySettlers.Gameplay
                 }
 
                 // Counter-capture! If our guarding soldiers are wiped out by enemy soldiers before tower finishes,
-                // enemies start destroying our unfinished tower!
+                // enemies start destroying our unfinished tower! If all attackers fell with no enemies present, cancel unguarded tower.
                 if (aliveAtk == 0 && aliveDef > 0)
                 {
                     State = AssaultState.EnemyDemolishingOurs;
@@ -218,6 +218,23 @@ namespace SunnySettlers.Gameplay
                         Palette.AlertCoral,
                         1.1f);
                     didEnterEnemyDemolition = true;
+                }
+                else if (aliveAtk == 0)
+                {
+                    int wLeft = Mathf.Min(Mathf.Max(0, ReservedWood - TargetTower.DeliveredWood), attackerEconomy.ReservedWood);
+                    int sLeft = Mathf.Min(Mathf.Max(0, ReservedStone - TargetTower.DeliveredStone), attackerEconomy.ReservedStone);
+                    if (wLeft > 0 || sLeft > 0)
+                    {
+                        attackerEconomy.RefundReserved(wLeft, sLeft);
+                    }
+                    State = AssaultState.FailedCanceled;
+                    FloatingFeedback.SpawnText(
+                        RallyPoint + Vector3.up * 2.4f,
+                        "All Guards Fallen! Tower Canceled",
+                        Palette.AccentGold,
+                        1.1f);
+                    TargetTower.DestroyBuilding(true);
+                    didLoseAndRefund = true;
                 }
                 return;
             }

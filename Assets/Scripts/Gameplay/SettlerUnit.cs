@@ -581,6 +581,12 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
+            // Gentle out-of-combat healing inside friendly territory
+            if (Health < MaxHealth && _director.Territory.GetOwnerAt(transform.position) == Owner)
+            {
+                Health = Mathf.Min(MaxHealth, Health + GameConfig.SoldierFriendlyZoneRegenPerSec * dt);
+            }
+
             // If assigned to an active assault (attacking or defending)
             if (AssignedAssault != null)
             {
