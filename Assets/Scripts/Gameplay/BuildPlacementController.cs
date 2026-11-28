@@ -18,6 +18,12 @@ namespace SunnySettlers.Gameplay
         public bool HoverIsValid { get; private set; }
         public bool HoverIsAssault { get; private set; }
 
+        public string InspectTitle { get; private set; } = "";
+        public string InspectDetail { get; private set; } = "";
+        public Color InspectAccent { get; private set; } = Palette.AccentGold;
+        public Vector2 InspectScreenPos { get; private set; }
+        public bool HasWorldInspect => !string.IsNullOrEmpty(InspectTitle);
+
         private SettlementDirector _director;
         private Camera _cam;
         private GameObject _previewRoot;
@@ -29,6 +35,9 @@ namespace SunnySettlers.Gameplay
         private Material _invalidMat;
         private Plane _groundPlane = new Plane(Vector3.up, Vector3.zero);
         private int _selectedFrame = -1;
+        private Vector2? _pointerOverride;
+
+        public void SetPointerOverride(Vector2? screenPos) => _pointerOverride = screenPos;
 
         public void Initialize(SettlementDirector director)
         {
@@ -147,20 +156,37 @@ namespace SunnySettlers.Gameplay
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
+                ClearWorldInspect();
                 return;
             }
 
             HandleHotkeys();
 
-            if ((!SelectedType.HasValue && !IsDemolishMode) || _director == null)
+            Mouse mouse = Mouse.current;
+            if (mouse == null || _director == null)
             {
-                if (_demolishRing != null) _demolishRing.SetActive(false);
-                HoverStatusText = "";
+                ClearWorldInspect();
                 return;
             }
 
-            Mouse mouse = Mouse.current;
-            if (mouse == null) return;
+            if (_cam == null) _cam = Camera.main;
+            if (_cam == null)
+            {
+                ClearWorldInspect();
+                return;
+            }
+
+            Vector2 screenPos = _pointerOverride ?? mouse.position.ReadValue();
+
+            if (!SelectedType.HasValue && !IsDemolishMode)
+            {
+                if (_demolishRing != null) _demolishRing.SetActive(false);
+                HoverStatusText = "";
+                UpdateWorldHoverInspect(screenPos);
+                return;
+            }
+
+            ClearWorldInspect();
 
             if (mouse.rightButton.wasPressedThisFrame || (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame))
             {
@@ -169,10 +195,7 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            if (_cam == null) _cam = Camera.main;
-            if (_cam == null) return;
-
-            if (EventSystem.current != null && IsScreenPosOverUI(mouse.position.ReadValue()))
+            if (EventSystem.current != null && IsScreenPosOverUI(screenPos))
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
@@ -180,7 +203,6 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            Vector2 screenPos = mouse.position.ReadValue();
             bool clickLeft = mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
             if (IsDemolishMode)
             {
@@ -189,6 +211,182 @@ namespace SunnySettlers.Gameplay
             else
             {
                 TryProcessPointerAt(screenPos, clickLeft);
+            }
+        }
+
+        private void ClearWorldInspect()
+        {
+            InspectTitle = "";
+            InspectDetail = "";
+        }
+
+        public void UpdateWorldHoverInspect(Vector2 screenPos)
+        {
+            ClearWorldInspect();
+            InspectScreenPos = screenPos;
+            if (_director == null) return;
+            if (_cam == null) _cam = Camera.main;
+            if (_cam == null) return;
+            if (EventSystem.current != null && IsScreenPosOverUI(screenPos)) return;
+
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            BuildingInstance hoveredBuilding = null;
+            World.ResourceNode hoveredStone = null;
+            float bestBuildingDist = float.MaxValue;
+            float bestStoneDist = float.MaxValue;
+
+            RaycastHit[] hits = Physics.RaycastAll(ray, 300f);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (col == null) continue;
+
+                BuildingInstance b = col.GetComponentInParent<BuildingInstance>();
+                if (b != null && !b.IsDestroyed && hits[i].distance < bestBuildingDist)
+                {
+                    bestBuildingDist = hits[i].distance;
+                    hoveredBuilding = b;
+                    continue;
+                }
+
+                World.ResourceNode rn = col.GetComponentInParent<World.ResourceNode>();
+                if (rn != null && rn.Type == ResourceType.Stone && hits[i].distance < bestStoneDist)
+                {
+                    bestStoneDist = hits[i].distance;
+                    hoveredStone = rn;
+                }
+            }
+
+            // Ground-plane proximity fallback so edges of buildings and outcrops inspect smoothly
+            if (hoveredBuilding == null && hoveredStone == null && _groundPlane.Raycast(ray, out float enter))
+            {
+                Vector3 hitPos = ray.GetPoint(enter);
+                hitPos.y = 0f;
+                float bestProx = float.MaxValue;
+                for (int i = 0; i < _director.Buildings.Count; i++)
+                {
+                    BuildingInstance b = _director.Buildings[i];
+                    if (b == null || b.IsDestroyed) continue;
+                    float d = Vector3.Distance(hitPos, b.transform.position);
+                    if (d <= b.Spec.FootprintRadius + 0.6f && d < bestProx)
+                    {
+                        bestProx = d;
+                        hoveredBuilding = b;
+                    }
+                }
+                if (hoveredBuilding == null && _director.World != null)
+                {
+                    float bestStoneProx = float.MaxValue;
+                    var nodes = _director.World.ResourceNodes;
+                    for (int i = 0; i < nodes.Count; i++)
+                    {
+                        World.ResourceNode rn = nodes[i];
+                        if (rn == null || rn.Type != ResourceType.Stone) continue;
+                        float d = Vector3.Distance(hitPos, rn.transform.position);
+                        if (d <= 1.65f && d < bestStoneProx)
+                        {
+                            bestStoneProx = d;
+                            hoveredStone = rn;
+                        }
+                    }
+                }
+            }
+
+            if (hoveredBuilding != null && (hoveredStone == null || bestBuildingDist <= bestStoneDist))
+            {
+                PopulateBuildingInspect(hoveredBuilding);
+            }
+            else if (hoveredStone != null)
+            {
+                PopulateStoneInspect(hoveredStone);
+            }
+        }
+
+        private void PopulateBuildingInspect(BuildingInstance b)
+        {
+            string sideLabel = b.Owner == Faction.Blue ? "Blue" : "Red";
+            if (b.State == BuildingState.Blueprint || b.State == BuildingState.UnderConstruction)
+            {
+                string stage = b.State == BuildingState.Blueprint ? "Blueprint" : "Under Construction";
+                InspectTitle = $"{sideLabel} {b.Spec.DisplayName} — {stage}";
+                int pct = Mathf.RoundToInt(b.BuildProgress * 100f);
+                string stonePart = b.RequiredStone > 0 ? $" · {b.DeliveredStone}/{b.RequiredStone}S" : "";
+                InspectDetail = $"Materials: {b.DeliveredWood}/{b.RequiredWood}W{stonePart}  |  Built: {pct}%";
+                InspectAccent = Palette.AccentGold;
+                return;
+            }
+
+            if (b.State == BuildingState.AssaultContested)
+            {
+                InspectTitle = $"{sideLabel} {b.Spec.DisplayName} — Assault Site";
+                InspectDetail = "Soldiers fighting defenders to capture this zone.";
+                InspectAccent = Palette.AlertCoral;
+                return;
+            }
+
+            if (b.State == BuildingState.UnderDemolition)
+            {
+                InspectTitle = $"{sideLabel} {b.Spec.DisplayName} — Demolishing";
+                InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} remaining";
+                InspectAccent = Palette.AlertCoral;
+                return;
+            }
+
+            InspectTitle = $"{sideLabel} {b.Spec.DisplayName}";
+            if (b.HasResourceAlert)
+            {
+                InspectDetail = $"! {b.ResourceAlertReason}";
+                InspectAccent = Palette.TeamRedLight;
+                return;
+            }
+
+            int zoneTrees = _director.GetTotalTreeCountInZone(b.ZoneCoord);
+            string forestTag = GameConfig.FormatForestDensityBonus(zoneTrees);
+
+            switch (b.Type)
+            {
+                case BuildingType.StoneQuarry:
+                    InspectDetail = $"Zone ({b.ZoneCoord.x},{b.ZoneCoord.y}) Stone left: {_director.GetRemainingStoneInZone(b.ZoneCoord)} Stone";
+                    break;
+                case BuildingType.Woodcutter:
+                    InspectDetail = $"Zone Trees: {_director.GetTreeCountInZone(b.ZoneCoord)} ({forestTag} speed)";
+                    break;
+                case BuildingType.HunterLodge:
+                    InspectDetail = $"Deer: {_director.GetTotalDeerCountInZone(b.ZoneCoord)} · Trees: {zoneTrees} ({forestTag} hunt speed)";
+                    break;
+                case BuildingType.Barracks:
+                    if (b.IsTrainingSoldier)
+                    {
+                        int tPct = Mathf.Clamp(Mathf.RoundToInt(b.TrainTimer / GameConfig.GetSoldierTrainDuration(b.Owner) * 100f), 0, 100);
+                        InspectDetail = $"Training Soldier: {tPct}% (3F + 1W)";
+                    }
+                    else
+                    {
+                        InspectDetail = $"Waiting for 3F + 1W · {_director.CountUnits(b.Owner, UnitType.Soldier)}/{GameConfig.GetMaxSoldiers(b.Owner)} Soldiers";
+                    }
+                    break;
+                default:
+                    InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Controls Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})";
+                    break;
+            }
+            InspectAccent = b.Owner == Faction.Blue ? Palette.TeamBlueLight : Palette.TeamRedLight;
+        }
+
+        private void PopulateStoneInspect(World.ResourceNode stone)
+        {
+            Vector2Int z = _director.Territory != null ? _director.Territory.WorldToZone(stone.transform.position) : stone.GetComponent<World.ResourceNode>() != null ? Vector2Int.zero : Vector2Int.zero;
+            int zoneTotal = _director.GetRemainingStoneInZone(z);
+            if (stone.RemainingAmount > 0)
+            {
+                InspectTitle = $"Stone Deposit ({stone.RemainingAmount}/{stone.MaxAmount} Stone)";
+                InspectDetail = $"Remaining here: {stone.RemainingAmount} Stone · Zone ({z.x},{z.y}) total: {zoneTotal} Stone";
+                InspectAccent = Palette.StoneLight;
+            }
+            else
+            {
+                InspectTitle = "Stone Deposit (Depleted)";
+                InspectDetail = $"0 Stone left here · Zone ({z.x},{z.y}) total: {zoneTotal} Stone";
+                InspectAccent = Palette.AlertCoral;
             }
         }
 
@@ -324,6 +522,8 @@ namespace SunnySettlers.Gameplay
 
             int stoneLeft = _director.GetRemainingStoneInZone(zone);
             int treesLeft = _director.GetTreeCountInZone(zone);
+            int totalTrees = _director.GetTotalTreeCountInZone(zone);
+            string forestBonus = GameConfig.FormatForestDensityBonus(totalTrees);
             int deerLeft = _director.GetDeerCountInZone(zone);
             if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (!validSpot) HoverStatusText = reason;
@@ -331,14 +531,14 @@ namespace SunnySettlers.Gameplay
             else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({_director.GetAvailableSoldiers(Faction.Blue).Count} ready)";
             else if (bType == BuildingType.DefenseTower)
                 HoverStatusText = stoneLeft > 0
-                    ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{stoneLeft} Stone!]"
-                    : (deerLeft > 0 ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{deerLeft} Deer]" : $"Click to claim Neutral Zone ({zone.x},{zone.y})");
+                    ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{stoneLeft} Stone! · {forestBonus}]"
+                    : (deerLeft > 0 ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{deerLeft} Deer · {forestBonus}]" : $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{forestBonus}]");
             else if (bType == BuildingType.StoneQuarry)
                 HoverStatusText = $"Click to place Stone Quarry in Zone ({zone.x},{zone.y}) — {stoneLeft} Stone in zone";
             else if (bType == BuildingType.Woodcutter)
-                HoverStatusText = $"Click to place Woodcutter in Zone ({zone.x},{zone.y}) — {treesLeft} Trees in zone";
+                HoverStatusText = $"Click to place Woodcutter in Zone ({zone.x},{zone.y}) — {treesLeft} Trees ({forestBonus} speed)";
             else if (bType == BuildingType.HunterLodge)
-                HoverStatusText = $"Click to place Hunter's Lodge in Zone ({zone.x},{zone.y}) — {deerLeft} Deer in zone";
+                HoverStatusText = $"Click to place Hunter's Lodge in Zone ({zone.x},{zone.y}) — {deerLeft} Deer ({forestBonus} hunt speed)";
             else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);

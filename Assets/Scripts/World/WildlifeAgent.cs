@@ -117,7 +117,8 @@ namespace SunnySettlers.World
             if (!IsAlive) return;
             IsAlive = false;
             HasMeatPickup = true;
-            _respawnTimer = 26f;
+            int zoneTrees = _world != null ? _world.CountTotalTreesInZone(HomeZone) : 6;
+            _respawnTimer = 26f / GameConfig.GetForestDensityMultiplier(zoneTrees);
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.6f, Palette.MeatCoral, 10, 3.0f, 0.14f);
             StartCoroutine(FallRoutine());
         }

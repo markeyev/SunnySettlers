@@ -353,6 +353,12 @@ namespace SunnySettlers.Gameplay
             }
 
             ResourceType targetType = GatherRole == GathererRole.Woodcutter ? ResourceType.Wood : ResourceType.Stone;
+            float forestMult = GatherRole == GathererRole.Woodcutter
+                ? _director.GetZoneForestSpeedMultiplier(HomeBuilding.ZoneCoord)
+                : 1f;
+            float walkSpeed = GameConfig.WorkerMoveSpeed * (GatherRole == GathererRole.Woodcutter
+                ? Mathf.Lerp(0.84f, 1.18f, (forestMult - 0.65f) / 0.75f)
+                : 1f);
 
             if (_phase == SubPhase.Idle)
             {
@@ -375,7 +381,7 @@ namespace SunnySettlers.Gameplay
                 }
 
                 Vector3 stopSpot = _gatherNode.transform.position + (HomeBuilding.transform.position - _gatherNode.transform.position).normalized * 1.15f;
-                if (MoveTowards(stopSpot, GameConfig.WorkerMoveSpeed, dt, UnitActionAnim.Walk))
+                if (MoveTowards(stopSpot, walkSpeed, dt, UnitActionAnim.Walk))
                 {
                     _phase = SubPhase.PerformAction;
                     _jobTimer = 0f;
@@ -395,7 +401,7 @@ namespace SunnySettlers.Gameplay
                 _anim.SetAction(GatherRole == GathererRole.Woodcutter ? UnitActionAnim.ChopTree : UnitActionAnim.MineStone);
                 _jobTimer += dt;
 
-                float harvestDuration = GatherRole == GathererRole.Woodcutter ? 3.2f : 3.6f;
+                float harvestDuration = GatherRole == GathererRole.Woodcutter ? (3.2f / forestMult) : 3.6f;
                 if (_jobTimer >= harvestDuration)
                 {
                     if (_gatherNode.TryHarvestOne())
@@ -413,7 +419,7 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.ReturnHome)
             {
-                if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.88f, dt, UnitActionAnim.Carry))
+                if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), walkSpeed * 0.88f, dt, UnitActionAnim.Carry))
                 {
                     _director.DepositToKingdom(Owner, targetType, 1);
                     HomeBuilding.AddProducedOutput(1);
@@ -433,6 +439,9 @@ namespace SunnySettlers.Gameplay
                 _anim.SetAction(UnitActionAnim.Idle);
                 return;
             }
+
+            float forestMult = _director.GetZoneForestSpeedMultiplier(HomeBuilding.ZoneCoord);
+            float huntSpeed = GameConfig.WorkerMoveSpeed * forestMult;
 
             if (_phase == SubPhase.Idle)
             {
@@ -459,7 +468,7 @@ namespace SunnySettlers.Gameplay
                 {
                     if (_huntTarget.HasMeatPickup)
                     {
-                        if (MoveTowards(_huntTarget.transform.position, GameConfig.WorkerMoveSpeed * 1.05f, dt, UnitActionAnim.Walk))
+                        if (MoveTowards(_huntTarget.transform.position, huntSpeed * 1.05f, dt, UnitActionAnim.Walk))
                         {
                             if (_huntTarget.CollectMeat())
                             {
@@ -493,7 +502,7 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
-                MoveTowards(_huntTarget.transform.position, GameConfig.WorkerMoveSpeed * 0.92f, dt, UnitActionAnim.Stalk);
+                MoveTowards(_huntTarget.transform.position, huntSpeed * 0.92f, dt, UnitActionAnim.Stalk);
                 return;
             }
 
@@ -512,7 +521,7 @@ namespace SunnySettlers.Gameplay
                 if (!_arrowShotFired)
                 {
                     _anim.SetAction(UnitActionAnim.AimBow);
-                    if (_jobTimer >= 0.65f)
+                    if (_jobTimer >= (0.65f / forestMult))
                     {
                         _arrowShotFired = true;
                         _anim.SetAction(UnitActionAnim.ShootBow);

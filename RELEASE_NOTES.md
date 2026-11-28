@@ -1,5 +1,17 @@
 # Sunny Settlers — Release Notes
 
+## v0.11.0 (2026-11-28)
+### Gameplay & UI — Forest Density Modifiers, World Hover Inspector & Resource Alerts
+- **Forest Density Speed Buff/Debuff (`GameConfig.cs`, `SettlerUnit.cs`, `WildlifeAgent.cs`, `SettlementDirector.cs`)**:
+  - Woodcutting speed, Hunter speed, and wildlife respawn speed now scale with each zone's forest density (`-35% Sparse` `<= 2` trees, `-15% Light` `3–4`, `1.0x Normal` `5–6`, `+20% Lush` `7–9`, `+40% Dense` `>= 10` trees).
+  - Build previews (`Woodcutter`, `Hunter's Lodge`, `Defense Tower`) now display each zone's live forest speed modifier before placing.
+- **Mouse-Hover World Inspector (`BuildPlacementController.cs`, `GameShellUI.cs`, `ResourceNode.cs`)**:
+  - Hovering over any **Stone Deposit** shows remaining Stone in that specific deposit and the zone total.
+  - Hovering over any **Blueprint or Under-Construction building** displays its faction, building type, construction stage, delivered Wood/Stone materials, and build completion percentage.
+  - Hovering over completed buildings shows live zone resources, active forest speed bonuses, Barracks training progress, HP, or active alert reasons.
+- **Unreachable Resource `!` Alert Badge (`BuildingInstance.cs`, `SettlementDirector.cs`)**:
+  - Completed `Stone Quarry`, `Woodcutter`, and `Hunter's Lodge` buildings now display a floating, animated gold-and-crimson **`!`** diamond overhead whenever their zone's resources are depleted or unreachable.
+
 ## v0.10.0 (2026-11-28)
 ### World Generation, Balance & Visuals — Procedural Maps, 3D Grass & Harmonized Water
 - **Balanced Procedural Map Generation (`DioramaWorldBuilder.cs`, `MAP_GENERATION_BALANCE.md`)**:

@@ -35,6 +35,7 @@ namespace SunnySettlers.Gameplay
         private Transform _buildingsRoot;
         private Transform _unitsRoot;
         private float _replenishTimer;
+        private float _alertCheckTimer;
         private bool _matchEnded;
 
         private void Awake()
@@ -497,6 +498,65 @@ namespace SunnySettlers.Gameplay
                 TryReplenishCivilianWorkers(Faction.Blue);
                 TryReplenishCivilianWorkers(Faction.Red);
             }
+
+            _alertCheckTimer += dt;
+            if (_alertCheckTimer >= 0.5f)
+            {
+                _alertCheckTimer = 0f;
+                RefreshBuildingResourceAlerts();
+            }
+        }
+
+        public void RefreshBuildingResourceAlerts()
+        {
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed) continue;
+
+                if (b.State != BuildingState.Complete)
+                {
+                    b.SetResourceAlert(false);
+                    continue;
+                }
+
+                Faction zoneOwner = Territory != null ? Territory.GetZoneOwner(b.ZoneCoord) : b.Owner;
+                bool ownsZone = zoneOwner == b.Owner;
+
+                switch (b.Type)
+                {
+                    case BuildingType.StoneQuarry:
+                        if (!ownsZone)
+                            b.SetResourceAlert(true, "Zone lost! Stone Quarry cannot gather without zone control.");
+                        else if (GetRemainingStoneInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(true, "Stone deposits depleted in this zone! Consider [X] Removing.");
+                        else
+                            b.SetResourceAlert(false);
+                        break;
+
+                    case BuildingType.Woodcutter:
+                        if (!ownsZone)
+                            b.SetResourceAlert(true, "Zone lost! Woodcutter cannot chop without zone control.");
+                        else if (GetTreeCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(true, "No reachable standing Trees in this zone right now!");
+                        else
+                            b.SetResourceAlert(false);
+                        break;
+
+                    case BuildingType.HunterLodge:
+                        if (!ownsZone)
+                            b.SetResourceAlert(true, "Zone lost! Hunter's Lodge cannot hunt here.");
+                        else if (GetTotalDeerCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(true, "No Deer habitat in this zone!");
+                        else
+                            b.SetResourceAlert(false);
+                        break;
+
+                    default:
+                        b.SetResourceAlert(false);
+                        break;
+                }
+            }
         }
 
         private void TryReplenishCivilianWorkers(Faction faction)
@@ -599,7 +659,10 @@ namespace SunnySettlers.Gameplay
 
         public int GetRemainingStoneInZone(Vector2Int zone) => Territory != null ? Territory.CountRemainingStoneInZone(zone) : 0;
         public int GetTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountAvailableTreesInZone(zone) : 0;
+        public int GetTotalTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountTotalTreesInZone(zone) : 0;
         public int GetDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
+        public int GetTotalDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
+        public float GetZoneForestSpeedMultiplier(Vector2Int zone) => GameConfig.GetForestDensityMultiplier(GetTotalTreeCountInZone(zone));
 
         public ResourceNode FindNearestResource(Faction gathererFaction, Vector2Int homeZone, ResourceType resType, Vector3 fromPos)
         {

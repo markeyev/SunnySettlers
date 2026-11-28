@@ -46,6 +46,12 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _endSummary;
         private RectTransform _endCardRect;
 
+        private GameObject _hoverTooltipObj;
+        private RectTransform _hoverTooltipRect;
+        private TextMeshProUGUI _hoverTitleText;
+        private TextMeshProUGUI _hoverDetailText;
+        private Outline _hoverBorderOutline;
+
         private readonly Dictionary<BuildingType, Image> _cardBackgrounds = new Dictionary<BuildingType, Image>();
         private Image _removeCardBg;
         private TextMeshProUGUI _removeTitleText;
@@ -261,6 +267,15 @@ namespace SunnySettlers.UI
             _toastGroup.blocksRaycasts = false;
             _toastGroup.interactable = false;
             _toastText = CreateText(toastObj.transform, "ToastTxt", "", 15, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(336f, 52f));
+
+            // Cursor-following World Hover Inspector Tooltip
+            _hoverTooltipObj = CreatePanel("WorldHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(368f, 58f), Vector2.zero, new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
+            _hoverTooltipObj.GetComponent<Image>().raycastTarget = false;
+            _hoverBorderOutline = AddStyledBorder(_hoverTooltipObj, Palette.AccentGold);
+            _hoverTooltipRect = _hoverTooltipObj.GetComponent<RectTransform>();
+            _hoverTitleText = CreateText(_hoverTooltipObj.transform, "HoverTitle", "", 13, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(0f, 12f), new Vector2(342f, 22f));
+            _hoverDetailText = CreateText(_hoverTooltipObj.transform, "HoverDetail", "", 11, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(0f, -11f), new Vector2(342f, 22f));
+            _hoverTooltipObj.SetActive(false);
         }
 
         private void CreateBuildingCard(Transform parent, BuildingType bType, BuildingSpec spec, float xOffset)
@@ -532,6 +547,30 @@ namespace SunnySettlers.UI
                             : (_placement.HoverIsValid ? Palette.ValidMint : Palette.TeamRedLight));
                 }
             }
+
+            if (_hoverTooltipObj != null && _placement != null)
+            {
+                bool showInspect = _placement.HasWorldInspect && !_placement.SelectedType.HasValue && !_placement.IsDemolishMode;
+                _hoverTooltipObj.SetActive(showInspect);
+                if (showInspect)
+                {
+                    _hoverTitleText.text = _placement.InspectTitle;
+                    _hoverTitleText.color = _placement.InspectAccent;
+                    _hoverDetailText.text = _placement.InspectDetail;
+                    if (_hoverBorderOutline != null) _hoverBorderOutline.effectColor = _placement.InspectAccent;
+
+                    RectTransform hudRect = _hudPanel.GetComponent<RectTransform>();
+                    Camera uiCam = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(hudRect, _placement.InspectScreenPos, uiCam, out Vector2 localPt))
+                    {
+                        float halfW = hudRect.rect.width * 0.5f - 175f;
+                        float halfH = hudRect.rect.height * 0.5f - 45f;
+                        float tx = Mathf.Clamp(localPt.x + 178f, -halfW, halfW);
+                        float ty = Mathf.Clamp(localPt.y + 44f, -halfH, halfH);
+                        _hoverTooltipRect.anchoredPosition = new Vector2(tx, ty);
+                    }
+                }
+            }
         }
 
         private GameObject CreateContainer(string name, Transform parent, Vector2 minA, Vector2 maxA)
@@ -564,11 +603,12 @@ namespace SunnySettlers.UI
             return go;
         }
 
-        private void AddStyledBorder(GameObject panel, Color borderCol)
+        private Outline AddStyledBorder(GameObject panel, Color borderCol)
         {
             var outline = panel.AddComponent<Outline>();
             outline.effectColor = borderCol;
             outline.effectDistance = new Vector2(2f, -2f);
+            return outline;
         }
 
         private TextMeshProUGUI CreateText(Transform parent, string name, string text, int size, Color color, TextAlignmentOptions align, Vector2 pos, Vector2 box)

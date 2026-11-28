@@ -66,6 +66,27 @@ namespace SunnySettlers.Core
         public static int GetMaxSoldiers(Faction faction) => faction == Faction.Blue ? MaxSoldiersPerFaction : MaxRedSoldiers;
         public static float GetSoldierTrainDuration(Faction faction) => faction == Faction.Blue ? SoldierTrainDuration : RedSoldierTrainDuration;
 
+        /// <summary>
+        /// Forest density speed multiplier for Woodcutters, Hunters, and wildlife regrowth in a zone.
+        /// </summary>
+        public static float GetForestDensityMultiplier(int zoneTreeCount)
+        {
+            if (zoneTreeCount <= 2) return 0.65f;
+            if (zoneTreeCount <= 4) return 0.85f;
+            if (zoneTreeCount <= 6) return 1.00f;
+            if (zoneTreeCount <= 9) return 1.20f;
+            return 1.40f;
+        }
+
+        public static string FormatForestDensityBonus(int zoneTreeCount)
+        {
+            if (zoneTreeCount <= 2) return "-35% Sparse";
+            if (zoneTreeCount <= 4) return "-15% Light";
+            if (zoneTreeCount <= 6) return "1.0x Normal";
+            if (zoneTreeCount <= 9) return "+20% Lush";
+            return "+40% Dense";
+        }
+
         public const float WorkerMoveSpeed = 4.0f;
         public const float CarrierMoveSpeed = 6.0f;
         public const float HunterStalkRange = 8.0f;

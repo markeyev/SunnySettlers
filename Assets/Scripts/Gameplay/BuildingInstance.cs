@@ -43,6 +43,8 @@ namespace SunnySettlers.Gameplay
         // Attached worker / assault tracking
         public bool HasAssignedProducer { get; set; }
         public AssaultOperation ActiveAssault { get; set; }
+        public bool HasResourceAlert { get; private set; }
+        public string ResourceAlertReason { get; private set; } = "";
 
         private BuildingVisualRefs _visuals;
         private int _lastStageIndex = -1;
@@ -50,6 +52,8 @@ namespace SunnySettlers.Gameplay
         private float _towerDefenseCooldown;
         private GameObject _hpBarRoot;
         private Transform _hpBarFill;
+        private GameObject _alertBadgeRoot;
+        private float _alertBaseY;
         private Camera _mainCam;
 
         public bool NeedsWoodDelivery =>
@@ -315,6 +319,36 @@ namespace SunnySettlers.Gameplay
             return transform.position + new Vector3(0f, 0f, -(Spec.FootprintRadius + 0.9f));
         }
 
+        public void SetResourceAlert(bool active, string reason = "")
+        {
+            HasResourceAlert = active;
+            ResourceAlertReason = active ? reason : "";
+            if (!active)
+            {
+                if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(false);
+                return;
+            }
+
+            if (_alertBadgeRoot == null)
+            {
+                _alertBaseY = Type == BuildingType.StoneQuarry ? 4.35f : 3.95f;
+                _alertBadgeRoot = new GameObject("ResourceAlertBadge");
+                _alertBadgeRoot.transform.SetParent(transform, false);
+                _alertBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY, 0f);
+
+                Material rimMat = Palette.GetUnlit("AlertBadgeRim", Palette.AccentGold);
+                Material bgMat = Palette.GetUnlit("AlertBadgeBg", Palette.AlertCoral);
+                Material exclamMat = Palette.GetUnlit("AlertExclam", Palette.PureWhitePreserve);
+
+                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "DiamondRim", Vector3.zero, new Vector3(1.04f, 1.04f, 0.08f), new Vector3(0f, 0f, 45f), rimMat);
+                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "DiamondBg", Vector3.zero, new Vector3(0.90f, 0.90f, 0.10f), new Vector3(0f, 0f, 45f), bgMat);
+                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamStem", new Vector3(0f, 0.14f, -0.07f), new Vector3(0.18f, 0.44f, 0.06f), Vector3.zero, exclamMat);
+                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamDot", new Vector3(0f, -0.24f, -0.07f), new Vector3(0.18f, 0.18f, 0.06f), Vector3.zero, exclamMat);
+            }
+
+            _alertBadgeRoot.SetActive(true);
+        }
+
         public void DestroyBuilding(bool playBurst = true)
         {
             if (IsDestroyed) return;
@@ -367,6 +401,16 @@ namespace SunnySettlers.Gameplay
             {
                 if (_mainCam == null) _mainCam = Camera.main;
                 if (_mainCam != null) _hpBarRoot.transform.rotation = Quaternion.LookRotation(_hpBarRoot.transform.position - _mainCam.transform.position);
+            }
+
+            if (_alertBadgeRoot != null && _alertBadgeRoot.activeSelf)
+            {
+                if (_mainCam == null) _mainCam = Camera.main;
+                if (_mainCam != null) _alertBadgeRoot.transform.rotation = Quaternion.LookRotation(_alertBadgeRoot.transform.position - _mainCam.transform.position);
+                float bob = Mathf.Sin(_animPhase * 4.2f) * 0.14f;
+                float pulse = 1f + Mathf.Sin(_animPhase * 4.2f) * 0.06f;
+                _alertBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY + bob, 0f);
+                _alertBadgeRoot.transform.localScale = Vector3.one * pulse;
             }
 
             if (_visuals.PennantPivot != null)

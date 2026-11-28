@@ -1238,6 +1238,21 @@ namespace SunnySettlers.World
             return true;
         }
 
+        public int CountTotalTreesInZone(Vector2Int zone)
+        {
+            int count = 0;
+            for (int i = 0; i < ResourceNodes.Count; i++)
+            {
+                ResourceNode node = ResourceNodes[i];
+                if (node == null || node.Type != ResourceType.Wood) continue;
+                Vector3 pos = node.transform.position;
+                int gx = Mathf.Clamp(Mathf.FloorToInt((pos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+                int gz = Mathf.Clamp(Mathf.FloorToInt((pos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+                if (gx == zone.x && gz == zone.y) count++;
+            }
+            return count;
+        }
+
         private static Vector3 ZoneCenter(Vector2Int zone)
         {
             float cx = GameConfig.ZoneOrigin + (zone.x + 0.5f) * GameConfig.ZoneSize;

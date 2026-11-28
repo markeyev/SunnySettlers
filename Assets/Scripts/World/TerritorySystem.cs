@@ -66,6 +66,11 @@ namespace SunnySettlers.World
             return total;
         }
 
+        public int CountTotalTreesInZone(Vector2Int zone)
+        {
+            return _world != null ? _world.CountTotalTreesInZone(zone) : 0;
+        }
+
         public int CountWildlifeInZone(Vector2Int zone)
         {
             if (_world == null) return 0;

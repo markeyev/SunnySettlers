@@ -12,6 +12,7 @@ namespace SunnySettlers.World
     {
         public ResourceType Type { get; private set; }
         public int RemainingAmount { get; private set; }
+        public int MaxAmount => _maxAmount;
         public bool IsAvailable => RemainingAmount > 0 && !_isFelling;
 
         private int _maxAmount;
@@ -111,6 +112,10 @@ namespace SunnySettlers.World
             Type = ResourceType.Stone;
             _maxAmount = Mathf.Max(1, stoneAmount);
             RemainingAmount = _maxAmount;
+
+            var hoverCol = gameObject.AddComponent<BoxCollider>();
+            hoverCol.center = new Vector3(0f, 0.52f * scale, 0f);
+            hoverCol.size = new Vector3(2.3f * scale, 1.25f * scale, 2.3f * scale);
 
             _visualRoot = new GameObject("StoneVisual").transform;
             _visualRoot.SetParent(transform, false);
