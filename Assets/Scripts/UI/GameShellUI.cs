@@ -201,7 +201,7 @@ namespace SunnySettlers.UI
             _foodText = CreateResourceChip(topBar.transform, "FoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Food), "FOOD", -190f);
 
             _soldiersText = CreateText(topBar.transform, "SoldiersCount", "ARMY: 2/8", 16, Palette.TeamBlueLight, TextAlignmentOptions.Left, new Vector2(-38f, 10f), new Vector2(148f, 24f));
-            _armyGrowthText = CreateText(topBar.transform, "ArmyGrowthStatus", "Build [4] Barracks", 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(-38f, -11f), new Vector2(180f, 20f));
+            _armyGrowthText = CreateText(topBar.transform, "ArmyGrowthStatus", "Build [6] Barracks", 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(-38f, -11f), new Vector2(180f, 20f));
             _villagersText = CreateText(topBar.transform, "VillagersCount", "FOLK: 5", 16, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(105f, 0f), new Vector2(110f, 36f));
 
             // Territory Tug-of-War Bar
@@ -245,18 +245,18 @@ namespace SunnySettlers.UI
             _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 15, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(700f, 32f));
             _placementBannerObj.SetActive(false);
 
-            // Bottom 5-House + [X] Remove Build Dock
-            var dock = CreatePanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(1140f, 108f), new Vector2(0f, 64f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
+            // Bottom 7-House + [X] Remove Build Dock
+            var dock = CreatePanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(1240f, 106f), new Vector2(0f, 62f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
             AddStyledBorder(dock, Palette.UiWoodBorder);
 
             for (int i = 0; i < GameConfig.BuildableOrder.Length; i++)
             {
                 BuildingType bType = GameConfig.BuildableOrder[i];
                 BuildingSpec spec = GameConfig.GetSpec(bType);
-                float x = -465f + i * 186f;
+                float x = -532f + i * 152f;
                 CreateBuildingCard(dock.transform, bType, spec, x);
             }
-            CreateRemoveCard(dock.transform, 465f);
+            CreateRemoveCard(dock.transform, 532f);
 
             // Right-Side Event Toast Feed
             var toastObj = CreatePanel("EventToast", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(360f, 64f), new Vector2(-200f, -118f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
@@ -280,7 +280,7 @@ namespace SunnySettlers.UI
 
         private void CreateBuildingCard(Transform parent, BuildingType bType, BuildingSpec spec, float xOffset)
         {
-            var cardObj = CreatePanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(174f, 92f), new Vector2(xOffset, 0f), Palette.UiParchment);
+            var cardObj = CreatePanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(144f, 90f), new Vector2(xOffset, 0f), Palette.UiParchment);
             Image bg = cardObj.GetComponent<Image>();
             _cardBackgrounds[bType] = bg;
 
@@ -299,29 +299,36 @@ namespace SunnySettlers.UI
             iconObj.transform.SetParent(cardObj.transform, false);
             iconObj.layer = gameObject.layer;
             var iconRect = iconObj.AddComponent<RectTransform>();
-            iconRect.anchoredPosition = new Vector2(-54f, 2f);
-            iconRect.sizeDelta = new Vector2(44f, 44f);
+            iconRect.anchoredPosition = new Vector2(-46f, 2f);
+            iconRect.sizeDelta = new Vector2(36f, 36f);
             var iconImg = iconObj.AddComponent<Image>();
             iconImg.sprite = ToyIconGenerator.CreateBuildingIcon(bType);
             iconImg.color = Palette.PureWhitePreserve;
             iconImg.raycastTarget = false;
 
-            string title = bType == BuildingType.DefenseTower ? $"[{spec.Hotkey}] TOWER *" : $"[{spec.Hotkey}] {spec.DisplayName.ToUpper()}";
-            CreateText(cardObj.transform, "Title", title, 12, Palette.UiTextDark, TextAlignmentOptions.Left, new Vector2(28f, 22f), new Vector2(104f, 28f));
+            string shortName = bType == BuildingType.DefenseTower ? "TOWER *"
+                : (bType == BuildingType.FishermanHut ? "FISHER"
+                : (bType == BuildingType.HunterLodge ? "HUNTER"
+                : (bType == BuildingType.StoneQuarry ? "QUARRY"
+                : (bType == BuildingType.Woodcutter ? "LUMBER" : spec.DisplayName.ToUpper()))));
+            string title = $"[{spec.Hotkey}] {shortName}";
+            CreateText(cardObj.transform, "Title", title, 11, Palette.UiTextDark, TextAlignmentOptions.Left, new Vector2(20f, 22f), new Vector2(96f, 26f));
 
             string cost = $"{spec.WoodCost}W" + (spec.StoneCost > 0 ? $"  {spec.StoneCost}S" : "");
-            CreateText(cardObj.transform, "Cost", cost, 14, Palette.RoofTerracotta, TextAlignmentOptions.Left, new Vector2(28f, -6f), new Vector2(100f, 24f));
+            CreateText(cardObj.transform, "Cost", cost, 13, Palette.RoofTerracotta, TextAlignmentOptions.Left, new Vector2(20f, -4f), new Vector2(94f, 22f));
 
-            string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adjacent"
-                : bType == BuildingType.Barracks ? "3F+1W -> Soldier"
-                : bType == BuildingType.HunterLodge ? "Hunts home zone"
-                : "Home zone only";
-            CreateText(cardObj.transform, "Hint", roleHint, 10, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(28f, -27f), new Vector2(104f, 20f));
+            string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adj"
+                : bType == BuildingType.Barracks ? "3F+1W -> Arm"
+                : bType == BuildingType.HunterLodge ? "Deer · Trees+"
+                : bType == BuildingType.Farm ? "Field · Trees-"
+                : bType == BuildingType.FishermanHut ? "Fish · NoBdg"
+                : "Home zone";
+            CreateText(cardObj.transform, "Hint", roleHint, 9, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(20f, -26f), new Vector2(98f, 18f));
         }
 
         private void CreateRemoveCard(Transform parent, float xOffset)
         {
-            var cardObj = CreatePanel("Card_Remove", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(174f, 92f), new Vector2(xOffset, 0f), Palette.UiParchment);
+            var cardObj = CreatePanel("Card_Remove", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(144f, 90f), new Vector2(xOffset, 0f), Palette.UiParchment);
             AddStyledBorder(cardObj, Palette.AlertCoral);
             _removeCardBg = cardObj.GetComponent<Image>();
 
@@ -332,9 +339,9 @@ namespace SunnySettlers.UI
                 _placement?.ToggleDemolishMode();
             });
 
-            _removeTitleText = CreateText(cardObj.transform, "Title", "[X] REMOVE", 15, Palette.TeamRed, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(158f, 26f));
-            CreateText(cardObj.transform, "Cost", "50%W · 100%S", 14, Palette.UiTextDark, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(158f, 22f));
-            CreateText(cardObj.transform, "Hint", "Houses & Towers", 10, Palette.TimberDark, TextAlignmentOptions.Center, new Vector2(0f, -26f), new Vector2(158f, 20f));
+            _removeTitleText = CreateText(cardObj.transform, "Title", "[X] REMOVE", 13, Palette.TeamRed, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(132f, 24f));
+            CreateText(cardObj.transform, "Cost", "50%W · 100%S", 12, Palette.UiTextDark, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(132f, 22f));
+            CreateText(cardObj.transform, "Hint", "Houses & Towers", 9, Palette.TimberDark, TextAlignmentOptions.Center, new Vector2(0f, -26f), new Vector2(132f, 18f));
         }
 
         private TextMeshProUGUI CreateResourceChip(Transform parent, string name, Sprite icon, string label, float xPos)

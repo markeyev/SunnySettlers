@@ -232,8 +232,12 @@ namespace SunnySettlers.Gameplay
             Ray ray = _cam.ScreenPointToRay(screenPos);
             BuildingInstance hoveredBuilding = null;
             World.ResourceNode hoveredStone = null;
+            World.FishShoalNode hoveredFish = null;
+            World.FertileFieldNode hoveredField = null;
             float bestBuildingDist = float.MaxValue;
             float bestStoneDist = float.MaxValue;
+            float bestFishDist = float.MaxValue;
+            float bestFieldDist = float.MaxValue;
 
             RaycastHit[] hits = Physics.RaycastAll(ray, 300f);
             for (int i = 0; i < hits.Length; i++)
@@ -254,11 +258,27 @@ namespace SunnySettlers.Gameplay
                 {
                     bestStoneDist = hits[i].distance;
                     hoveredStone = rn;
+                    continue;
+                }
+
+                World.FishShoalNode fn = col.GetComponentInParent<World.FishShoalNode>();
+                if (fn != null && hits[i].distance < bestFishDist)
+                {
+                    bestFishDist = hits[i].distance;
+                    hoveredFish = fn;
+                    continue;
+                }
+
+                World.FertileFieldNode ff = col.GetComponentInParent<World.FertileFieldNode>();
+                if (ff != null && hits[i].distance < bestFieldDist)
+                {
+                    bestFieldDist = hits[i].distance;
+                    hoveredField = ff;
                 }
             }
 
-            // Ground-plane proximity fallback so edges of buildings and outcrops inspect smoothly
-            if (hoveredBuilding == null && hoveredStone == null && _groundPlane.Raycast(ray, out float enter))
+            // Ground-plane proximity fallback so edges of buildings, stones, fish shoals & fields inspect smoothly
+            if (hoveredBuilding == null && hoveredStone == null && hoveredFish == null && hoveredField == null && _groundPlane.Raycast(ray, out float enter))
             {
                 Vector3 hitPos = ray.GetPoint(enter);
                 hitPos.y = 0f;
@@ -289,6 +309,40 @@ namespace SunnySettlers.Gameplay
                             hoveredStone = rn;
                         }
                     }
+
+                    if (hoveredStone == null)
+                    {
+                        float bestFieldProx = float.MaxValue;
+                        var fields = _director.World.FertileFields;
+                        for (int i = 0; i < fields.Count; i++)
+                        {
+                            World.FertileFieldNode ff = fields[i];
+                            if (ff == null) continue;
+                            float d = Vector3.Distance(hitPos, ff.Center);
+                            if (d <= ff.Radius + 0.4f && d < bestFieldProx)
+                            {
+                                bestFieldProx = d;
+                                hoveredField = ff;
+                            }
+                        }
+
+                        if (hoveredField == null)
+                        {
+                            float bestFishProx = float.MaxValue;
+                            var shoals = _director.World.FishShoals;
+                            for (int i = 0; i < shoals.Count; i++)
+                            {
+                                World.FishShoalNode fs = shoals[i];
+                                if (fs == null) continue;
+                                float d = Vector3.Distance(hitPos, fs.WaterCenter);
+                                if (d <= 2.6f && d < bestFishProx)
+                                {
+                                    bestFishProx = d;
+                                    hoveredFish = fs;
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -299,6 +353,14 @@ namespace SunnySettlers.Gameplay
             else if (hoveredStone != null)
             {
                 PopulateStoneInspect(hoveredStone);
+            }
+            else if (hoveredField != null)
+            {
+                PopulateFieldInspect(hoveredField);
+            }
+            else if (hoveredFish != null)
+            {
+                PopulateFishInspect(hoveredFish);
             }
         }
 
@@ -354,6 +416,12 @@ namespace SunnySettlers.Gameplay
                 case BuildingType.HunterLodge:
                     InspectDetail = $"Deer: {_director.GetTotalDeerCountInZone(b.ZoneCoord)} · Trees: {zoneTrees} ({forestTag} hunt speed)";
                     break;
+                case BuildingType.Farm:
+                    InspectDetail = $"Unlimited Crops · Trees: {zoneTrees} ({GameConfig.FormatFarmTreeBonus(zoneTrees)})";
+                    break;
+                case BuildingType.FishermanHut:
+                    InspectDetail = $"Unlimited Fish · {GameConfig.FormatFishingModifier(_director.HasBridgeInZone(b.ZoneCoord))}";
+                    break;
                 case BuildingType.Barracks:
                     if (b.IsTrainingSoldier)
                     {
@@ -388,6 +456,23 @@ namespace SunnySettlers.Gameplay
                 InspectDetail = $"0 Stone left here · Zone ({z.x},{z.y}) total: {zoneTotal} Stone";
                 InspectAccent = Palette.AlertCoral;
             }
+        }
+
+        private void PopulateFieldInspect(World.FertileFieldNode field)
+        {
+            Vector2Int z = field.ZoneCoord;
+            int trees = _director.GetTotalTreeCountInZone(z);
+            InspectTitle = "Fertile Wheat Field (Unlimited Food)";
+            InspectDetail = $"Zone ({z.x},{z.y}) · Build [4] Farm · {GameConfig.FormatFarmTreeBonus(trees)} ({trees} trees)";
+            InspectAccent = Palette.WheatGold;
+        }
+
+        private void PopulateFishInspect(World.FishShoalNode shoal)
+        {
+            Vector2Int z = shoal.ZoneCoord;
+            InspectTitle = "River Fish Shoal (Unlimited Food)";
+            InspectDetail = $"Zone ({z.x},{z.y}) · Build [5] Fisherman's Hut · {GameConfig.FormatFishingModifier(shoal.HasBridgeInZone)}";
+            InspectAccent = Palette.FishSilverBlue;
         }
 
         public bool TryProcessDemolishAt(Vector2 screenPos, bool clickLeft)
@@ -524,21 +609,34 @@ namespace SunnySettlers.Gameplay
             int treesLeft = _director.GetTreeCountInZone(zone);
             int totalTrees = _director.GetTotalTreeCountInZone(zone);
             string forestBonus = GameConfig.FormatForestDensityBonus(totalTrees);
+            string farmBonus = GameConfig.FormatFarmTreeBonus(totalTrees);
             int deerLeft = _director.GetDeerCountInZone(zone);
+            int fieldsHere = _director.GetFertileFieldCountInZone(zone);
+            int fishHere = _director.GetFishShoalCountInZone(zone);
+            string fishMod = GameConfig.FormatFishingModifier(_director.HasBridgeInZone(zone));
+
             if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (!validSpot) HoverStatusText = reason;
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
             else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({_director.GetAvailableSoldiers(Faction.Blue).Count} ready)";
             else if (bType == BuildingType.DefenseTower)
-                HoverStatusText = stoneLeft > 0
-                    ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{stoneLeft} Stone! · {forestBonus}]"
-                    : (deerLeft > 0 ? $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{deerLeft} Deer · {forestBonus}]" : $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{forestBonus}]");
+            {
+                string extra = stoneLeft > 0 ? $"{stoneLeft} Stone"
+                    : (fieldsHere > 0 ? $"Field ({farmBonus})"
+                    : (fishHere > 0 ? $"Fish ({fishMod})"
+                    : (deerLeft > 0 ? $"{deerLeft} Deer" : forestBonus)));
+                HoverStatusText = $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{extra}]";
+            }
             else if (bType == BuildingType.StoneQuarry)
                 HoverStatusText = $"Click to place Stone Quarry in Zone ({zone.x},{zone.y}) — {stoneLeft} Stone in zone";
             else if (bType == BuildingType.Woodcutter)
                 HoverStatusText = $"Click to place Woodcutter in Zone ({zone.x},{zone.y}) — {treesLeft} Trees ({forestBonus} speed)";
             else if (bType == BuildingType.HunterLodge)
                 HoverStatusText = $"Click to place Hunter's Lodge in Zone ({zone.x},{zone.y}) — {deerLeft} Deer ({forestBonus} hunt speed)";
+            else if (bType == BuildingType.Farm)
+                HoverStatusText = $"Click to place Farm in Zone ({zone.x},{zone.y}) — Unlimited Field ({farmBonus})";
+            else if (bType == BuildingType.FishermanHut)
+                HoverStatusText = $"Click to place Fisherman's Hut in Zone ({zone.x},{zone.y}) — Unlimited Fish ({fishMod})";
             else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);
@@ -582,8 +680,10 @@ namespace SunnySettlers.Gameplay
             if (kb.digit1Key.wasPressedThisFrame) ToggleBuild(BuildingType.Woodcutter);
             else if (kb.digit2Key.wasPressedThisFrame) ToggleBuild(BuildingType.StoneQuarry);
             else if (kb.digit3Key.wasPressedThisFrame) ToggleBuild(BuildingType.HunterLodge);
-            else if (kb.digit4Key.wasPressedThisFrame) ToggleBuild(BuildingType.Barracks);
-            else if (kb.digit5Key.wasPressedThisFrame) ToggleBuild(BuildingType.DefenseTower);
+            else if (kb.digit4Key.wasPressedThisFrame) ToggleBuild(BuildingType.Farm);
+            else if (kb.digit5Key.wasPressedThisFrame) ToggleBuild(BuildingType.FishermanHut);
+            else if (kb.digit6Key.wasPressedThisFrame) ToggleBuild(BuildingType.Barracks);
+            else if (kb.digit7Key.wasPressedThisFrame) ToggleBuild(BuildingType.DefenseTower);
             else if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) ToggleDemolishMode();
         }
 

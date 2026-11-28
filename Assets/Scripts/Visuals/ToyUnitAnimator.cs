@@ -106,6 +106,18 @@ namespace SunnySettlers.Visuals
                 case UnitActionAnim.Cheer:
                     AnimateCheer(dt);
                     break;
+                case UnitActionAnim.FarmWork:
+                    AnimateFarmWork(dt);
+                    break;
+                case UnitActionAnim.FishCast:
+                    AnimateFishCast(dt);
+                    break;
+                case UnitActionAnim.FishWait:
+                    AnimateFishWait(dt);
+                    break;
+                case UnitActionAnim.FishReel:
+                    AnimateFishReel(dt);
+                    break;
             }
         }
 
@@ -367,6 +379,87 @@ namespace SunnySettlers.Visuals
             _rig.RightArm.localRotation = Quaternion.Euler(-150f, 0f, -18f);
             _rig.LeftLeg.localRotation = Quaternion.Euler(hop > 0.1f ? -18f : 0f, 0f, 0f);
             _rig.RightLeg.localRotation = Quaternion.Euler(hop > 0.1f ? 18f : 0f, 0f, 0f);
+        }
+
+        private void AnimateFarmWork(float dt)
+        {
+            float t = (_phase * 1.15f) % 1f;
+            float torsoYaw = t < 0.45f
+                ? Mathf.Lerp(-36f, 44f, Ease.InOutQuad(t / 0.45f))
+                : Mathf.Lerp(44f, -42f, Ease.OutCubic((t - 0.45f) / 0.55f));
+
+            if (_prevCycleVal < 0.70f && t >= 0.70f)
+            {
+                OnActionImpact?.Invoke(UnitActionAnim.FarmWork);
+            }
+            _prevCycleVal = t;
+
+            _rig.BodyPivot.localPosition = new Vector3(0f, -0.07f + Mathf.Sin(t * Mathf.PI) * 0.02f, 0f);
+            _rig.BodyPivot.localRotation = Quaternion.Slerp(_rig.BodyPivot.localRotation, Quaternion.Euler(18f, 0f, 0f), dt * 10f);
+            _rig.Torso.localRotation = Quaternion.Euler(10f, torsoYaw, 0f);
+            _rig.Head.localRotation = Quaternion.Euler(12f, -torsoYaw * 0.4f, 0f);
+            _rig.LeftLeg.localRotation = Quaternion.Euler(-16f, 0f, 10f);
+            _rig.RightLeg.localRotation = Quaternion.Euler(16f, 0f, -10f);
+            _rig.LeftArm.localRotation = Quaternion.Euler(-52f, 22f, -12f);
+            _rig.RightArm.localRotation = Quaternion.Euler(-48f, -18f + torsoYaw * 0.35f, 8f);
+        }
+
+        private void AnimateFishCast(float dt)
+        {
+            float u = Mathf.Clamp01(_actionTimer / 0.65f);
+            float armPitch = u < 0.42f
+                ? Mathf.Lerp(-40f, -130f, Ease.InOutQuad(u / 0.42f))
+                : Mathf.Lerp(-130f, -46f, Ease.OutCubic((u - 0.42f) / 0.58f));
+
+            if (_prevCycleVal < 0.68f && u >= 0.68f)
+            {
+                OnActionImpact?.Invoke(UnitActionAnim.FishCast);
+            }
+            _prevCycleVal = u;
+
+            _rig.BodyPivot.localPosition = new Vector3(0f, -0.02f, 0f);
+            _rig.BodyPivot.localRotation = Quaternion.Slerp(_rig.BodyPivot.localRotation, Quaternion.Euler(u < 0.42f ? -10f : 12f, 0f, 0f), dt * 12f);
+            _rig.Torso.localRotation = Quaternion.Euler(u < 0.42f ? -10f : 8f, 0f, 0f);
+            _rig.Head.localRotation = Quaternion.Euler(6f, 0f, 0f);
+            _rig.LeftLeg.localRotation = Quaternion.Euler(-14f, 0f, 6f);
+            _rig.RightLeg.localRotation = Quaternion.Euler(14f, 0f, -6f);
+            _rig.LeftArm.localRotation = Quaternion.Euler(-38f, 18f, 0f);
+            _rig.RightArm.localRotation = Quaternion.Euler(armPitch, -6f, 0f);
+        }
+
+        private void AnimateFishWait(float dt)
+        {
+            float breathe = Mathf.Sin(_phase * 2.1f);
+            float nibble = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_phase * 3.4f)), 6f) * -10f;
+
+            _rig.BodyPivot.localPosition = new Vector3(0f, breathe * 0.015f, 0f);
+            _rig.BodyPivot.localRotation = Quaternion.Slerp(_rig.BodyPivot.localRotation, Quaternion.Euler(4f, 0f, 0f), dt * 8f);
+            _rig.Torso.localRotation = Quaternion.Slerp(_rig.Torso.localRotation, Quaternion.Euler(breathe * 2f, 0f, 0f), dt * 8f);
+            _rig.Head.localRotation = Quaternion.Slerp(_rig.Head.localRotation, Quaternion.Euler(12f + breathe * 2f, Mathf.Sin(_phase * 0.8f) * 6f, 0f), dt * 6f);
+            _rig.LeftLeg.localRotation = Quaternion.Slerp(_rig.LeftLeg.localRotation, Quaternion.Euler(-12f, 0f, 5f), dt * 8f);
+            _rig.RightLeg.localRotation = Quaternion.Slerp(_rig.RightLeg.localRotation, Quaternion.Euler(12f, 0f, -5f), dt * 8f);
+            _rig.LeftArm.localRotation = Quaternion.Slerp(_rig.LeftArm.localRotation, Quaternion.Euler(-48f, 22f, -8f), dt * 8f);
+            _rig.RightArm.localRotation = Quaternion.Slerp(_rig.RightArm.localRotation, Quaternion.Euler(-50f + breathe * 3f + nibble, -12f, 0f), dt * 12f);
+        }
+
+        private void AnimateFishReel(float dt)
+        {
+            float u = Mathf.Clamp01(_actionTimer / 0.85f);
+            float tug = Mathf.Sin(u * Mathf.PI * 3f) * 14f;
+            if (_prevCycleVal < 0.35f && u >= 0.35f)
+            {
+                OnActionImpact?.Invoke(UnitActionAnim.FishReel);
+            }
+            _prevCycleVal = u;
+
+            _rig.BodyPivot.localPosition = new Vector3(0f, -0.04f, 0f);
+            _rig.BodyPivot.localRotation = Quaternion.Slerp(_rig.BodyPivot.localRotation, Quaternion.Euler(-15f, 0f, 0f), dt * 12f);
+            _rig.Torso.localRotation = Quaternion.Euler(-10f, Mathf.Sin(u * Mathf.PI * 2f) * 10f, 0f);
+            _rig.Head.localRotation = Quaternion.Euler(4f, 0f, 0f);
+            _rig.LeftLeg.localRotation = Quaternion.Euler(-22f, 0f, 8f);
+            _rig.RightLeg.localRotation = Quaternion.Euler(18f, 0f, -8f);
+            _rig.LeftArm.localRotation = Quaternion.Euler(-85f + tug, 24f, 0f);
+            _rig.RightArm.localRotation = Quaternion.Euler(-106f + tug, -12f, 0f);
         }
 
         private void AnimateDie(float dt)

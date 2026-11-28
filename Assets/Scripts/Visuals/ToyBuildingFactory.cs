@@ -67,6 +67,12 @@ namespace SunnySettlers.Visuals
                 case BuildingType.DefenseTower:
                     BuildDefenseTowerComplete(refs, teamColor, teamLight);
                     break;
+                case BuildingType.Farm:
+                    BuildFarmComplete(refs, teamColor);
+                    break;
+                case BuildingType.FishermanHut:
+                    BuildFishermanHutComplete(refs, teamColor);
+                    break;
             }
 
             if (type == BuildingType.DefenseTower)
@@ -518,6 +524,90 @@ namespace SunnySettlers.Visuals
             ToyTerrainMeshFactory.CreateMeshObject(p, "TurretSpireRoof", spireMesh, new Vector3(0f, 3.92f, 0f), Quaternion.identity, roofMat);
 
             refs.PennantPivot = AddFlagpole(p, new Vector3(0f, 5.56f, 0f), 1.65f, bannerMat, goldMat);
+        }
+
+        private static void BuildFarmComplete(BuildingVisualRefs refs, Color teamColor)
+        {
+            Transform p = refs.Stage3Complete.transform;
+            Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone");
+            Material stoneLight = Palette.GetLit("StoneLight", Palette.GraniteLight, 0.22f, 0f, "stone");
+            Material creamMat = Palette.GetLit("Plaster", Palette.PlasterCream, 0.18f, 0f, "cloth");
+            Material timberMat = Palette.GetLit("TimberDark", Palette.TimberDark, 0.25f, 0f, "wood");
+            Material plankMat = Palette.GetLit("TimberLight", Palette.TimberLight, 0.26f, 0f, "wood");
+            Material thatchMat = Palette.GetLit("RoofThatch", Palette.RoofThatch, 0.22f, 0f, "shingles");
+            Material wheatMat = Palette.GetLit("SheafAmber", Palette.WheatAmber, 0.22f, 0f, "cloth");
+            Material winMat = Palette.GetLit("WindowWarm", Palette.WindowWarm, 0.6f, 0f, null, Palette.WindowWarm * 0.45f);
+            Material bannerMat = Palette.GetLit("Banner", teamColor, 0.25f, 0f, "cloth");
+            Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.6f, 0.4f);
+
+            AddStonePlinth(p, 3.85f, 3.35f, 0.38f, stoneDark, stoneLight);
+            AddPart(p, PrimitiveType.Cube, "BarnWalls", new Vector3(-0.22f, 1.06f, 0.12f), new Vector3(2.85f, 1.38f, 2.35f), Vector3.zero, creamMat);
+            AddCornerQuoins(p, new Vector3(-0.22f, 0f, 0.12f), 2.86f, 2.36f, 0.38f, 1.32f, 3, stoneDark);
+
+            // Half-timbered braces & double barn doors
+            AddPart(p, PrimitiveType.Cube, "BarnDoorL", new Vector3(-0.56f, 0.90f, -1.07f), new Vector3(0.62f, 1.04f, 0.10f), Vector3.zero, plankMat);
+            AddPart(p, PrimitiveType.Cube, "BarnDoorR", new Vector3(0.12f, 0.90f, -1.07f), new Vector3(0.62f, 1.04f, 0.10f), Vector3.zero, plankMat);
+            AddPart(p, PrimitiveType.Cube, "DoorCrossL", new Vector3(-0.56f, 0.90f, -1.13f), new Vector3(0.54f, 0.08f, 0.04f), new Vector3(0f, 0f, 34f), timberMat);
+            AddPart(p, PrimitiveType.Cube, "DoorCrossR", new Vector3(0.12f, 0.90f, -1.13f), new Vector3(0.54f, 0.08f, 0.04f), new Vector3(0f, 0f, -34f), timberMat);
+
+            AddWindowWithFlowerBox(p, new Vector3(-1.18f, 1.15f, -1.07f), Quaternion.identity, winMat, timberMat, false);
+            AddPitchedRoof(p, 1.74f, 3.35f, 2.75f, 1.24f, thatchMat, timberMat, creamMat, new Vector3(-0.22f, 0f, 0.12f));
+            AddWindowWithFlowerBox(p, new Vector3(-0.22f, 2.18f, -1.08f), Quaternion.identity, winMat, timberMat, false);
+
+            // Open grain shed lean-to + stacked golden hay/wheat sheaves & grain crate
+            AddPart(p, PrimitiveType.Cube, "LeanPost1", new Vector3(1.48f, 0.88f, -0.95f), new Vector3(0.12f, 1.05f, 0.12f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "LeanPost2", new Vector3(1.48f, 0.88f, 0.85f), new Vector3(0.12f, 1.05f, 0.12f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "LeanRoof", new Vector3(1.32f, 1.48f, -0.05f), new Vector3(0.95f, 0.10f, 2.15f), new Vector3(0f, 0f, -20f), thatchMat);
+
+            AddPart(p, PrimitiveType.Cylinder, "WheatSheaf1", new Vector3(1.36f, 0.62f, -0.25f), new Vector3(0.42f, 0.34f, 0.42f), Vector3.zero, wheatMat);
+            AddPart(p, PrimitiveType.Cylinder, "WheatSheaf2", new Vector3(1.36f, 0.62f, 0.32f), new Vector3(0.42f, 0.34f, 0.42f), Vector3.zero, wheatMat);
+            AddPart(p, PrimitiveType.Cylinder, "WheatSheaf3", new Vector3(1.36f, 0.98f, 0.04f), new Vector3(0.36f, 0.30f, 0.36f), Vector3.zero, wheatMat);
+            AddCrate(p, new Vector3(-1.35f, 0.64f, -1.25f), plankMat, timberMat);
+            AddBarrel(p, new Vector3(1.38f, 0.66f, -1.25f), plankMat, timberMat);
+
+            AddPart(p, PrimitiveType.Cube, "FarmChimney", new Vector3(-1.10f, 2.52f, 0.68f), new Vector3(0.42f, 0.92f, 0.42f), Vector3.zero, stoneDark);
+            refs.ChimneySmoke = CreateChimneySmoke(p, new Vector3(-1.10f, 3.04f, 0.68f));
+            refs.PennantPivot = AddFlagpole(p, new Vector3(-1.58f, 0.38f, 1.28f), 2.9f, bannerMat, goldMat);
+        }
+
+        private static void BuildFishermanHutComplete(BuildingVisualRefs refs, Color teamColor)
+        {
+            Transform p = refs.Stage3Complete.transform;
+            Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone");
+            Material stoneLight = Palette.GetLit("StoneLight", Palette.GraniteLight, 0.22f, 0f, "stone");
+            Material timberMat = Palette.GetLit("TimberDark", Palette.TimberDark, 0.25f, 0f, "wood");
+            Material plankMat = Palette.GetLit("TimberLight", Palette.TimberLight, 0.26f, 0f, "wood");
+            Material roofMat = Palette.GetLit("RoofTealSlate", Palette.RoofTealSlate, 0.32f, 0f, "shingles");
+            Material winMat = Palette.GetLit("WindowWarm", Palette.WindowWarm, 0.65f, 0f, null, Palette.WindowWarm * 0.5f);
+            Material fishMat = Palette.GetLit("DryFish", Palette.FishSilverBlue, 0.55f, 0.1f);
+            Material ropeMat = Palette.GetLit("NetCoil", Palette.StrawGold, 0.22f, 0f, "cloth");
+            Material bannerMat = Palette.GetLit("Banner", teamColor, 0.25f, 0f, "cloth");
+            Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.6f, 0.4f);
+
+            AddStonePlinth(p, 3.25f, 2.85f, 0.36f, stoneDark, stoneLight);
+            AddPart(p, PrimitiveType.Cube, "CabinWalls", new Vector3(-0.12f, 0.94f, 0.12f), new Vector3(2.35f, 1.18f, 1.98f), Vector3.zero, plankMat);
+            AddCornerQuoins(p, new Vector3(-0.12f, 0f, 0.12f), 2.36f, 1.99f, 0.36f, 1.12f, 3, timberMat);
+            AddPart(p, PrimitiveType.Cube, "Door", new Vector3(-0.12f, 0.84f, -0.89f), new Vector3(0.62f, 0.98f, 0.10f), Vector3.zero, timberMat);
+            AddWindowWithFlowerBox(p, new Vector3(-0.82f, 1.02f, -0.89f), Quaternion.identity, winMat, timberMat, false);
+            AddPitchedRoof(p, 1.52f, 2.85f, 2.48f, 1.06f, roofMat, timberMat, plankMat, new Vector3(-0.12f, 0f, 0.12f));
+
+            // Wooden fish-drying rack with hanging river trout + fish barrels & coiled net
+            AddPart(p, PrimitiveType.Cylinder, "RackPostL", new Vector3(1.18f, 0.78f, -0.78f), new Vector3(0.08f, 0.46f, 0.08f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cylinder, "RackPostR", new Vector3(1.18f, 0.78f, 0.24f), new Vector3(0.08f, 0.46f, 0.08f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cylinder, "RackBar", new Vector3(1.18f, 1.22f, -0.27f), new Vector3(0.06f, 0.58f, 0.06f), new Vector3(90f, 0f, 0f), plankMat);
+            for (int f = 0; f < 3; f++)
+            {
+                AddPart(p, PrimitiveType.Capsule, $"DriedFish_{f}", new Vector3(1.18f, 0.96f, -0.58f + f * 0.30f), new Vector3(0.09f, 0.18f, 0.14f), Vector3.zero, fishMat);
+            }
+
+            AddBarrel(p, new Vector3(-1.12f, 0.64f, -0.96f), plankMat, stoneDark);
+            AddPart(p, PrimitiveType.Cylinder, "NetCoil", new Vector3(1.10f, 0.44f, 0.78f), new Vector3(0.42f, 0.12f, 0.42f), Vector3.zero, ropeMat);
+            AddPart(p, PrimitiveType.Cylinder, "OarShaft", new Vector3(0.95f, 1.02f, -0.84f), new Vector3(0.05f, 0.72f, 0.05f), new Vector3(-14f, 0f, 12f), timberMat);
+            AddPart(p, PrimitiveType.Cube, "OarBlade", new Vector3(1.10f, 0.56f, -0.95f), new Vector3(0.18f, 0.36f, 0.04f), new Vector3(-14f, 0f, 12f), plankMat);
+
+            AddPart(p, PrimitiveType.Cylinder, "StovePipe", new Vector3(-0.78f, 2.38f, 0.52f), new Vector3(0.22f, 0.54f, 0.22f), Vector3.zero, Palette.GetLit("PipeIron", Palette.ShadowSlate, 0.5f, 0.6f));
+            refs.ChimneySmoke = CreateChimneySmoke(p, new Vector3(-0.78f, 2.94f, 0.52f));
+            refs.PennantPivot = AddFlagpole(p, new Vector3(-1.35f, 0.36f, 1.15f), 2.7f, bannerMat, goldMat);
         }
 
         private static void BuildAssaultSite(Transform p, Color teamColor, Color teamLight)

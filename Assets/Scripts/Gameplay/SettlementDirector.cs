@@ -201,6 +201,16 @@ namespace SunnySettlers.Gameplay
                     b.HasAssignedProducer = true;
                     SpawnUnit(UnitType.Hunter, b.Owner, b.GetFrontEntryPoint(), b);
                 }
+                else if (b.Type == BuildingType.Farm)
+                {
+                    b.HasAssignedProducer = true;
+                    SpawnUnit(UnitType.Farmer, b.Owner, b.GetFrontEntryPoint(), b);
+                }
+                else if (b.Type == BuildingType.FishermanHut)
+                {
+                    b.HasAssignedProducer = true;
+                    SpawnUnit(UnitType.Fisherman, b.Owner, b.GetFrontEntryPoint(), b);
+                }
             }
 
             if (b.Type == BuildingType.DefenseTower)
@@ -282,7 +292,8 @@ namespace SunnySettlers.Gameplay
             for (int i = Units.Count - 1; i >= 0; i--)
             {
                 SettlerUnit u = Units[i];
-                if (u != null && u.HomeBuilding == building && (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter))
+                if (u != null && u.HomeBuilding == building &&
+                    (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter || u.Type == UnitType.Farmer || u.Type == UnitType.Fisherman))
                 {
                     Destroy(u.gameObject);
                     Units.RemoveAt(i);
@@ -552,6 +563,24 @@ namespace SunnySettlers.Gameplay
                             b.SetResourceAlert(false);
                         break;
 
+                    case BuildingType.Farm:
+                        if (!ownsZone)
+                            b.SetResourceAlert(true, "Zone lost! Farm cannot tend fields here.");
+                        else if (GetFertileFieldCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(true, "No Fertile Field in this zone!");
+                        else
+                            b.SetResourceAlert(false);
+                        break;
+
+                    case BuildingType.FishermanHut:
+                        if (!ownsZone)
+                            b.SetResourceAlert(true, "Zone lost! Fisherman cannot fish without zone control.");
+                        else if (GetFishShoalCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(true, "No Fish Shoal in this zone!");
+                        else
+                            b.SetResourceAlert(false);
+                        break;
+
                     default:
                         b.SetResourceAlert(false);
                         break;
@@ -662,7 +691,24 @@ namespace SunnySettlers.Gameplay
         public int GetTotalTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountTotalTreesInZone(zone) : 0;
         public int GetDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
         public int GetTotalDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
+        public int GetFishShoalCountInZone(Vector2Int zone) => Territory != null ? Territory.CountFishShoalsInZone(zone) : 0;
+        public int GetFertileFieldCountInZone(Vector2Int zone) => Territory != null ? Territory.CountFertileFieldsInZone(zone) : 0;
+        public bool HasBridgeInZone(Vector2Int zone) => Territory != null && Territory.HasBridgeInZone(zone);
         public float GetZoneForestSpeedMultiplier(Vector2Int zone) => GameConfig.GetForestDensityMultiplier(GetTotalTreeCountInZone(zone));
+        public float GetZoneFarmSpeedMultiplier(Vector2Int zone) => GameConfig.GetFarmTreeMultiplier(GetTotalTreeCountInZone(zone));
+        public float GetZoneFishingSpeedMultiplier(Vector2Int zone) => GameConfig.GetFishingBridgeMultiplier(HasBridgeInZone(zone));
+
+        public FishShoalNode FindFishShoalInHomeZone(Faction fisherFaction, Vector2Int homeZone)
+        {
+            if (Territory == null || Territory.GetZoneOwner(homeZone) != fisherFaction || World == null) return null;
+            return World.GetFishShoalInZone(homeZone);
+        }
+
+        public FertileFieldNode FindFertileFieldInHomeZone(Faction farmerFaction, Vector2Int homeZone)
+        {
+            if (Territory == null || Territory.GetZoneOwner(homeZone) != farmerFaction || World == null) return null;
+            return World.GetFertileFieldInZone(homeZone);
+        }
 
         public ResourceNode FindNearestResource(Faction gathererFaction, Vector2Int homeZone, ResourceType resType, Vector3 fromPos)
         {
@@ -733,7 +779,7 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (!hasAnyBarracks) return "Build [4] Barracks";
+            if (!hasAnyBarracks) return "Build [6] Barracks";
             if (activeBarracks != null)
             {
                 int pct = Mathf.RoundToInt((activeBarracks.TrainTimer / GameConfig.GetSoldierTrainDuration(faction)) * 100f);

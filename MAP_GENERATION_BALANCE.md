@@ -37,9 +37,11 @@ Every match in **Sunny Settlers** generates a fresh procedural map (`DioramaWorl
 - **King's Cobblestone Highway** connects Blue Town Hall -> Center Bridge -> Red Town Hall cleanly on dry land.
 - **4 Country Dirt Roads** dynamically route from each Town Hall through randomized side-of-river waypoints toward outer & flank bridges (`Bridges[1]` and `Bridges[3]`), entering bridge abutments perpendicularly with **`0` wet road points inside the river**.
 
-### B5. Balanced Forests (Wood) & Wildlife (Food)
+### B5. Balanced Forests (Wood) & Diverse Food Ecology (Deer, Fish & Fields)
 - **Mirrored Forest Groves**: `12` randomized grove centers on the Blue half are mirrored `180°` onto the Red half (with varied pine, broadleaf oak, and autumn maple distributions), keeping Blue-half vs Red-half tree counts closely balanced (`|BlueSideTrees - RedSideTrees| <= 8`).
-- **Mirrored Deer Glades**: Neutral deer are spawned symmetrically across mirrored zone glades (`BlueSideDeer == RedSideDeer`) and clamped out of river water so neither side enjoys a structural food advantage.
+- **Sparse Balanced Deer**: Both Heartlands keep `2` starter deer (`B1`), while only `2–4` random neutral zones contain wild deer (`BlueSideDeer == RedSideDeer`), clamped cleanly out of river water.
+- **Rare Unlimited River Fish Shoals (`2–4` Zones)**: Spawned strictly along navigable river channels (including at least one calm unbridged zone and one bridged zone for strategic trade-offs—bridges apply a `-30%` catch-speed debuff) with dry riverbank fishing spots.
+- **Rare Unlimited Fertile Wheat Fields (`2–4` Zones)**: Spawned in `180°`-mirrored pairs (`BlueSideFields == RedSideFields`) exclusively inside riverless, stoneless zones (`Farm` speed scales inversely with zone tree density: `+40%` in treeless open sun down to `-40%` in overgrown woods).
 
 ### B6. Guaranteed Buildable Zone Centers & Safe Cliffs
 - All **`25 / 25` zone centers** are kept clear (`>= 3.4m`) of river water, cliffs, trees, and stone deposits so `Defense Tower` placement never fails on any zone center.

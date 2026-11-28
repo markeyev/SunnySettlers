@@ -84,6 +84,22 @@ namespace SunnySettlers.UI
                 DrawCircle(tex, 50, 22, 8, Palette.StrawGold);
                 DrawCircle(tex, 50, 22, 4, Palette.TeamRed);
             }
+            else if (type == BuildingType.Farm)
+            {
+                DrawRect(tex, 10, 12, 34, 22, Palette.PlasterCream);
+                DrawTriangleRoof(tex, 8, 34, 46, 54, Palette.RoofThatch);
+                DrawRect(tex, 22, 12, 10, 14, Palette.TimberLight);
+                DrawRect(tex, 46, 12, 12, 16, Palette.WheatGold);
+                DrawRect(tex, 46, 18, 12, 4, Palette.TimberDark);
+            }
+            else if (type == BuildingType.FishermanHut)
+            {
+                DrawRect(tex, 12, 12, 34, 20, Palette.TimberLight);
+                DrawTriangleRoof(tex, 9, 32, 49, 52, Palette.RoofTealSlate);
+                DrawRect(tex, 24, 12, 10, 14, Palette.TimberDark);
+                DrawCircle(tex, 52, 24, 7, Palette.FishSilverBlue);
+                DrawCircle(tex, 44, 24, 4, Palette.FishCoralFin);
+            }
             else if (type == BuildingType.Barracks)
             {
                 DrawRect(tex, 12, 12, 40, 24, Palette.StoneLight);

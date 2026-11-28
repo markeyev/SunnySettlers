@@ -30,9 +30,11 @@ namespace SunnySettlers.World
         public Vector2Int RedInnerRockyZone { get; private set; }
         public readonly List<ResourceNode> ResourceNodes = new List<ResourceNode>();
         public readonly List<WildlifeAgent> Wildlife = new List<WildlifeAgent>();
+        public readonly List<FishShoalNode> FishShoals = new List<FishShoalNode>();
+        public readonly List<FertileFieldNode> FertileFields = new List<FertileFieldNode>();
         public readonly List<BridgeInfo> Bridges = new List<BridgeInfo>();
 
-        // (x, z, radius, kind: 1=river, 2=cliff)
+        // (x, z, radius, kind: 1=river, 2=cliff, 3=fertile_field)
         public readonly List<Vector4> BlockedLandmarks = new List<Vector4>();
         public readonly Dictionary<Vector2Int, int> InitialStoneByZone = new Dictionary<Vector2Int, int>();
 
@@ -50,6 +52,7 @@ namespace SunnySettlers.World
         private readonly List<Vector3> _sailboatBasePos = new List<Vector3>();
         private readonly List<float> _sailboatPhases = new List<float>();
         private readonly List<Vector3> _roadSamples = new List<Vector3>();
+        private readonly List<Vector3> _riverSamples = new List<Vector3>();
         private readonly List<Vector2Int> _rockyNeutralZones = new List<Vector2Int>();
         private float _seaPhase;
 
@@ -134,6 +137,8 @@ namespace SunnySettlers.World
             BuildRiverAndBridges(worldRoot);
             BuildBiomeReliefAndTrails(worldRoot);
             BuildFiniteStoneDeposits(worldRoot);
+            BuildFishShoals(worldRoot);
+            BuildFertileFields(worldRoot);
             BuildForestsAndDecor(worldRoot);
             BuildGrassField(worldRoot);
             BuildWildlife(worldRoot);
@@ -158,6 +163,8 @@ namespace SunnySettlers.World
             GroundObject = null;
             ResourceNodes.Clear();
             Wildlife.Clear();
+            FishShoals.Clear();
+            FertileFields.Clear();
             Bridges.Clear();
             BlockedLandmarks.Clear();
             InitialStoneByZone.Clear();
@@ -165,6 +172,7 @@ namespace SunnySettlers.World
             _sailboatBasePos.Clear();
             _sailboatPhases.Clear();
             _roadSamples.Clear();
+            _riverSamples.Clear();
             _rockyNeutralZones.Clear();
         }
 
@@ -345,11 +353,82 @@ namespace SunnySettlers.World
                 float minDist = lm.z + footprintRadius;
                 if (dx * dx + dz * dz < minDist * minDist)
                 {
-                    reason = lm.w > 1.5f ? "Blocked by rocky highland cliff!" : "Cannot build inside the river!";
+                    reason = lm.w > 2.5f
+                        ? "Keep fertile crop field clear!"
+                        : (lm.w > 1.5f ? "Blocked by rocky highland cliff!" : "Cannot build inside the river!");
                     return true;
                 }
             }
             return false;
+        }
+
+        public static Vector2Int WorldToZoneCoord(Vector3 pos)
+        {
+            int gx = Mathf.Clamp(Mathf.FloorToInt((pos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            int gz = Mathf.Clamp(Mathf.FloorToInt((pos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            return new Vector2Int(gx, gz);
+        }
+
+        public bool HasRiverInZone(Vector2Int zone)
+        {
+            Vector3 center = ZoneCenter(zone);
+            float bound = GameConfig.ZoneSize * 0.5f + 1.8f;
+            for (int i = 0; i < _riverSamples.Count; i++)
+            {
+                Vector3 p = _riverSamples[i];
+                if (Mathf.Abs(p.x - center.x) <= bound && Mathf.Abs(p.z - center.z) <= bound)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool HasBridgeInZone(Vector2Int zone)
+        {
+            for (int i = 0; i < Bridges.Count; i++)
+            {
+                if (WorldToZoneCoord(Bridges[i].Center) == zone) return true;
+            }
+            return false;
+        }
+
+        public int CountFishShoalsInZone(Vector2Int zone)
+        {
+            int count = 0;
+            for (int i = 0; i < FishShoals.Count; i++)
+            {
+                if (FishShoals[i] != null && FishShoals[i].ZoneCoord == zone) count++;
+            }
+            return count;
+        }
+
+        public FishShoalNode GetFishShoalInZone(Vector2Int zone)
+        {
+            for (int i = 0; i < FishShoals.Count; i++)
+            {
+                if (FishShoals[i] != null && FishShoals[i].ZoneCoord == zone) return FishShoals[i];
+            }
+            return null;
+        }
+
+        public int CountFertileFieldsInZone(Vector2Int zone)
+        {
+            int count = 0;
+            for (int i = 0; i < FertileFields.Count; i++)
+            {
+                if (FertileFields[i] != null && FertileFields[i].ZoneCoord == zone) count++;
+            }
+            return count;
+        }
+
+        public FertileFieldNode GetFertileFieldInZone(Vector2Int zone)
+        {
+            for (int i = 0; i < FertileFields.Count; i++)
+            {
+                if (FertileFields[i] != null && FertileFields[i].ZoneCoord == zone) return FertileFields[i];
+            }
+            return null;
         }
 
         private void BuildCoastalCovesAndIslets(Transform parent, Material sandMat)
@@ -476,8 +555,18 @@ namespace SunnySettlers.World
             riverRoot.SetParent(parent, false);
 
             Material riverBedMat = Palette.GetLit("RiverBed", Palette.PureWhitePreserve, 0.14f, 0f, "riverbed");
-            _riverSurfaceMat = Palette.GetTransparent("RiverSurface", new Color(0.18f, 0.58f, 0.66f, 0.82f), 0.90f, "river_surface", null, 0);
-            _riverShimmerMat = Palette.GetTransparent("RiverShimmer", new Color(0.74f, 0.92f, 0.94f, 0.22f), 0.94f, "water_surface", null, 1);
+            _riverSurfaceMat = Palette.GetTransparent("RiverSurface", new Color(0.18f, 0.58f, 0.66f, 0.82f), 0.24f, "river_surface", null, 0);
+            _riverSurfaceMat.SetFloat("_SpecularHighlights", 0f);
+            _riverSurfaceMat.SetFloat("_EnvironmentReflections", 0f);
+            _riverSurfaceMat.DisableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            _riverSurfaceMat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            _riverSurfaceMat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+
+            _riverShimmerMat = Palette.GetTransparent("RiverShimmer", new Color(0.74f, 0.92f, 0.94f, 0.16f), 0.24f, "water_surface", null, 1);
+            _riverShimmerMat.SetFloat("_SpecularHighlights", 0f);
+            _riverShimmerMat.SetFloat("_EnvironmentReflections", 0f);
+            _riverShimmerMat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            _riverShimmerMat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
             Material reedMat = Palette.GetLit("RiverReed", Palette.ReedGreen, 0.20f, 0f, "foliage");
             Material cattailMat = Palette.GetLit("RiverCattail", Palette.CattailBrown, 0.16f, 0f, "bark");
             Material wetRockMat = Palette.GetLit("RiverPebble", Palette.GraniteDark, 0.35f, 0f, "rock");
@@ -490,6 +579,7 @@ namespace SunnySettlers.World
             Vector3 perp = RiverPerp;
             int segments = 96;
             Vector3[] riverPoints = new Vector3[segments + 1];
+            _riverSamples.Clear();
             for (int i = 0; i <= segments; i++)
             {
                 float t = i / (float)segments;
@@ -497,6 +587,10 @@ namespace SunnySettlers.World
                 float lat = SampleRiverLat(s);
                 Vector3 pos = new Vector3(s, 0f, -s) + perp * lat;
                 riverPoints[i] = pos;
+                if (Mathf.Abs(pos.x) <= GameConfig.PlayableHalfExtent && Mathf.Abs(pos.z) <= GameConfig.PlayableHalfExtent)
+                {
+                    _riverSamples.Add(pos);
+                }
 
                 if (i % 2 == 0 && Mathf.Abs(pos.x) <= GameConfig.PlayableHalfExtent && Mathf.Abs(pos.z) <= GameConfig.PlayableHalfExtent)
                 {
@@ -1282,12 +1376,251 @@ namespace SunnySettlers.World
             ResourceNodes.Add(node);
         }
 
+        private void BuildFishShoals(Transform parent)
+        {
+            var fishRoot = new GameObject("RiverFishShoals").transform;
+            fishRoot.SetParent(parent, false);
+
+            var quietCandidates = new Dictionary<Vector2Int, List<int>>();
+            var bridgedCandidates = new Dictionary<Vector2Int, List<int>>();
+
+            for (int i = 2; i < _riverSamples.Count - 2; i++)
+            {
+                Vector3 p = _riverSamples[i];
+                Vector2Int zone = WorldToZoneCoord(p);
+                if ((zone.x == 0 && zone.y == 0) || (zone.x == 4 && zone.y == 4)) continue;
+
+                Vector3 center = ZoneCenter(zone);
+                float halfInner = GameConfig.ZoneSize * 0.5f - 3.6f;
+                if (Mathf.Abs(p.x - center.x) > halfInner || Mathf.Abs(p.z - center.z) > halfInner) continue;
+
+                bool nearBridge = false;
+                for (int b = 0; b < Bridges.Count; b++)
+                {
+                    if (Vector3.Distance(p, Bridges[b].Center) < 4.9f)
+                    {
+                        nearBridge = true;
+                        break;
+                    }
+                }
+                if (nearBridge) continue;
+
+                var targetDict = HasBridgeInZone(zone) ? bridgedCandidates : quietCandidates;
+                if (!targetDict.TryGetValue(zone, out var list))
+                {
+                    list = new List<int>();
+                    targetDict[zone] = list;
+                }
+                list.Add(i);
+            }
+
+            var chosen = new List<Vector2Int>();
+            int targetCount = Random.Range(2, 5); // 2-4 zones with fish
+
+            var quietZones = new List<Vector2Int>(quietCandidates.Keys);
+            var bridgedZones = new List<Vector2Int>(bridgedCandidates.Keys);
+            ShuffleList(quietZones);
+            ShuffleList(bridgedZones);
+
+            // Guarantee both calm-water and bridge-debuffed fishing opportunities when available
+            if (targetCount >= 3 && TryPickSymmetricPair(quietZones, out Vector2Int qA, out Vector2Int qB))
+            {
+                chosen.Add(qA);
+                chosen.Add(qB);
+                Vector2Int centerZ = new Vector2Int(2, 2);
+                if (targetCount == 4 && TryPickSymmetricPair(bridgedZones, out Vector2Int bA, out Vector2Int bB))
+                {
+                    chosen.Add(bA);
+                    chosen.Add(bB);
+                }
+                else if (bridgedCandidates.ContainsKey(centerZ))
+                {
+                    chosen.Add(centerZ);
+                }
+                else if (bridgedZones.Count > 0)
+                {
+                    chosen.Add(bridgedZones[0]);
+                }
+            }
+            else
+            {
+                if (quietZones.Count > 0) chosen.Add(quietZones[0]);
+                if (bridgedZones.Count > 0 && chosen.Count < targetCount) chosen.Add(bridgedZones[0]);
+            }
+
+            foreach (Vector2Int q in quietZones)
+            {
+                if (chosen.Count >= targetCount) break;
+                if (!chosen.Contains(q)) chosen.Add(q);
+            }
+            foreach (Vector2Int bz in bridgedZones)
+            {
+                if (chosen.Count >= targetCount) break;
+                if (!chosen.Contains(bz)) chosen.Add(bz);
+            }
+
+            for (int c = 0; c < chosen.Count; c++)
+            {
+                Vector2Int zone = chosen[c];
+                bool hasBridge = HasBridgeInZone(zone);
+                List<int> sampleIndices = hasBridge ? bridgedCandidates[zone] : quietCandidates[zone];
+                int sampleIdx = sampleIndices[sampleIndices.Count / 2];
+
+                Vector3 waterCenter = _riverSamples[sampleIdx];
+                Vector3 prev = _riverSamples[Mathf.Max(0, sampleIdx - 1)];
+                Vector3 next = _riverSamples[Mathf.Min(_riverSamples.Count - 1, sampleIdx + 1)];
+                Vector3 riverDir = (next - prev);
+                riverDir.y = 0f;
+                riverDir = riverDir.sqrMagnitude > 0.001f ? riverDir.normalized : new Vector3(0.707f, 0f, -0.707f);
+                Vector3 crossDir = Vector3.Cross(Vector3.up, riverDir).normalized;
+
+                Vector3 bankA = ComputeSafeFishBankSpot(waterCenter, -crossDir, -1f, zone);
+                Vector3 bankB = ComputeSafeFishBankSpot(waterCenter, crossDir, 1f, zone);
+
+                var go = new GameObject($"FishShoal_{zone.x}_{zone.y}");
+                go.transform.SetParent(fishRoot, false);
+                var shoal = go.AddComponent<FishShoalNode>();
+                shoal.Initialize(zone, waterCenter, riverDir, bankA, bankB, hasBridge);
+                FishShoals.Add(shoal);
+            }
+        }
+
+        private Vector3 ComputeSafeFishBankSpot(Vector3 waterCenter, Vector3 dirFromRiver, float preferredSideSign, Vector2Int zone)
+        {
+            Vector3 center = ZoneCenter(zone);
+            float margin = GameConfig.ZoneSize * 0.5f - 1.6f;
+            Vector3 cand = waterCenter + dirFromRiver * 2.95f;
+            cand.x = Mathf.Clamp(cand.x, center.x - margin, center.x + margin);
+            cand.z = Mathf.Clamp(cand.z, center.z - margin, center.z + margin);
+            cand = ClampOutOfRiverWater(cand, preferredSideSign);
+            cand.y = 0f;
+            return cand;
+        }
+
+        private static bool TryPickSymmetricPair(List<Vector2Int> candidates, out Vector2Int first, out Vector2Int second)
+        {
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                Vector2Int a = candidates[i];
+                Vector2Int mirrored = MirrorZone(a);
+                if (mirrored != a && candidates.Contains(mirrored))
+                {
+                    first = a;
+                    second = mirrored;
+                    return true;
+                }
+                Vector2Int transposed = new Vector2Int(a.y, a.x);
+                if (transposed != a && candidates.Contains(transposed))
+                {
+                    first = a;
+                    second = transposed;
+                    return true;
+                }
+            }
+            first = default;
+            second = default;
+            return false;
+        }
+
+        private static void ShuffleList<T>(List<T> list)
+        {
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                T tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+            }
+        }
+
+        private void BuildFertileFields(Transform parent)
+        {
+            var fieldsRoot = new GameObject("FertileFields").transform;
+            fieldsRoot.SetParent(parent, false);
+
+            var eligiblePairs = new List<(Vector2Int, Vector2Int)>();
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int a = new Vector2Int(gx, gz);
+                    Vector2Int b = MirrorZone(a);
+                    if (a.x * 5 + a.y >= b.x * 5 + b.y) continue;
+                    if (a.x == 0 && a.y == 0) continue;
+                    if (InitialStoneByZone.ContainsKey(a) || InitialStoneByZone.ContainsKey(b)) continue;
+                    if (HasRiverInZone(a) || HasRiverInZone(b)) continue;
+                    eligiblePairs.Add((a, b));
+                }
+            }
+
+            if (eligiblePairs.Count == 0) return;
+
+            ShuffleList(eligiblePairs);
+            int targetPairs = (eligiblePairs.Count >= 2 && Random.value < 0.55f) ? 2 : 1; // 2 or 4 fertile field zones
+
+            int placedPairs = 0;
+            for (int i = 0; i < eligiblePairs.Count && placedPairs < targetPairs; i++)
+            {
+                Vector2Int zA = eligiblePairs[i].Item1;
+                Vector2Int zB = eligiblePairs[i].Item2;
+
+                if (TryPlaceSingleFertileField(fieldsRoot, zA, CurrentSeed + 8100 + i * 17) &&
+                    TryPlaceSingleFertileField(fieldsRoot, zB, CurrentSeed + 8900 + i * 17))
+                {
+                    placedPairs++;
+                }
+            }
+        }
+
+        private bool TryPlaceSingleFertileField(Transform root, Vector2Int zone, int seed)
+        {
+            Vector3 center = ZoneCenter(zone);
+            float startAng = Random.Range(0f, Mathf.PI * 2f);
+            float[] radii = { 6.6f, 7.6f, 5.8f, 8.4f };
+
+            for (int ri = 0; ri < radii.Length; ri++)
+            {
+                for (int step = 0; step < 16; step++)
+                {
+                    float ang = startAng + (step / 16f) * Mathf.PI * 2f;
+                    Vector3 pos = center + new Vector3(Mathf.Cos(ang) * radii[ri], 0f, Mathf.Sin(ang) * radii[ri]);
+                    if (Mathf.Abs(pos.x - center.x) > GameConfig.ZoneSize * 0.5f - 4.0f) continue;
+                    if (Mathf.Abs(pos.z - center.z) > GameConfig.ZoneSize * 0.5f - 4.0f) continue;
+                    if (!IsSpotClearForNode(pos, 3.6f) || IsNearRoad(pos, 3.3f)) continue;
+
+                    SpawnFertileField(root, zone, pos, ang * Mathf.Rad2Deg, seed);
+                    return true;
+                }
+            }
+
+            // Relaxed road margin fallback if zone roads cut close
+            for (int step = 0; step < 24; step++)
+            {
+                float ang = startAng + (step / 24f) * Mathf.PI * 2f;
+                Vector3 pos = center + new Vector3(Mathf.Cos(ang) * 6.8f, 0f, Mathf.Sin(ang) * 6.8f);
+                if (!IsSpotClearForNode(pos, 3.3f)) continue;
+                SpawnFertileField(root, zone, pos, ang * Mathf.Rad2Deg, seed);
+                return true;
+            }
+            return false;
+        }
+
+        private void SpawnFertileField(Transform root, Vector2Int zone, Vector3 pos, float yawDeg, int seed)
+        {
+            var go = new GameObject($"FertileField_{zone.x}_{zone.y}");
+            go.transform.SetParent(root, false);
+            var field = go.AddComponent<FertileFieldNode>();
+            field.Initialize(zone, pos, yawDeg, seed);
+            FertileFields.Add(field);
+            BlockedLandmarks.Add(new Vector4(pos.x, pos.z, 3.1f, 3f));
+        }
+
         private void BuildWildlife(Transform parent)
         {
             var deerRoot = new GameObject("Wildlife").transform;
             deerRoot.SetParent(parent, false);
 
-            // Rule B1 & B5: 2 dry-land starter deer per Heartland + mirrored neutral glades
+            // Rule B1: 2 dry-land starter deer per Heartland (always present in (0,0) and (4,4))
             for (int i = 0; i < 2; i++)
             {
                 Vector3 off = new Vector3((i == 0 ? -5.5f : 5.5f) + Random.Range(-1.8f, 1.8f), 0f, (i == 0 ? 5.8f : -5.8f) + Random.Range(-1.8f, 1.8f));
@@ -1295,28 +1628,75 @@ namespace SunnySettlers.World
                 SpawnDeer(deerRoot, GameConfig.RedTownHallPos - off, 1f);
             }
 
-            // 9 mirrored neutral zone pairs + center glade (total 23 deer, strict BlueSideDeer == RedSideDeer parity)
-            Vector2Int[] blueSideGlades =
-            {
-                new Vector2Int(0, 1), new Vector2Int(1, 0),
-                new Vector2Int(0, 2), new Vector2Int(2, 0),
-                new Vector2Int(0, 3), new Vector2Int(3, 0),
-                new Vector2Int(1, 1), new Vector2Int(1, 2),
-                new Vector2Int(2, 1)
-            };
+            // Sparse neutral wildlife: only 2-4 random neutral zones across the map hold deer
+            int targetExtraZones = Random.Range(2, 5); // 2, 3, or 4 zones
+            var pairCandidates = new List<(Vector2Int, Vector2Int)>();
+            var fallbackPairs = new List<(Vector2Int, Vector2Int)>();
 
-            foreach (Vector2Int bz in blueSideGlades)
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
             {
-                Vector2Int rz = MirrorZone(bz);
-                Vector3 jitter = new Vector3(Random.Range(-5.5f, 5.5f), 0f, Random.Range(-5.5f, 5.5f));
-                Vector3 pBlue = ZoneCenter(bz) + jitter;
-                Vector3 pRed = ZoneCenter(rz) - jitter;
-                SpawnDeer(deerRoot, pBlue, GetRiverSignedDistance(pBlue) >= 0f ? 1f : -1f);
-                SpawnDeer(deerRoot, pRed, GetRiverSignedDistance(pRed) >= 0f ? 1f : -1f);
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int a = new Vector2Int(gx, gz);
+                    Vector2Int b = MirrorZone(a);
+                    if (a.x * 5 + a.y >= b.x * 5 + b.y) continue;
+                    if (a.x == 0 && a.y == 0) continue;
+
+                    // Prefer spreading wildlife into non-field zones first for diverse map identity
+                    if (CountFertileFieldsInZone(a) == 0 && CountFertileFieldsInZone(b) == 0)
+                        pairCandidates.Add((a, b));
+                    else
+                        fallbackPairs.Add((a, b));
+                }
             }
 
-            Vector3 centerSpot = ZoneCenter(new Vector2Int(2, 2)) + new Vector3(Random.Range(-3.5f, 3.5f), 0f, Random.Range(-3.5f, 3.5f));
-            SpawnDeer(deerRoot, centerSpot, -_riverSideSign);
+            ShuffleList(pairCandidates);
+            ShuffleList(fallbackPairs);
+            pairCandidates.AddRange(fallbackPairs);
+
+            int pairCount = targetExtraZones == 4 ? 2 : 1;
+            for (int i = 0; i < pairCount && i < pairCandidates.Count; i++)
+            {
+                Vector2Int zBlue = pairCandidates[i].Item1;
+                Vector2Int zRed = pairCandidates[i].Item2;
+                SpawnNeutralDeerPairInZone(deerRoot, zBlue, zRed);
+            }
+
+            if (targetExtraZones == 3)
+            {
+                // Place one center-zone deer on the Blue river bank and one on the Red river bank (always 1:1 parity)
+                float lat0 = SampleRiverLat(0f);
+                Vector3 riverCenter22 = RiverPerp * lat0;
+                Vector3 cBlueBank = ClampToPlayableAndZone(riverCenter22 - RiverPerp * 4.2f, new Vector2Int(2, 2));
+                Vector3 cRedBank = ClampToPlayableAndZone(riverCenter22 + RiverPerp * 4.2f, new Vector2Int(2, 2));
+                SpawnDeer(deerRoot, cBlueBank, -1f);
+                SpawnDeer(deerRoot, cRedBank, 1f);
+            }
+        }
+
+        private static Vector3 ClampToPlayableAndZone(Vector3 pos, Vector2Int zone)
+        {
+            Vector3 c = ZoneCenter(zone);
+            float margin = GameConfig.ZoneSize * 0.5f - 2.0f;
+            pos.x = Mathf.Clamp(pos.x, c.x - margin, c.x + margin);
+            pos.z = Mathf.Clamp(pos.z, c.z - margin, c.z + margin);
+            pos.y = 0f;
+            return pos;
+        }
+
+        private void SpawnNeutralDeerPairInZone(Transform deerRoot, Vector2Int zA, Vector2Int zB)
+        {
+            for (int d = 0; d < 2; d++)
+            {
+                Vector3 jitter = new Vector3(
+                    (d == 0 ? -4.8f : 4.8f) + Random.Range(-2.2f, 2.2f),
+                    0f,
+                    (d == 0 ? 4.2f : -4.2f) + Random.Range(-2.2f, 2.2f));
+                Vector3 pA = ZoneCenter(zA) + jitter;
+                Vector3 pB = ZoneCenter(zB) - jitter;
+                SpawnDeer(deerRoot, pA, GetRiverSignedDistance(pA) >= 0f ? 1f : -1f);
+                SpawnDeer(deerRoot, pB, GetRiverSignedDistance(pB) >= 0f ? 1f : -1f);
+            }
         }
 
         private void SpawnDeer(Transform root, Vector3 pos, float preferredBank)

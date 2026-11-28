@@ -87,6 +87,42 @@ namespace SunnySettlers.Core
             return "+40% Dense";
         }
 
+        /// <summary>
+        /// Inverse forest density multiplier for Farms: open sunny fields grow faster, crowded forests shade crops.
+        /// </summary>
+        public static float GetFarmTreeMultiplier(int zoneTreeCount)
+        {
+            if (zoneTreeCount <= 0) return 1.40f;
+            if (zoneTreeCount <= 2) return 1.25f;
+            if (zoneTreeCount <= 4) return 1.05f;
+            if (zoneTreeCount <= 6) return 0.90f;
+            if (zoneTreeCount <= 9) return 0.75f;
+            return 0.60f;
+        }
+
+        public static string FormatFarmTreeBonus(int zoneTreeCount)
+        {
+            if (zoneTreeCount <= 0) return "+40% Open Sun";
+            if (zoneTreeCount <= 2) return "+25% Sunny";
+            if (zoneTreeCount <= 4) return "+5% Clear";
+            if (zoneTreeCount <= 6) return "-10% Shaded";
+            if (zoneTreeCount <= 9) return "-25% Wooded";
+            return "-40% Overgrown";
+        }
+
+        /// <summary>
+        /// Fishing speed multiplier: bridges in the zone disturb the water and reduce catch speed.
+        /// </summary>
+        public static float GetFishingBridgeMultiplier(bool hasBridgeInZone)
+        {
+            return hasBridgeInZone ? 0.70f : 1.00f;
+        }
+
+        public static string FormatFishingModifier(bool hasBridgeInZone)
+        {
+            return hasBridgeInZone ? "-30% Bridge Debuff" : "1.0x Calm Water";
+        }
+
         public const float WorkerMoveSpeed = 4.0f;
         public const float CarrierMoveSpeed = 6.0f;
         public const float HunterStalkRange = 8.0f;
@@ -98,6 +134,8 @@ namespace SunnySettlers.Core
             BuildingType.Woodcutter,
             BuildingType.StoneQuarry,
             BuildingType.HunterLodge,
+            BuildingType.Farm,
+            BuildingType.FishermanHut,
             BuildingType.Barracks,
             BuildingType.DefenseTower
         };
@@ -182,7 +220,7 @@ namespace SunnySettlers.Core
                 {
                     Type = BuildingType.Barracks,
                     DisplayName = "Barracks",
-                    Hotkey = "4",
+                    Hotkey = "6",
                     WoodCost = 3,
                     StoneCost = 2,
                     FoodCost = 0,
@@ -200,7 +238,7 @@ namespace SunnySettlers.Core
                 {
                     Type = BuildingType.DefenseTower,
                     DisplayName = "Defense Tower",
-                    Hotkey = "5",
+                    Hotkey = "7",
                     WoodCost = 2,
                     StoneCost = 3,
                     FoodCost = 0,
@@ -210,6 +248,42 @@ namespace SunnySettlers.Core
                     MaxHp = 180f,
                     CanPlaceOnEnemyLand = true,
                     ShortSummary = "1 per Zone. Fires arrows at invaders! Place in adjacent Neutral/Enemy zone."
+                }
+            },
+            {
+                BuildingType.Farm,
+                new BuildingSpec
+                {
+                    Type = BuildingType.Farm,
+                    DisplayName = "Farm",
+                    Hotkey = "4",
+                    WoodCost = 3,
+                    StoneCost = 1,
+                    FoodCost = 0,
+                    FootprintRadius = 2.7f,
+                    TerritoryRadius = 0f,
+                    BuildWorkSeconds = 7.5f,
+                    MaxHp = 160f,
+                    CanPlaceOnEnemyLand = false,
+                    ShortSummary = "Tends an unlimited fertile field in its home zone for Food. Fewer trees = faster!"
+                }
+            },
+            {
+                BuildingType.FishermanHut,
+                new BuildingSpec
+                {
+                    Type = BuildingType.FishermanHut,
+                    DisplayName = "Fisherman's Hut",
+                    Hotkey = "5",
+                    WoodCost = 2,
+                    StoneCost = 1,
+                    FoodCost = 0,
+                    FootprintRadius = 2.4f,
+                    TerritoryRadius = 0f,
+                    BuildWorkSeconds = 7.0f,
+                    MaxHp = 145f,
+                    CanPlaceOnEnemyLand = false,
+                    ShortSummary = "Catches unlimited river fish in its home zone for Food. Bridges reduce catch speed."
                 }
             }
         };

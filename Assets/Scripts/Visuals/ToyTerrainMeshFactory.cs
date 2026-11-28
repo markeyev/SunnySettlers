@@ -1201,6 +1201,437 @@ namespace SunnySettlers.Visuals
             return mesh;
         }
 
+        /// <summary>
+        /// Builds an anatomical sculpted quadruped deer torso extending along +Z (haunches to chest/withers).
+        /// </summary>
+        public static Mesh CreateSculptedDeerBodyMesh()
+        {
+            const string key = "deer_body_v1";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            // Profiles from rump (-Z) to brisket/chest (+Z): (z, yOffset, halfWidth, halfHeight)
+            float[] zs = { -0.44f, -0.34f, -0.18f, 0.00f, 0.16f, 0.30f, 0.42f };
+            float[] cys = { 0.02f, 0.03f, 0.02f, 0.00f, 0.01f, 0.03f, 0.06f };
+            float[] rxs = { 0.06f, 0.15f, 0.175f, 0.155f, 0.165f, 0.16f, 0.065f };
+            float[] rys = { 0.07f, 0.17f, 0.185f, 0.165f, 0.195f, 0.195f, 0.08f };
+
+            Mesh mesh = BuildZLoftedBodyMesh("M_DeerBody", zs, cys, rxs, rys, 12);
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds an elongated sculpted deer head tapering smoothly from brow/cranium (+Z = -0.12) to snout (+Z = +0.20).
+        /// </summary>
+        public static Mesh CreateSculptedDeerHeadMesh()
+        {
+            const string key = "deer_head_v1";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            float[] zs = { -0.13f, -0.05f, 0.03f, 0.11f, 0.18f, 0.21f };
+            float[] cys = { 0.01f, 0.01f, -0.01f, -0.035f, -0.05f, -0.055f };
+            float[] rxs = { 0.055f, 0.088f, 0.082f, 0.056f, 0.040f, 0.024f };
+            float[] rys = { 0.055f, 0.086f, 0.078f, 0.054f, 0.038f, 0.024f };
+
+            Mesh mesh = BuildZLoftedBodyMesh("M_DeerHead", zs, cys, rxs, rys, 10);
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a gracefully curved, forked stag antler anchored at (0,0,0).
+        /// </summary>
+        public static Mesh CreateDeerAntlerMesh(bool leftSide)
+        {
+            string key = $"deer_antler:{leftSide}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            float sx = leftSide ? -1f : 1f;
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            Vector3[] mainBeam =
+            {
+                new Vector3(0f, 0f, 0f),
+                new Vector3(sx * 0.055f, 0.11f, -0.035f),
+                new Vector3(sx * 0.115f, 0.22f, -0.040f),
+                new Vector3(sx * 0.135f, 0.34f, 0.005f),
+                new Vector3(sx * 0.110f, 0.43f, 0.045f)
+            };
+            AppendTaperedTube(verts, uvs, tris, mainBeam, new[] { 0.019f, 0.015f, 0.013f, 0.010f, 0.004f }, 6);
+
+            Vector3[] browTine =
+            {
+                mainBeam[1],
+                mainBeam[1] + new Vector3(sx * 0.015f, 0.06f, 0.075f),
+                mainBeam[1] + new Vector3(sx * 0.020f, 0.11f, 0.115f)
+            };
+            AppendTaperedTube(verts, uvs, tris, browTine, new[] { 0.012f, 0.009f, 0.003f }, 5);
+
+            Vector3[] upperTine =
+            {
+                mainBeam[2],
+                mainBeam[2] + new Vector3(sx * 0.045f, 0.09f, 0.055f),
+                mainBeam[2] + new Vector3(sx * 0.055f, 0.17f, 0.070f)
+            };
+            AppendTaperedTube(verts, uvs, tris, upperTine, new[] { 0.011f, 0.008f, 0.003f }, 5);
+
+            Mesh mesh = new Mesh { name = $"M_Antler_{leftSide}" };
+            mesh.vertices = verts.ToArray();
+            mesh.triangles = tris.ToArray();
+            mesh.uv = uvs.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a streamlined fusiform fish body extending from tail base (-Z) to snout (+Z), with dorsal & pectoral fins.
+        /// </summary>
+        public static Mesh CreateFishBodyMesh(float length, float height, float width)
+        {
+            string key = $"fish_body:{length:F2}:{height:F2}:{width:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            float hl = length * 0.5f;
+            float hh = height * 0.5f;
+            float hw = width * 0.5f;
+
+            float[] zs = { -hl, -hl * 0.62f, -hl * 0.16f, hl * 0.30f, hl * 0.72f, hl };
+            float[] cys = { 0f, 0f, 0.004f, 0.004f, -0.004f, -0.006f };
+            float[] rxs = { hw * 0.24f, hw * 0.52f, hw * 0.90f, hw, hw * 0.64f, hw * 0.18f };
+            float[] rys = { hh * 0.28f, hh * 0.58f, hh * 0.95f, hh, hh * 0.66f, hh * 0.20f };
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            AppendZLoftedRings(verts, uvs, tris, zs, cys, rxs, rys, 10);
+
+            // Sculpted dorsal fin ridge along top back (separate front/back verts so normals don't cancel)
+            Vector3 df0 = new Vector3(0f, hh * 0.85f, -hl * 0.22f);
+            Vector3 df1 = new Vector3(0f, hh * 0.88f, hl * 0.16f);
+            Vector3 df2 = new Vector3(0f, hh * 1.55f, -hl * 0.18f);
+            Vector3 df3 = new Vector3(0f, hh * 1.40f, hl * 0.04f);
+            int d0 = verts.Count;
+            verts.Add(df0); uvs.Add(new Vector2(0f, 0f));
+            verts.Add(df1); uvs.Add(new Vector2(1f, 0f));
+            verts.Add(df2); uvs.Add(new Vector2(0.2f, 1f));
+            verts.Add(df3); uvs.Add(new Vector2(0.8f, 1f));
+            tris.Add(d0 + 0); tris.Add(d0 + 2); tris.Add(d0 + 3);
+            tris.Add(d0 + 0); tris.Add(d0 + 3); tris.Add(d0 + 1);
+
+            int d1 = verts.Count;
+            verts.Add(df0); uvs.Add(new Vector2(0f, 0f));
+            verts.Add(df1); uvs.Add(new Vector2(1f, 0f));
+            verts.Add(df2); uvs.Add(new Vector2(0.2f, 1f));
+            verts.Add(df3); uvs.Add(new Vector2(0.8f, 1f));
+            tris.Add(d1 + 0); tris.Add(d1 + 3); tris.Add(d1 + 2);
+            tris.Add(d1 + 0); tris.Add(d1 + 1); tris.Add(d1 + 3);
+
+            // Paired pectoral fins flaring outward slightly behind head
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 rootF = new Vector3(side * hw * 0.84f, -hh * 0.25f, hl * 0.34f);
+                Vector3 rootB = new Vector3(side * hw * 0.80f, -hh * 0.32f, hl * 0.12f);
+                Vector3 tipF = new Vector3(side * hw * 1.68f, -hh * 0.42f, hl * 0.08f);
+                Vector3 tipB = new Vector3(side * hw * 1.52f, -hh * 0.48f, -hl * 0.10f);
+
+                int p0 = verts.Count;
+                verts.Add(rootF); uvs.Add(new Vector2(0f, 0f));
+                verts.Add(rootB); uvs.Add(new Vector2(1f, 0f));
+                verts.Add(tipF); uvs.Add(new Vector2(0.2f, 1f));
+                verts.Add(tipB); uvs.Add(new Vector2(0.8f, 1f));
+                tris.Add(p0 + 0); tris.Add(p0 + 2); tris.Add(p0 + 3);
+                tris.Add(p0 + 0); tris.Add(p0 + 3); tris.Add(p0 + 1);
+
+                int p1 = verts.Count;
+                verts.Add(rootF); uvs.Add(new Vector2(0f, 0f));
+                verts.Add(rootB); uvs.Add(new Vector2(1f, 0f));
+                verts.Add(tipF); uvs.Add(new Vector2(0.2f, 1f));
+                verts.Add(tipB); uvs.Add(new Vector2(0.8f, 1f));
+                tris.Add(p1 + 0); tris.Add(p1 + 3); tris.Add(p1 + 2);
+                tris.Add(p1 + 0); tris.Add(p1 + 1); tris.Add(p1 + 3);
+            }
+
+            Mesh mesh = new Mesh { name = $"M_FishBody_{length:F2}" };
+            mesh.vertices = verts.ToArray();
+            mesh.triangles = tris.ToArray();
+            mesh.uv = uvs.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a forked crescent caudal tail fin pivoted at (0,0,0) and trailing along -Z for wag animation.
+        /// </summary>
+        public static Mesh CreateFishTailFinMesh(float size)
+        {
+            string key = $"fish_tail:{size:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            Vector3 baseTop = new Vector3(0f, size * 0.22f, 0f);
+            Vector3 baseBot = new Vector3(0f, -size * 0.22f, 0f);
+            Vector3 forkMid = new Vector3(0f, 0f, -size * 0.48f);
+            Vector3 tipTop = new Vector3(0f, size * 0.62f, -size * 0.92f);
+            Vector3 tipBot = new Vector3(0f, -size * 0.62f, -size * 0.92f);
+
+            // Double-sided fin
+            Vector3[] verts =
+            {
+                baseTop, baseBot, forkMid, tipTop, tipBot,
+                baseTop, baseBot, forkMid, tipTop, tipBot
+            };
+            Vector2[] uvs =
+            {
+                new Vector2(0f, 1f), new Vector2(0f, 0f), new Vector2(0.6f, 0.5f), new Vector2(1f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 1f), new Vector2(0f, 0f), new Vector2(0.6f, 0.5f), new Vector2(1f, 1f), new Vector2(1f, 0f)
+            };
+            int[] tris =
+            {
+                0, 3, 2,  0, 2, 1,  1, 2, 4,
+                5, 7, 8,  5, 6, 7,  6, 9, 7
+            };
+
+            Mesh mesh = new Mesh { name = $"M_FishTail_{size:F2}" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a batched double-sided golden wheat crop field arranged along tilled rows with fuller nodding ears.
+        /// </summary>
+        public static Mesh CreateBatchedWheatFieldMesh(int seed, float halfWidth, float halfDepth, int rowCount, int stalksPerRow)
+        {
+            string key = $"wheat:{seed}:{halfWidth:F2}:{halfDepth:F2}:{rowCount}:{stalksPerRow}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            int clusters = rowCount * stalksPerRow * 2;
+            int vertsPerStalk = 12; // 6 front + 6 back (stem + plump grain ear)
+            Vector3[] verts = new Vector3[clusters * vertsPerStalk];
+            Vector2[] uvs = new Vector2[clusters * vertsPerStalk];
+            int[] tris = new int[clusters * 24];
+
+            int vi = 0;
+            int ti = 0;
+
+            for (int r = 0; r < rowCount; r++)
+            {
+                float zBase = Mathf.Lerp(-halfDepth, halfDepth, (r + 0.5f) / rowCount);
+                for (int c = 0; c < stalksPerRow; c++)
+                {
+                    float xBase = Mathf.Lerp(-halfWidth, halfWidth, (c + 0.5f) / stalksPerRow);
+                    for (int sub = 0; sub < 2; sub++)
+                    {
+                        int salt = r * 73 + c * 19 + sub * 7;
+                        Vector3 pos = new Vector3(
+                            xBase + HashSigned(seed, salt + 1) * 0.24f,
+                            0f,
+                            zBase + HashSigned(seed, salt + 2) * 0.16f);
+
+                        float yaw = HashFloat(seed, salt + 3) * Mathf.PI * 2f;
+                        Vector3 leanDir = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
+                        Vector3 sideDir = new Vector3(-leanDir.z, 0f, leanDir.x);
+
+                        float stalkH = 0.62f + HashFloat(seed, salt + 4) * 0.22f;
+                        float earStart = stalkH * 0.66f;
+                        float lean = 0.10f + HashFloat(seed, salt + 5) * 0.10f;
+                        float stemW = 0.032f;
+                        float earW = 0.068f;
+
+                        Vector3 vBL = pos - sideDir * stemW;
+                        Vector3 vBR = pos + sideDir * stemW;
+                        Vector3 vML = pos + leanDir * (lean * 0.45f) - sideDir * earW + Vector3.up * earStart;
+                        Vector3 vMR = pos + leanDir * (lean * 0.45f) + sideDir * earW + Vector3.up * earStart;
+                        Vector3 vTip = pos + leanDir * lean + Vector3.up * stalkH;
+                        Vector3 vAwns = pos + leanDir * (lean * 1.18f) + Vector3.up * (stalkH + 0.08f);
+
+                        Vector2 uvBL = new Vector2(0f, 0f), uvBR = new Vector2(1f, 0f);
+                        Vector2 uvML = new Vector2(0f, 0.58f), uvMR = new Vector2(1f, 0.58f);
+                        Vector2 uvTip = new Vector2(0.5f, 0.94f), uvAwns = new Vector2(0.5f, 1.0f);
+
+                        int f0 = vi;
+                        verts[vi] = vBL; uvs[vi++] = uvBL;
+                        verts[vi] = vBR; uvs[vi++] = uvBR;
+                        verts[vi] = vML; uvs[vi++] = uvML;
+                        verts[vi] = vMR; uvs[vi++] = uvMR;
+                        verts[vi] = vTip; uvs[vi++] = uvTip;
+                        verts[vi] = vAwns; uvs[vi++] = uvAwns;
+
+                        tris[ti++] = f0 + 0; tris[ti++] = f0 + 2; tris[ti++] = f0 + 3;
+                        tris[ti++] = f0 + 0; tris[ti++] = f0 + 3; tris[ti++] = f0 + 1;
+                        tris[ti++] = f0 + 2; tris[ti++] = f0 + 4; tris[ti++] = f0 + 3;
+                        tris[ti++] = f0 + 4; tris[ti++] = f0 + 5; tris[ti++] = f0 + 3;
+
+                        int b0 = vi;
+                        verts[vi] = vBL; uvs[vi++] = uvBL;
+                        verts[vi] = vBR; uvs[vi++] = uvBR;
+                        verts[vi] = vML; uvs[vi++] = uvML;
+                        verts[vi] = vMR; uvs[vi++] = uvMR;
+                        verts[vi] = vTip; uvs[vi++] = uvTip;
+                        verts[vi] = vAwns; uvs[vi++] = uvAwns;
+
+                        tris[ti++] = b0 + 0; tris[ti++] = b0 + 3; tris[ti++] = b0 + 2;
+                        tris[ti++] = b0 + 0; tris[ti++] = b0 + 1; tris[ti++] = b0 + 3;
+                        tris[ti++] = b0 + 2; tris[ti++] = b0 + 3; tris[ti++] = b0 + 4;
+                        tris[ti++] = b0 + 4; tris[ti++] = b0 + 3; tris[ti++] = b0 + 5;
+                    }
+                }
+            }
+
+            Mesh mesh = new Mesh { name = $"M_BatchedWheat_{seed}" };
+            if (verts.Length > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        private static Mesh BuildZLoftedBodyMesh(string meshName, float[] zs, float[] cys, float[] rxs, float[] rys, int radialSegs)
+        {
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            AppendZLoftedRings(verts, uvs, tris, zs, cys, rxs, rys, radialSegs);
+            Mesh mesh = new Mesh { name = meshName };
+            mesh.vertices = verts.ToArray();
+            mesh.triangles = tris.ToArray();
+            mesh.uv = uvs.ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AppendZLoftedRings(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<int> tris,
+            float[] zs,
+            float[] cys,
+            float[] rxs,
+            float[] rys,
+            int radialSegs)
+        {
+            int startVert = verts.Count;
+            int rings = zs.Length;
+            int ringVerts = radialSegs + 1;
+            float zMin = zs[0];
+            float zSpan = Mathf.Max(0.01f, zs[rings - 1] - zMin);
+
+            for (int r = 0; r < rings; r++)
+            {
+                float vCoord = (zs[r] - zMin) / zSpan;
+                for (int s = 0; s <= radialSegs; s++)
+                {
+                    float uCoord = s / (float)radialSegs;
+                    float theta = uCoord * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(theta) * rxs[r], cys[r] + Mathf.Sin(theta) * rys[r], zs[r]));
+                    uvs.Add(new Vector2(uCoord, vCoord));
+                }
+            }
+
+            int backCenter = verts.Count;
+            verts.Add(new Vector3(0f, cys[0], zs[0]));
+            uvs.Add(new Vector2(0.5f, 0f));
+
+            int frontCenter = verts.Count;
+            verts.Add(new Vector3(0f, cys[rings - 1], zs[rings - 1]));
+            uvs.Add(new Vector2(0.5f, 1f));
+
+            for (int r = 0; r < rings - 1; r++)
+            {
+                int row0 = startVert + r * ringVerts;
+                int row1 = startVert + (r + 1) * ringVerts;
+                for (int s = 0; s < radialSegs; s++)
+                {
+                    int v00 = row0 + s, v10 = row0 + s + 1;
+                    int v01 = row1 + s, v11 = row1 + s + 1;
+                    // Outward normals along +Z axis in left-handed Unity space
+                    tris.Add(v00); tris.Add(v11); tris.Add(v01);
+                    tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                }
+            }
+
+            int frontRow = startVert + (rings - 1) * ringVerts;
+            for (int s = 0; s < radialSegs; s++)
+            {
+                tris.Add(backCenter); tris.Add(startVert + s + 1); tris.Add(startVert + s);
+                tris.Add(frontCenter); tris.Add(frontRow + s); tris.Add(frontRow + s + 1);
+            }
+        }
+
+        private static void AppendTaperedTube(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<int> tris,
+            Vector3[] points,
+            float[] radii,
+            int radialSegs)
+        {
+            int startVert = verts.Count;
+            int count = points.Length;
+            int ringVerts = radialSegs + 1;
+
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 fwd = i == 0 ? points[1] - points[0] : (i == count - 1 ? points[i] - points[i - 1] : points[i + 1] - points[i - 1]);
+                if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.up;
+                fwd.Normalize();
+                Vector3 refUp = Mathf.Abs(Vector3.Dot(fwd, Vector3.right)) < 0.9f ? Vector3.right : Vector3.forward;
+                Vector3 sideA = Vector3.Cross(fwd, refUp).normalized;
+                Vector3 sideB = Vector3.Cross(fwd, sideA).normalized;
+
+                float vCoord = i / (float)Mathf.Max(1, count - 1);
+                for (int s = 0; s <= radialSegs; s++)
+                {
+                    float uCoord = s / (float)radialSegs;
+                    float theta = uCoord * Mathf.PI * 2f;
+                    Vector3 offset = (sideA * Mathf.Cos(theta) + sideB * Mathf.Sin(theta)) * radii[i];
+                    verts.Add(points[i] + offset);
+                    uvs.Add(new Vector2(uCoord, vCoord));
+                }
+            }
+
+            int startCenter = verts.Count;
+            verts.Add(points[0]);
+            uvs.Add(new Vector2(0.5f, 0f));
+
+            int endCenter = verts.Count;
+            verts.Add(points[count - 1]);
+            uvs.Add(new Vector2(0.5f, 1f));
+
+            for (int i = 0; i < count - 1; i++)
+            {
+                int row0 = startVert + i * ringVerts;
+                int row1 = startVert + (i + 1) * ringVerts;
+                for (int s = 0; s < radialSegs; s++)
+                {
+                    int v00 = row0 + s, v10 = row0 + s + 1;
+                    int v01 = row1 + s, v11 = row1 + s + 1;
+                    tris.Add(v00); tris.Add(v11); tris.Add(v01);
+                    tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                }
+            }
+
+            int endRow = startVert + (count - 1) * ringVerts;
+            for (int s = 0; s < radialSegs; s++)
+            {
+                tris.Add(startCenter); tris.Add(startVert + s + 1); tris.Add(startVert + s);
+                tris.Add(endCenter); tris.Add(endRow + s); tris.Add(endRow + s + 1);
+            }
+        }
+
         private static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
         {
             float t2 = t * t;

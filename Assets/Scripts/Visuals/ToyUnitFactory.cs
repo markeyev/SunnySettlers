@@ -23,6 +23,9 @@ namespace SunnySettlers.Visuals
         public GameObject BowObj;
         public GameObject SwordObj;
         public GameObject ShieldObj;
+        public GameObject ScytheObj;
+        public GameObject FishingRodObj;
+        public GameObject FishingLineObj;
 
         public GameObject WoodcutterHat;
         public GameObject StonemasonHat;
@@ -30,6 +33,8 @@ namespace SunnySettlers.Visuals
         public GameObject CarriedLog;
         public GameObject CarriedStone;
         public GameObject CarriedFood;
+        public GameObject CarriedWheat;
+        public GameObject CarriedFish;
     }
 
     /// <summary>
@@ -117,17 +122,33 @@ namespace SunnySettlers.Visuals
                 case UnitType.Soldier:
                     BuildSoldierKit(rig, teamColor, teamLight, steelMat, goldMat, woodMat);
                     break;
+                case UnitType.Farmer:
+                    BuildFarmerKit(rig, teamColor, woodMat, darkWoodMat, steelMat, leatherMat);
+                    break;
+                case UnitType.Fisherman:
+                    BuildFishermanKit(rig, woodMat, darkWoodMat, leatherMat);
+                    break;
             }
 
             return rig;
         }
 
-        public static void SetCarriedVisual(ToyUnitRig rig, ResourceType? resource)
+        public static void SetCarriedVisual(ToyUnitRig rig, ResourceType? resource, UnitType carrierType = UnitType.Carrier)
         {
             if (rig == null) return;
             if (rig.CarriedLog != null) rig.CarriedLog.SetActive(resource == ResourceType.Wood);
             if (rig.CarriedStone != null) rig.CarriedStone.SetActive(resource == ResourceType.Stone);
-            if (rig.CarriedFood != null) rig.CarriedFood.SetActive(resource == ResourceType.Food);
+            if (rig.CarriedFood != null) rig.CarriedFood.SetActive(resource == ResourceType.Food && carrierType != UnitType.Farmer && carrierType != UnitType.Fisherman);
+            if (rig.CarriedWheat != null) rig.CarriedWheat.SetActive(resource == ResourceType.Food && carrierType == UnitType.Farmer);
+            if (rig.CarriedFish != null) rig.CarriedFish.SetActive(resource == ResourceType.Food && carrierType == UnitType.Fisherman);
+        }
+
+        public static void SetFishingLineActive(ToyUnitRig rig, bool active)
+        {
+            if (rig != null && rig.FishingLineObj != null)
+            {
+                rig.FishingLineObj.SetActive(active);
+            }
         }
 
         public static void SetGathererKit(ToyUnitRig rig, GathererRole role)
@@ -170,6 +191,22 @@ namespace SunnySettlers.Visuals
             ToyBuildingFactory.AddPart(food.transform, PrimitiveType.Sphere, "Meat", new Vector3(0f, 0.14f, 0f), new Vector3(0.24f, 0.16f, 0.20f), Vector3.zero, Palette.GetLit("Meat", Palette.MeatCoral, 0.35f, 0f));
             food.SetActive(false);
             rig.CarriedFood = food;
+
+            // Golden wheat sheaf for Farmers
+            var wheat = new GameObject("CarriedWheat");
+            wheat.transform.SetParent(rig.CarryAnchor, false);
+            ToyBuildingFactory.AddPart(wheat.transform, PrimitiveType.Cylinder, "WheatBundle", Vector3.zero, new Vector3(0.22f, 0.30f, 0.22f), new Vector3(0f, 0f, 90f), Palette.GetLit("CarryWheat", Palette.WheatGold, 0.2f, 0f, "cloth"));
+            ToyBuildingFactory.AddPart(wheat.transform, PrimitiveType.Cylinder, "BindCord", Vector3.zero, new Vector3(0.24f, 0.05f, 0.24f), new Vector3(0f, 0f, 90f), Palette.GetLit("BindCord", Palette.TimberDark, 0.2f, 0f));
+            wheat.SetActive(false);
+            rig.CarriedWheat = wheat;
+
+            // Fresh silver-blue river fish for Fishermen
+            var fish = new GameObject("CarriedFish");
+            fish.transform.SetParent(rig.CarryAnchor, false);
+            ToyTerrainMeshFactory.CreateMeshObject(fish.transform, "FishBody", ToyTerrainMeshFactory.CreateFishBodyMesh(0.46f, 0.16f, 0.11f), Vector3.zero, Quaternion.Euler(0f, 90f, 0f), Palette.GetLit("CarryFish", Palette.FishSilverBlue, 0.6f, 0.12f));
+            ToyTerrainMeshFactory.CreateMeshObject(fish.transform, "FishTail", ToyTerrainMeshFactory.CreateFishTailFinMesh(0.14f), new Vector3(-0.22f, 0f, 0f), Quaternion.Euler(0f, 90f, 0f), Palette.GetLit("CarryFishFin", Palette.FishCoralFin, 0.35f, 0f));
+            fish.SetActive(false);
+            rig.CarriedFish = fish;
         }
 
         private static void BuildCarrierKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material darkWoodMat)
@@ -299,6 +336,56 @@ namespace SunnySettlers.Visuals
             ToyBuildingFactory.AddPart(sword.transform, PrimitiveType.Cube, "Crossguard", new Vector3(0f, 0f, 0.10f), new Vector3(0.22f, 0.06f, 0.06f), Vector3.zero, goldMat);
             ToyBuildingFactory.AddPart(sword.transform, PrimitiveType.Cube, "Blade", new Vector3(0f, 0f, 0.36f), new Vector3(0.05f, 0.10f, 0.48f), Vector3.zero, steelMat);
             rig.SwordObj = sword;
+        }
+
+        private static void BuildFarmerKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material darkWoodMat, Material steelMat, Material leatherMat)
+        {
+            Material strawMat = Palette.GetLit("FarmerStrawHat", Palette.WheatGold, 0.20f, 0f, "cloth");
+            Material apronMat = Palette.GetLit("FarmerApron", Palette.PlasterCream, 0.22f, 0f, "cloth");
+            Material bandMat = Palette.GetLit("FarmerBand", teamColor, 0.25f, 0f);
+
+            // Wide straw harvest hat + rustic linen overalls
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "StrawBrim", new Vector3(0f, 0.31f, 0f), new Vector3(0.62f, 0.03f, 0.62f), new Vector3(-6f, 0f, 0f), strawMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "StrawCrown", new Vector3(0f, 0.38f, -0.01f), new Vector3(0.34f, 0.09f, 0.34f), new Vector3(-6f, 0f, 0f), strawMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "StrawBand", new Vector3(0f, 0.34f, 0f), new Vector3(0.36f, 0.03f, 0.36f), new Vector3(-6f, 0f, 0f), bandMat);
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "FarmerApron", new Vector3(0f, 0.18f, 0.18f), new Vector3(0.28f, 0.36f, 0.05f), Vector3.zero, apronMat);
+
+            // Long harvest scythe in right hand
+            var scythe = new GameObject("ScytheObj");
+            scythe.transform.SetParent(rig.RightArm, false);
+            scythe.transform.localPosition = new Vector3(0f, -0.28f, 0.08f);
+            ToyBuildingFactory.AddPart(scythe.transform, PrimitiveType.Cylinder, "Snath", new Vector3(0f, 0.10f, 0.22f), new Vector3(0.05f, 0.48f, 0.05f), new Vector3(84f, 0f, 0f), woodMat);
+            ToyBuildingFactory.AddPart(scythe.transform, PrimitiveType.Cube, "ScytheBlade", new Vector3(-0.18f, 0.16f, 0.64f), new Vector3(0.42f, 0.04f, 0.11f), new Vector3(0f, -18f, 0f), steelMat);
+            rig.ScytheObj = scythe;
+        }
+
+        private static void BuildFishermanKit(ToyUnitRig rig, Material woodMat, Material darkWoodMat, Material leatherMat)
+        {
+            Material oilskinMat = Palette.GetLit("FishermanOilskin", Palette.FishermanOilskin, 0.34f, 0f, "cloth");
+            Material stringMat = Palette.GetLit("FishingString", Palette.SailWhite, 0.2f, 0f);
+            Material bobberMat = Palette.GetLit("FishingBobber", Palette.TeamRed, 0.45f, 0f);
+
+            // Classic sloped sou'wester fisherman hat + back wicker creel basket
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "OilskinBrim", new Vector3(0f, 0.30f, -0.02f), new Vector3(0.50f, 0.03f, 0.54f), new Vector3(-12f, 0f, 0f), oilskinMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "OilskinCrown", new Vector3(0f, 0.33f, 0f), new Vector3(0.36f, 0.20f, 0.36f), Vector3.zero, oilskinMat);
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "CreelBasket", new Vector3(0f, 0.24f, -0.22f), new Vector3(0.30f, 0.28f, 0.18f), Vector3.zero, woodMat);
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "CreelLid", new Vector3(0f, 0.39f, -0.22f), new Vector3(0.32f, 0.06f, 0.20f), Vector3.zero, leatherMat);
+
+            // Tapered bamboo fishing rod in right hand + toggleable line & red-and-white float bobber
+            var rod = new GameObject("FishingRodObj");
+            rod.transform.SetParent(rig.RightArm, false);
+            rod.transform.localPosition = new Vector3(0f, -0.28f, 0.08f);
+            ToyBuildingFactory.AddPart(rod.transform, PrimitiveType.Cylinder, "RodGrip", new Vector3(0f, 0.04f, 0.18f), new Vector3(0.055f, 0.20f, 0.055f), new Vector3(72f, 0f, 0f), darkWoodMat);
+            ToyBuildingFactory.AddPart(rod.transform, PrimitiveType.Cylinder, "RodShaft", new Vector3(0f, 0.24f, 0.68f), new Vector3(0.032f, 0.56f, 0.032f), new Vector3(72f, 0f, 0f), woodMat);
+            rig.FishingRodObj = rod;
+
+            var line = new GameObject("FishingLineObj");
+            line.transform.SetParent(rod.transform, false);
+            line.transform.localPosition = new Vector3(0f, 0.42f, 1.22f);
+            ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Cylinder, "Line", new Vector3(0f, -0.45f, 0f), new Vector3(0.015f, 0.46f, 0.015f), Vector3.zero, stringMat);
+            ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Sphere, "BobberTop", new Vector3(0f, -0.90f, 0f), Vector3.one * 0.09f, Vector3.zero, bobberMat);
+            line.SetActive(false);
+            rig.FishingLineObj = line;
         }
 
         private static Transform CreateJoint(Transform parent, string name, Vector3 localPos)

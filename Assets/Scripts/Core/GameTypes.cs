@@ -17,7 +17,7 @@ namespace SunnySettlers.Core
     }
 
     /// <summary>
-    /// Starting Town Hall plus 5 buildable house types.
+    /// Starting Town Hall plus 7 buildable house types.
     /// </summary>
     public enum BuildingType
     {
@@ -26,11 +26,13 @@ namespace SunnySettlers.Core
         StoneQuarry = 2,
         HunterLodge = 3,
         Barracks = 4,
-        DefenseTower = 5
+        DefenseTower = 5,
+        Farm = 6,
+        FishermanHut = 7
     }
 
     /// <summary>
-    /// 5 distinct autonomous unit types.
+    /// 7 distinct autonomous unit types.
     /// </summary>
     public enum UnitType
     {
@@ -38,7 +40,9 @@ namespace SunnySettlers.Core
         Builder = 1,
         Gatherer = 2,
         Hunter = 3,
-        Soldier = 4
+        Soldier = 4,
+        Farmer = 5,
+        Fisherman = 6
     }
 
     public enum GathererRole
@@ -71,7 +75,11 @@ namespace SunnySettlers.Core
         CombatSlash = 10,
         CombatParry = 11,
         Cheer = 12,
-        Die = 13
+        Die = 13,
+        FarmWork = 14,
+        FishCast = 15,
+        FishWait = 16,
+        FishReel = 17
     }
 
     public enum GameState

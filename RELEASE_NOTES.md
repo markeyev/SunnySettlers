@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.12.0 (2026-11-28)
+### Gameplay, Ecology & Visuals — Fish Shoals, Fertile Fields, Farms, Fishermen & Realistic Deer
+- **Sparse Deer, Rare Fish Shoals & Rare Fertile Wheat Fields (`DioramaWorldBuilder.cs`, `MAP_GENERATION_BALANCE.md`)**:
+  - Kept `2` starter Deer in each Heartland (`(0,0)` & `(4,4)`) while limiting wild Deer across the island to `2–4` random neutral zones (`BlueSideDeer == RedSideDeer`).
+  - Added `2–4` rare unlimited **River Fish Shoals** (`FishShoalNode.cs`) with animated swimming & leaping silver/gold fish and surface ripples along river channels.
+  - Added `2–4` rare unlimited **Fertile Wheat Fields** (`FertileFieldNode.cs`) in `180°`-mirrored riverless, stoneless zones featuring plowed dark loam, split-rail fences, and swaying wheat rows.
+- **New Buildings, Workers, Animations & Gathering Modifiers (`GameConfig.cs`, `GameTypes.cs`, `SettlerUnit.cs`, `ToyBuildingFactory.cs`, `ToyUnitFactory.cs`, `ToyUnitAnimator.cs`, `ToyAudioManager.cs`)**:
+  - `[4] Farm` (`3W 1S`): Trains an autonomous **Farmer** (straw hat + scythe + crop-sweeping harvest animation + Farm swish SFX + wheat cargo) tending unlimited crops; speed scales inversely with zone trees (`+40% Open Sun` at `0` trees down to `-40% Overgrown` at `>= 10` trees).
+  - `[5] Fisherman's Hut` (`2W 1S`): Trains an autonomous **Fisherman** (oilskin hat + creel + fishing rod & animated bobber line + `FishCast -> FishWait -> FishReel` sequence + river splash SFX + fish cargo) catching unlimited river fish from dry banks; zones containing a bridge apply a `-30% Bridge Debuff` (`0.70x`).
+  - Updated hotkeys (`[6] Barracks`, `[7] Defense Tower`), expanded the bottom Build Dock to 8 balanced cards (`GameShellUI.cs`, `ToyIconGenerator.cs`), updated AI expansion/food logic (`EnemyAIController.cs`), and added hover inspection tooltips & `!` alert checks (`BuildPlacementController.cs`, `SettlementDirector.cs`).
+- **Upgraded Wildlife & River Visuals (`WildlifeAgent.cs`, `ToyTerrainMeshFactory.cs`, `Palette.cs`)**:
+  - Rebuilt Deer into sculpted anatomical stags (curved forked antlers) and sleek does with elongated muzzles, cupped twitching ears, dorsal coat shading, white rump patches, and slim jointed hooves.
+  - Built fusiform fish meshes with dorsal/pectoral fins, animated forked tail fins, and glare-free river surface shimmer.
+
 ## v0.11.0 (2026-11-28)
 ### Gameplay & UI — Forest Density Modifiers, World Hover Inspector & Resource Alerts
 - **Forest Density Speed Buff/Debuff (`GameConfig.cs`, `SettlerUnit.cs`, `WildlifeAgent.cs`, `SettlementDirector.cs`)**:

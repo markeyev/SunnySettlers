@@ -59,6 +59,12 @@ namespace SunnySettlers.Gameplay
         private WildlifeAgent _huntTarget;
         private bool _arrowShotFired;
 
+        // Farmer & Fisherman job state
+        private FertileFieldNode _fieldTarget;
+        private int _fieldSpotIndex;
+        private FishShoalNode _fishTarget;
+        private int _fishingStage; // 0=cast, 1=wait, 2=reel
+
         // Soldier combat state
         private SettlerUnit _combatEnemy;
         private int _unitSeed;
@@ -156,6 +162,8 @@ namespace SunnySettlers.Gameplay
                 case UnitType.Gatherer: UpdateGatherer(dt); break;
                 case UnitType.Hunter: UpdateHunter(dt); break;
                 case UnitType.Soldier: UpdateSoldier(dt); break;
+                case UnitType.Farmer: UpdateFarmer(dt); break;
+                case UnitType.Fisherman: UpdateFisherman(dt); break;
             }
         }
 
@@ -557,6 +565,187 @@ namespace SunnySettlers.Gameplay
             }
         }
 
+        private void UpdateFarmer(float dt)
+        {
+            if (HomeBuilding == null || HomeBuilding.IsDestroyed || HomeBuilding.State != BuildingState.Complete)
+            {
+                _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            float farmMult = _director.GetZoneFarmSpeedMultiplier(HomeBuilding.ZoneCoord);
+            float walkSpeed = GameConfig.WorkerMoveSpeed * Mathf.Lerp(0.86f, 1.16f, (farmMult - 0.60f) / 0.80f);
+
+            if (_phase == SubPhase.Idle)
+            {
+                _fieldTarget = _director.FindFertileFieldInHomeZone(Owner, HomeBuilding.ZoneCoord);
+                if (_fieldTarget != null)
+                {
+                    _moveTarget = _fieldTarget.GetWorkPoint(_fieldSpotIndex);
+                    _fieldSpotIndex = (_fieldSpotIndex + 1) % 6;
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+                WanderNear(HomeBuilding.GetFrontEntryPoint(), 2.2f, dt);
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (_fieldTarget == null || _director.Territory.GetZoneOwner(HomeBuilding.ZoneCoord) != Owner)
+                {
+                    _fieldTarget = null;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+                if (MoveTowards(_moveTarget, walkSpeed, dt, UnitActionAnim.Walk))
+                {
+                    _phase = SubPhase.PerformAction;
+                    _jobTimer = 0f;
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.PerformAction)
+            {
+                if (_fieldTarget == null || _director.Territory.GetZoneOwner(HomeBuilding.ZoneCoord) != Owner)
+                {
+                    _fieldTarget = null;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                FaceTarget(_fieldTarget.Center, dt);
+                _anim.SetAction(UnitActionAnim.FarmWork);
+                _jobTimer += dt;
+
+                float harvestDuration = 6.2f / farmMult;
+                if (_jobTimer >= harvestDuration)
+                {
+                    ToyUnitFactory.SetCarriedVisual(_rig, ResourceType.Food, UnitType.Farmer);
+                    _phase = SubPhase.ReturnHome;
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.ReturnHome)
+            {
+                if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), walkSpeed * 0.90f, dt, UnitActionAnim.Carry))
+                {
+                    _director.DepositToKingdom(Owner, ResourceType.Food, 2);
+                    HomeBuilding.AddProducedOutput(1);
+                    ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
+                    ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Farmer);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.WheatGold, 0.85f);
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
+        private void UpdateFisherman(float dt)
+        {
+            if (HomeBuilding == null || HomeBuilding.IsDestroyed || HomeBuilding.State != BuildingState.Complete)
+            {
+                ToyUnitFactory.SetFishingLineActive(_rig, false);
+                _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            float fishMult = _director.GetZoneFishingSpeedMultiplier(HomeBuilding.ZoneCoord);
+            float walkSpeed = GameConfig.WorkerMoveSpeed;
+
+            if (_phase == SubPhase.Idle)
+            {
+                ToyUnitFactory.SetFishingLineActive(_rig, false);
+                _fishTarget = _director.FindFishShoalInHomeZone(Owner, HomeBuilding.ZoneCoord);
+                if (_fishTarget != null)
+                {
+                    _moveTarget = _fishTarget.GetBestBankSpot(HomeBuilding.transform.position, _director.World);
+                    _fishingStage = 0;
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+                WanderNear(HomeBuilding.GetFrontEntryPoint(), 2.2f, dt);
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (_fishTarget == null || _director.Territory.GetZoneOwner(HomeBuilding.ZoneCoord) != Owner)
+                {
+                    _fishTarget = null;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+                if (MoveTowards(_moveTarget, walkSpeed, dt, UnitActionAnim.Walk))
+                {
+                    _phase = SubPhase.PerformAction;
+                    _fishingStage = 0;
+                    _jobTimer = 0f;
+                    ToyUnitFactory.SetFishingLineActive(_rig, true);
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.PerformAction)
+            {
+                if (_fishTarget == null || _director.Territory.GetZoneOwner(HomeBuilding.ZoneCoord) != Owner)
+                {
+                    ToyUnitFactory.SetFishingLineActive(_rig, false);
+                    _fishTarget = null;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                FaceTarget(_fishTarget.WaterCenter, dt);
+                _jobTimer += dt;
+
+                float waitDuration = 5.2f / fishMult;
+                if (_fishingStage == 0)
+                {
+                    _anim.SetAction(UnitActionAnim.FishCast);
+                    if (_jobTimer >= 0.72f)
+                    {
+                        _fishingStage = 1;
+                        _jobTimer = 0f;
+                    }
+                }
+                else if (_fishingStage == 1)
+                {
+                    _anim.SetAction(UnitActionAnim.FishWait);
+                    if (_jobTimer >= waitDuration)
+                    {
+                        _fishingStage = 2;
+                        _jobTimer = 0f;
+                    }
+                }
+                else
+                {
+                    _anim.SetAction(UnitActionAnim.FishReel);
+                    if (_jobTimer >= 0.90f)
+                    {
+                        ToyUnitFactory.SetFishingLineActive(_rig, false);
+                        ToyUnitFactory.SetCarriedVisual(_rig, ResourceType.Food, UnitType.Fisherman);
+                        _phase = SubPhase.ReturnHome;
+                    }
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.ReturnHome)
+            {
+                if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), walkSpeed * 0.90f, dt, UnitActionAnim.Carry))
+                {
+                    _director.DepositToKingdom(Owner, ResourceType.Food, 2);
+                    HomeBuilding.AddProducedOutput(1);
+                    ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
+                    ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Fisherman);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.FishSilverBlue, 0.85f);
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
         private void UpdateSoldier(float dt)
         {
             // Clean finished assault reference
@@ -690,6 +879,15 @@ namespace SunnySettlers.Gameplay
                 case UnitActionAnim.MineStone:
                     ToyAudioManager.Instance?.PlayPickaxe(transform.position);
                     if (_gatherNode != null) _gatherNode.HitVisualFeedback(transform.position);
+                    break;
+                case UnitActionAnim.FarmWork:
+                    ToyAudioManager.Instance?.PlayFarmSwish(transform.position);
+                    FloatingFeedback.SpawnBurst(transform.position + transform.forward * 0.6f + Vector3.up * 0.4f, Palette.WheatGold, 6, 2.4f, 0.10f);
+                    break;
+                case UnitActionAnim.FishCast:
+                case UnitActionAnim.FishReel:
+                    ToyAudioManager.Instance?.PlayWaterSplash(transform.position);
+                    if (_fishTarget != null) _fishTarget.TriggerSplash(transform.position);
                     break;
             }
         }

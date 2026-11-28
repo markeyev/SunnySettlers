@@ -84,6 +84,10 @@ namespace SunnySettlers.World
             return total;
         }
 
+        public int CountFishShoalsInZone(Vector2Int zone) => _world != null ? _world.CountFishShoalsInZone(zone) : 0;
+        public int CountFertileFieldsInZone(Vector2Int zone) => _world != null ? _world.CountFertileFieldsInZone(zone) : 0;
+        public bool HasBridgeInZone(Vector2Int zone) => _world != null && _world.HasBridgeInZone(zone);
+
         public Vector2Int WorldToZone(Vector3 worldPos)
         {
             int gx = Mathf.FloorToInt((worldPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize);
@@ -278,6 +282,16 @@ namespace SunnySettlers.World
                         if (type == BuildingType.HunterLodge && CountWildlifeInZone(zone) <= 0)
                         {
                             reason = $"No Deer in Zone ({zone.x},{zone.y})! Build in a zone with wildlife.";
+                            return false;
+                        }
+                        if (type == BuildingType.Farm && CountFertileFieldsInZone(zone) <= 0)
+                        {
+                            reason = $"No Fertile Field in Zone ({zone.x},{zone.y})! Build in a zone with golden crop fields.";
+                            return false;
+                        }
+                        if (type == BuildingType.FishermanHut && CountFishShoalsInZone(zone) <= 0)
+                        {
+                            reason = $"No Fish Shoal in Zone ({zone.x},{zone.y})! Build in a river zone with fish.";
                             return false;
                         }
                     }

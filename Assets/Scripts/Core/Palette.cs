@@ -79,6 +79,24 @@ namespace SunnySettlers.Core
         public static readonly Color DeerTan = Hex("#C88E56");
         public static readonly Color DeerBelly = Hex("#F2DFC4");
         public static readonly Color AntlerIvory = Hex("#E8D5B7");
+        public static readonly Color DeerCoatRich = Hex("#B87642");
+        public static readonly Color DeerBackDark = Hex("#8C542B");
+        public static readonly Color DeerCream = Hex("#F0DEC2");
+        public static readonly Color DeerMuzzleDark = Hex("#3A2A20");
+        public static readonly Color AntlerBone = Hex("#D8C7A8");
+
+        // Fish, Farms & Coastal Vocations
+        public static readonly Color FishSilverBlue = Hex("#6EA8C4");
+        public static readonly Color FishBellyPearl = Hex("#DDEBF0");
+        public static readonly Color FishCoralFin = Hex("#D97A4E");
+        public static readonly Color FishGoldAccent = Hex("#E5B85C");
+        public static readonly Color FishermanOilskin = Hex("#D49B35");
+        public static readonly Color RoofTealSlate = Hex("#3E6E7C");
+        public static readonly Color SoilRichLoam = Hex("#6E4B30");
+        public static readonly Color WheatGold = Hex("#E4B84A");
+        public static readonly Color WheatAmber = Hex("#C99632");
+        public static readonly Color WheatTipLight = Hex("#F4D678");
+        public static readonly Color RoofThatch = Hex("#CFA458");
 
         // Water & Beds
         public static readonly Color RiverBedDark = Hex("#2C5654");
@@ -518,6 +536,16 @@ namespace SunnySettlers.Core
                             float fiber = Mathf.Sin(x * 0.55f) * 0.03f + fine * 0.03f;
                             float v = Mathf.Clamp01(rootShade + fiber);
                             col = new Color(v * 0.95f, v * 1.02f, v * 0.88f, 1f);
+                            break;
+                        }
+                        case "plowed_soil":
+                        {
+                            float furrow = Mathf.Sin(x * 0.3927f + ValueNoise(x, y, 16, 1709) * 1.8f);
+                            float ridge = furrow > 0f ? 0.10f : -0.14f;
+                            float loam = (ValueNoise(x, y, 8, 1721) - 0.5f) * 0.16f + (ValueNoise(x, y, 4, 1733) - 0.5f) * 0.10f;
+                            float clod = Hash01(x / 2, y / 2, 1741) > 0.90f ? -0.10f : 0f;
+                            float v = Mathf.Clamp01(0.84f + ridge + loam + clod + fine * 0.05f);
+                            col = new Color(v, v * 0.88f, v * 0.76f, 1f);
                             break;
                         }
                         case "cloth":

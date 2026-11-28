@@ -34,6 +34,8 @@ namespace SunnySettlers.Audio
         private AudioClip _clipRefund;
         private AudioClip _clipVictory;
         private AudioClip _clipDefeat;
+        private AudioClip _clipSplash;
+        private AudioClip _clipSwish;
         private AudioClip _clipAmbient;
 
         private void Awake()
@@ -94,6 +96,8 @@ namespace SunnySettlers.Audio
             _clipRefund = CreateTriad("SFX_Refund", new[] { 659.25f, 523.25f, 783.99f }, 0.14f, 0.28f);
             _clipVictory = CreateTriad("SFX_Victory", new[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.16f, 0.36f);
             _clipDefeat = CreateTriad("SFX_Defeat", new[] { 349.23f, 311.13f, 261.63f }, 0.22f, 0.34f);
+            _clipSplash = CreateNoiseSweep("SFX_Splash", 0.18f, 0.22f);
+            _clipSwish = CreateNoiseSweep("SFX_Swish", 0.13f, 0.16f);
             _clipAmbient = CreateSunnyMeadowBed("AMB_Meadow", 5.0f);
         }
 
@@ -157,6 +161,8 @@ namespace SunnySettlers.Audio
         public void PlayRefundChime(Vector3 pos) => Play2D(_clipRefund, 0.65f);
         public void PlayVictoryFanfare() => Play2D(_clipVictory, 0.80f);
         public void PlayDefeatHorn() => Play2D(_clipDefeat, 0.78f);
+        public void PlayWaterSplash(Vector3 pos) => Play3D(_clipSplash, pos, 0.42f, Random.Range(0.88f, 1.16f));
+        public void PlayFarmSwish(Vector3 pos) => Play3D(_clipSwish, pos, 0.34f, Random.Range(0.92f, 1.12f));
 
         private void Play2D(AudioClip clip, float gain)
         {

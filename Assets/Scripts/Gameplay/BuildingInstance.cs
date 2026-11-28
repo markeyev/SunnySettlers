@@ -89,7 +89,7 @@ namespace SunnySettlers.Gameplay
 
             if (type == BuildingType.Woodcutter) OutputType = ResourceType.Wood;
             else if (type == BuildingType.StoneQuarry) OutputType = ResourceType.Stone;
-            else if (type == BuildingType.HunterLodge) OutputType = ResourceType.Food;
+            else if (type == BuildingType.HunterLodge || type == BuildingType.Farm || type == BuildingType.FishermanHut) OutputType = ResourceType.Food;
 
             var col = gameObject.AddComponent<BoxCollider>();
             float r = Spec.FootprintRadius;

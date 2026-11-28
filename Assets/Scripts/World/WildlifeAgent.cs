@@ -6,10 +6,12 @@ using SunnySettlers.Visuals;
 namespace SunnySettlers.World
 {
     /// <summary>
-    /// Articulated Toy Deer that grazes meadows, flees slightly if startled, and yields Food when hunted.
+    /// Graceful sculpted woodland Deer (stag or doe) that grazes meadows, flicks its ears, and yields Food when hunted.
     /// </summary>
     public class WildlifeAgent : MonoBehaviour
     {
+        private const float BodyStandY = 0.72f;
+
         public bool IsAlive { get; private set; } = true;
         public bool HasMeatPickup { get; private set; }
         public Vector2Int HomeZone { get; private set; }
@@ -27,6 +29,7 @@ namespace SunnySettlers.World
         private Transform _bodyPivot;
         private Transform _neckPivot;
         private Transform _tailPivot;
+        private Transform _earL, _earR;
         private Transform _legFL, _legFR, _legBL, _legBR;
         private GameObject _deerVisual;
         private GameObject _meatBundle;
@@ -56,43 +59,69 @@ namespace SunnySettlers.World
             _deerVisual = new GameObject("DeerVisual");
             _deerVisual.transform.SetParent(transform, false);
 
-            Material tanMat = Palette.GetLit("DeerTan", Palette.DeerTan, 0.25f, 0f);
-            Material bellyMat = Palette.GetLit("DeerBelly", Palette.DeerBelly, 0.25f, 0f);
-            Material antlerMat = Palette.GetLit("Antler", Palette.AntlerIvory, 0.35f, 0f);
-            Material eyeMat = Palette.GetLit("DeerEye", Palette.EyeInk, 0.6f, 0f);
+            bool isStag = Wildlife.RandomBoolForSeed(_phase);
+            float scale = isStag ? 1.06f : 0.94f;
+            _deerVisual.transform.localScale = Vector3.one * scale;
+
+            Material coatMat = Palette.GetLit("DeerCoatRich", Palette.DeerCoatRich, 0.22f, 0f);
+            Material backMat = Palette.GetLit("DeerBackDark", Palette.DeerBackDark, 0.20f, 0f);
+            Material creamMat = Palette.GetLit("DeerCream", Palette.DeerCream, 0.20f, 0f);
+            Material whiteMat = Palette.GetLit("DeerWhiteTail", Palette.SailWhite, 0.20f, 0f);
+            Material antlerMat = Palette.GetLit("AntlerBone", Palette.AntlerBone, 0.28f, 0f);
+            Material darkMat = Palette.GetLit("DeerMuzzleDark", Palette.DeerMuzzleDark, 0.45f, 0f);
+            Material eyeMat = Palette.GetLit("DeerEye", Palette.EyeInk, 0.72f, 0f);
 
             _bodyPivot = new GameObject("BodyPivot").transform;
             _bodyPivot.SetParent(_deerVisual.transform, false);
-            _bodyPivot.localPosition = new Vector3(0f, 0.56f, 0f);
+            _bodyPivot.localPosition = new Vector3(0f, BodyStandY, 0f);
 
-            ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "Torso", Vector3.zero, new Vector3(0.42f, 0.38f, 0.72f), Vector3.zero, tanMat);
-            ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "Belly", new Vector3(0f, -0.08f, 0.02f), new Vector3(0.32f, 0.24f, 0.54f), Vector3.zero, bellyMat);
+            // Sculpted anatomical torso with darker dorsal saddle, pale underbelly, and white rump patch
+            ToyTerrainMeshFactory.CreateMeshObject(_bodyPivot, "Torso", ToyTerrainMeshFactory.CreateSculptedDeerBodyMesh(), Vector3.zero, Quaternion.identity, coatMat);
+            ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "DorsalSaddle", new Vector3(0f, 0.14f, -0.02f), new Vector3(0.22f, 0.12f, 0.54f), Vector3.zero, backMat);
+            ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "ChestBrisket", new Vector3(0f, -0.05f, 0.25f), new Vector3(0.24f, 0.22f, 0.24f), Vector3.zero, coatMat);
+            ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "Belly", new Vector3(0f, -0.11f, -0.02f), new Vector3(0.24f, 0.16f, 0.48f), Vector3.zero, creamMat);
+            ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "RumpPatch", new Vector3(0f, 0.02f, -0.39f), new Vector3(0.20f, 0.22f, 0.14f), Vector3.zero, whiteMat);
 
-            // Neck & Head with cute ears + antlers
-            _neckPivot = new GameObject("NeckPivot").transform;
-            _neckPivot.SetParent(_bodyPivot, false);
-            _neckPivot.localPosition = new Vector3(0f, 0.14f, 0.28f);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Capsule, "Neck", new Vector3(0f, 0.14f, 0.04f), new Vector3(0.18f, 0.18f, 0.18f), new Vector3(14f, 0f, 0f), tanMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Sphere, "Head", new Vector3(0f, 0.30f, 0.14f), new Vector3(0.24f, 0.22f, 0.30f), new Vector3(6f, 0f, 0f), tanMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Sphere, "Nose", new Vector3(0f, 0.28f, 0.30f), Vector3.one * 0.07f, Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Sphere, "EyeL", new Vector3(-0.09f, 0.34f, 0.22f), Vector3.one * 0.05f, Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Sphere, "EyeR", new Vector3(0.09f, 0.34f, 0.22f), Vector3.one * 0.05f, Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Cube, "EarL", new Vector3(-0.12f, 0.42f, 0.08f), new Vector3(0.05f, 0.14f, 0.08f), new Vector3(0f, 0f, 26f), tanMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Cube, "EarR", new Vector3(0.12f, 0.42f, 0.08f), new Vector3(0.05f, 0.14f, 0.08f), new Vector3(0f, 0f, -26f), tanMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Cube, "AntlerL", new Vector3(-0.08f, 0.50f, 0.10f), new Vector3(0.035f, 0.20f, 0.035f), new Vector3(-10f, 0f, 18f), antlerMat);
-            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Cube, "AntlerR", new Vector3(0.08f, 0.50f, 0.10f), new Vector3(0.035f, 0.20f, 0.035f), new Vector3(-10f, 0f, -18f), antlerMat);
-
-            // White bob tail
+            // White-underside perky tail
             _tailPivot = new GameObject("TailPivot").transform;
             _tailPivot.SetParent(_bodyPivot, false);
-            _tailPivot.localPosition = new Vector3(0f, 0.08f, -0.34f);
-            ToyBuildingFactory.AddPart(_tailPivot, PrimitiveType.Sphere, "Tail", new Vector3(0f, 0.04f, -0.06f), new Vector3(0.12f, 0.14f, 0.14f), Vector3.zero, bellyMat);
+            _tailPivot.localPosition = new Vector3(0f, 0.08f, -0.40f);
+            ToyBuildingFactory.AddPart(_tailPivot, PrimitiveType.Capsule, "TailTop", new Vector3(0f, 0.03f, -0.05f), new Vector3(0.06f, 0.08f, 0.06f), new Vector3(-55f, 0f, 0f), backMat);
+            ToyBuildingFactory.AddPart(_tailPivot, PrimitiveType.Sphere, "TailWhite", new Vector3(0f, 0.01f, -0.06f), new Vector3(0.08f, 0.10f, 0.08f), Vector3.zero, whiteMat);
 
-            // 4 legs
-            _legFL = MakeLeg("LegFL", new Vector3(-0.12f, -0.10f, 0.22f), tanMat, eyeMat);
-            _legFR = MakeLeg("LegFR", new Vector3(0.12f, -0.10f, 0.22f), tanMat, eyeMat);
-            _legBL = MakeLeg("LegBL", new Vector3(-0.12f, -0.10f, -0.22f), tanMat, eyeMat);
-            _legBR = MakeLeg("LegBR", new Vector3(0.12f, -0.10f, -0.22f), tanMat, eyeMat);
+            // Graceful neck + sculpted head + snout + cupped ears + optional branching antlers
+            _neckPivot = new GameObject("NeckPivot").transform;
+            _neckPivot.SetParent(_bodyPivot, false);
+            _neckPivot.localPosition = new Vector3(0f, 0.11f, 0.30f);
+
+            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Capsule, "Neck", new Vector3(0f, 0.16f, 0.05f), new Vector3(0.14f, 0.20f, 0.16f), new Vector3(18f, 0f, 0f), coatMat);
+            ToyBuildingFactory.AddPart(_neckPivot, PrimitiveType.Sphere, "ThroatCream", new Vector3(0f, 0.12f, 0.10f), new Vector3(0.10f, 0.22f, 0.09f), new Vector3(18f, 0f, 0f), creamMat);
+
+            Transform headAnchor = new GameObject("HeadAnchor").transform;
+            headAnchor.SetParent(_neckPivot, false);
+            headAnchor.localPosition = new Vector3(0f, 0.34f, 0.16f);
+            headAnchor.localRotation = Quaternion.Euler(6f, 0f, 0f);
+
+            ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "HeadSculpt", ToyTerrainMeshFactory.CreateSculptedDeerHeadMesh(), Vector3.zero, Quaternion.identity, coatMat);
+            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "ChinCream", new Vector3(0f, -0.055f, 0.12f), new Vector3(0.06f, 0.04f, 0.11f), Vector3.zero, creamMat);
+            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "Nose", new Vector3(0f, -0.045f, 0.21f), new Vector3(0.048f, 0.040f, 0.048f), Vector3.zero, darkMat);
+            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "EyeL", new Vector3(-0.070f, 0.025f, 0.055f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
+            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "EyeR", new Vector3(0.070f, 0.025f, 0.055f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
+
+            _earL = MakeEar(headAnchor, "EarL", -1f, coatMat, creamMat);
+            _earR = MakeEar(headAnchor, "EarR", 1f, coatMat, creamMat);
+
+            if (isStag)
+            {
+                ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "AntlerL", ToyTerrainMeshFactory.CreateDeerAntlerMesh(true), new Vector3(-0.042f, 0.078f, -0.025f), Quaternion.identity, antlerMat);
+                ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "AntlerR", ToyTerrainMeshFactory.CreateDeerAntlerMesh(false), new Vector3(0.042f, 0.078f, -0.025f), Quaternion.identity, antlerMat);
+            }
+
+            // 4 articulated slender deer legs (shoulder/haunch + slim cannon bone + cloven hoof)
+            _legFL = MakeLeg("LegFL", new Vector3(-0.105f, -0.04f, 0.25f), false, coatMat, darkMat);
+            _legFR = MakeLeg("LegFR", new Vector3(0.105f, -0.04f, 0.25f), false, coatMat, darkMat);
+            _legBL = MakeLeg("LegBL", new Vector3(-0.110f, -0.02f, -0.27f), true, coatMat, darkMat);
+            _legBR = MakeLeg("LegBR", new Vector3(0.110f, -0.02f, -0.27f), true, coatMat, darkMat);
 
             // Meat pickup bundle (hidden until felled)
             _meatBundle = new GameObject("MeatBundle");
@@ -102,13 +131,28 @@ namespace SunnySettlers.World
             _meatBundle.SetActive(false);
         }
 
-        private Transform MakeLeg(string name, Vector3 pos, Material tanMat, Material hoofMat)
+        private static Transform MakeEar(Transform headAnchor, string name, float sideSign, Material coatMat, Material innerMat)
+        {
+            var earPivot = new GameObject(name).transform;
+            earPivot.SetParent(headAnchor, false);
+            earPivot.localPosition = new Vector3(sideSign * 0.068f, 0.062f, -0.065f);
+            earPivot.localRotation = Quaternion.Euler(-18f, sideSign * 22f, -sideSign * 36f);
+            ToyBuildingFactory.AddPart(earPivot, PrimitiveType.Cube, "Outer", new Vector3(0f, 0.065f, 0f), new Vector3(0.042f, 0.135f, 0.024f), Vector3.zero, coatMat);
+            ToyBuildingFactory.AddPart(earPivot, PrimitiveType.Cube, "Inner", new Vector3(0f, 0.062f, 0.008f), new Vector3(0.026f, 0.105f, 0.014f), Vector3.zero, innerMat);
+            return earPivot;
+        }
+
+        private Transform MakeLeg(string name, Vector3 pos, bool hindLeg, Material coatMat, Material hoofMat)
         {
             var leg = new GameObject(name).transform;
             leg.SetParent(_bodyPivot, false);
             leg.localPosition = pos;
-            ToyBuildingFactory.AddPart(leg, PrimitiveType.Capsule, "Shin", new Vector3(0f, -0.22f, 0f), new Vector3(0.09f, 0.20f, 0.09f), Vector3.zero, tanMat);
-            ToyBuildingFactory.AddPart(leg, PrimitiveType.Sphere, "Hoof", new Vector3(0f, -0.43f, 0f), Vector3.one * 0.09f, Vector3.zero, hoofMat);
+            Vector3 haunchScale = hindLeg ? new Vector3(0.11f, 0.20f, 0.15f) : new Vector3(0.095f, 0.18f, 0.115f);
+            float haunchPitch = hindLeg ? -12f : 6f;
+            ToyBuildingFactory.AddPart(leg, PrimitiveType.Sphere, "Thigh", new Vector3(0f, -0.09f, hindLeg ? -0.02f : 0f), haunchScale, new Vector3(haunchPitch, 0f, 0f), coatMat);
+            ToyBuildingFactory.AddPart(leg, PrimitiveType.Capsule, "UpperShin", new Vector3(0f, -0.32f, 0f), new Vector3(0.064f, 0.18f, 0.064f), Vector3.zero, coatMat);
+            ToyBuildingFactory.AddPart(leg, PrimitiveType.Capsule, "Cannon", new Vector3(0f, -0.52f, 0f), new Vector3(0.046f, 0.14f, 0.046f), Vector3.zero, coatMat);
+            ToyBuildingFactory.AddPart(leg, PrimitiveType.Cube, "Hoof", new Vector3(0f, -0.66f, 0.014f), new Vector3(0.056f, 0.045f, 0.072f), Vector3.zero, hoofMat);
             return leg;
         }
 
@@ -119,7 +163,7 @@ namespace SunnySettlers.World
             HasMeatPickup = true;
             int zoneTrees = _world != null ? _world.CountTotalTreesInZone(HomeZone) : 6;
             _respawnTimer = 26f / GameConfig.GetForestDensityMultiplier(zoneTrees);
-            FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.6f, Palette.MeatCoral, 10, 3.0f, 0.14f);
+            FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.7f, Palette.MeatCoral, 10, 3.0f, 0.14f);
             StartCoroutine(FallRoutine());
         }
 
@@ -140,7 +184,7 @@ namespace SunnySettlers.World
                     if (_bodyPivot != null)
                     {
                         _bodyPivot.localRotation = Quaternion.Euler(0f, 0f, t * 86f);
-                        _bodyPivot.localPosition = new Vector3(0f, Mathf.Lerp(0.56f, 0.22f, t), 0f);
+                        _bodyPivot.localPosition = new Vector3(0f, Mathf.Lerp(BodyStandY, 0.22f, t), 0f);
                     }
                 }, Ease.OutCubic, false);
             }
@@ -163,13 +207,20 @@ namespace SunnySettlers.World
                 return;
             }
 
+            if (_earL != null && _earR != null)
+            {
+                float flick = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_phase * 1.9f)), 8f) * 16f;
+                _earL.localRotation = Quaternion.Euler(-18f, -22f + flick, 36f);
+                _earR.localRotation = Quaternion.Euler(-18f, 22f - flick * 0.6f, -36f);
+            }
+
             _stateTimer -= dt;
             if (_isGrazing)
             {
-                float dip = Mathf.Sin(_phase * 2.5f) * 8f + 52f;
+                float dip = Mathf.Sin(_phase * 2.5f) * 7f + 48f;
                 _neckPivot.localRotation = Quaternion.Slerp(_neckPivot.localRotation, Quaternion.Euler(dip, Mathf.Sin(_phase * 1.1f) * 10f, 0f), dt * 6f);
                 _tailPivot.localRotation = Quaternion.Euler(0f, Mathf.Sin(_phase * 4f) * 14f, 0f);
-                _bodyPivot.localPosition = new Vector3(0f, 0.56f + Mathf.Sin(_phase * 2f) * 0.012f, 0f);
+                _bodyPivot.localPosition = new Vector3(0f, BodyStandY + Mathf.Sin(_phase * 2f) * 0.012f, 0f);
                 ResetLegs(dt);
 
                 if (_stateTimer <= 0f)
@@ -201,13 +252,13 @@ namespace SunnySettlers.World
             transform.position = nextPos;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), dt * 6f);
 
-            float stride = Mathf.Sin(_phase * 8f) * 28f;
+            float stride = Mathf.Sin(_phase * 8f) * 26f;
             _legFL.localRotation = Quaternion.Euler(stride, 0f, 0f);
             _legBR.localRotation = Quaternion.Euler(stride, 0f, 0f);
             _legFR.localRotation = Quaternion.Euler(-stride, 0f, 0f);
             _legBL.localRotation = Quaternion.Euler(-stride, 0f, 0f);
-            _neckPivot.localRotation = Quaternion.Slerp(_neckPivot.localRotation, Quaternion.Euler(Mathf.Sin(_phase * 8f) * 6f, 0f, 0f), dt * 8f);
-            _bodyPivot.localPosition = new Vector3(0f, 0.56f + Mathf.Abs(Mathf.Sin(_phase * 8f)) * 0.04f, 0f);
+            _neckPivot.localRotation = Quaternion.Slerp(_neckPivot.localRotation, Quaternion.Euler(Mathf.Sin(_phase * 8f) * 5f, 0f, 0f), dt * 8f);
+            _bodyPivot.localPosition = new Vector3(0f, BodyStandY + Mathf.Abs(Mathf.Sin(_phase * 8f)) * 0.04f, 0f);
         }
 
         private void ResetLegs(float dt)
@@ -265,9 +316,14 @@ namespace SunnySettlers.World
             if (_bodyPivot != null)
             {
                 _bodyPivot.localRotation = Quaternion.identity;
-                _bodyPivot.localPosition = new Vector3(0f, 0.56f, 0f);
+                _bodyPivot.localPosition = new Vector3(0f, BodyStandY, 0f);
             }
             PickNextWanderTarget();
+        }
+
+        private static class Wildlife
+        {
+            public static bool RandomBoolForSeed(float phase) => Mathf.Abs(Mathf.Sin(phase * 13.7f)) > 0.36f;
         }
     }
 }

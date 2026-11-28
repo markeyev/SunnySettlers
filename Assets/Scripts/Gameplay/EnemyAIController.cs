@@ -49,13 +49,15 @@ namespace SunnySettlers.Gameplay
 
             int woodcutters = _director.CountBuildings(Faction.Red, BuildingType.Woodcutter);
             int quarries = _director.CountBuildings(Faction.Red, BuildingType.StoneQuarry);
-            int hunters = _director.CountBuildings(Faction.Red, BuildingType.HunterLodge);
+            int totalFoodHouses = _director.CountBuildings(Faction.Red, BuildingType.HunterLodge)
+                + _director.CountBuildings(Faction.Red, BuildingType.Farm)
+                + _director.CountBuildings(Faction.Red, BuildingType.FishermanHut);
             int barracks = _director.CountBuildings(Faction.Red, BuildingType.Barracks);
             int deerZones = CountOwnedDeerZones();
 
             if (woodcutters < 1 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
             if (quarries < 1 && TryBuildInOwnedZone(BuildingType.StoneQuarry)) return;
-            if (hunters < 1 && TryBuildInOwnedZone(BuildingType.HunterLodge)) return;
+            if (totalFoodHouses < 1 && TryBuildFoodHouseInOwnedZones()) return;
             if (barracks < 1 && TryBuildInOwnedZone(BuildingType.Barracks)) return;
 
             int idleSoldiers = _director.GetAvailableSoldiers(Faction.Red).Count;
@@ -83,7 +85,7 @@ namespace SunnySettlers.Gameplay
 
             // 3. Scale secondary economy cleanly (Red stays at 1 Barracks for fair reinforcement pacing)
             if (woodcutters < 2 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
-            if (hunters < 2 && deerZones >= 2 && TryBuildInOwnedZone(BuildingType.HunterLodge)) return;
+            if (totalFoodHouses < 2 && (CountOwnedFoodZones() >= 2 || deerZones >= 2) && TryBuildFoodHouseInOwnedZones()) return;
             if (quarries < 2 && _director.GetRemainingStoneInZone(new Vector2Int(4, 4)) < 8 && TryBuildInOwnedZone(BuildingType.StoneQuarry)) return;
 
             // 4. Continue claiming additional neutral highlands once already bordering Blue
@@ -123,6 +125,31 @@ namespace SunnySettlers.Gameplay
             return c;
         }
 
+        private int CountOwnedFoodZones()
+        {
+            int c = 0;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int z = new Vector2Int(gx, gz);
+                    if (_director.Territory.GetZoneOwner(z) == Faction.Red &&
+                        (_director.GetDeerCountInZone(z) > 0 || _director.GetFertileFieldCountInZone(z) > 0 || _director.GetFishShoalCountInZone(z) > 0))
+                    {
+                        c++;
+                    }
+                }
+            }
+            return c;
+        }
+
+        private bool TryBuildFoodHouseInOwnedZones()
+        {
+            if (TryBuildInOwnedZone(BuildingType.Farm)) return true;
+            if (TryBuildInOwnedZone(BuildingType.FishermanHut)) return true;
+            return TryBuildInOwnedZone(BuildingType.HunterLodge);
+        }
+
         private bool IsAdjacentToBlue()
         {
             for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
@@ -148,6 +175,8 @@ namespace SunnySettlers.Gameplay
                     if (type == BuildingType.StoneQuarry && _director.GetRemainingStoneInZone(z) <= 0) continue;
                     if (type == BuildingType.Woodcutter && _director.GetTreeCountInZone(z) <= 0) continue;
                     if (type == BuildingType.HunterLodge && _director.GetDeerCountInZone(z) <= 0) continue;
+                    if (type == BuildingType.Farm && _director.GetFertileFieldCountInZone(z) <= 0) continue;
+                    if (type == BuildingType.FishermanHut && _director.GetFishShoalCountInZone(z) <= 0) continue;
 
                     Vector3 center = _director.Territory.GetZoneCenter(z);
                     for (int attempt = 0; attempt < 16; attempt++)
@@ -178,7 +207,9 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            int hunters = _director.CountBuildings(Faction.Red, BuildingType.HunterLodge);
+            int totalFoodHouses = _director.CountBuildings(Faction.Red, BuildingType.HunterLodge)
+                + _director.CountBuildings(Faction.Red, BuildingType.Farm)
+                + _director.CountBuildings(Faction.Red, BuildingType.FishermanHut);
             Vector2Int bestZone = default;
             float bestScore = float.MinValue;
             bool foundAny = false;
@@ -202,7 +233,8 @@ namespace SunnySettlers.Gameplay
                     float score = -minBlueDist;
                     if (_director.GetRemainingStoneInZone(z) > 0) score += ownedStoneLeft < 20 ? 28f : 16f;
                     if (z.x == 2 && z.y == 2) score += 14f;
-                    if (hunters < 2 && _director.GetDeerCountInZone(z) > 0) score += 10f;
+                    if (totalFoodHouses < 2 && (_director.GetFertileFieldCountInZone(z) > 0 || _director.GetFishShoalCountInZone(z) > 0)) score += 14f;
+                    if (totalFoodHouses < 2 && _director.GetDeerCountInZone(z) > 0) score += 10f;
 
                     if (!foundAny || score > bestScore)
                     {
