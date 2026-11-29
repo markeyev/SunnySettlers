@@ -19,11 +19,17 @@ namespace SunnySettlers.World
 
         private Transform _borderVisualRoot;
         private DioramaWorldBuilder _world;
+        private readonly List<Mesh> _ownedBorderMeshes = new List<Mesh>();
 
         public int BlueZoneCount { get; private set; }
         public int RedZoneCount { get; private set; }
         public float BluePercent => (BlueZoneCount / (float)GameConfig.TotalZones) * 100f;
         public float RedPercent => (RedZoneCount / (float)GameConfig.TotalZones) * 100f;
+
+        private void OnDestroy()
+        {
+            ProceduralMeshCombiner.DestroyOwnedMeshes(_ownedBorderMeshes);
+        }
 
         public void Initialize(DioramaWorldBuilder world = null)
         {
@@ -379,6 +385,7 @@ namespace SunnySettlers.World
         private void RebuildBorderMarkers()
         {
             if (_borderVisualRoot == null) return;
+            ProceduralMeshCombiner.DestroyOwnedMeshes(_ownedBorderMeshes);
             for (int i = _borderVisualRoot.childCount - 1; i >= 0; i--)
             {
                 Destroy(_borderVisualRoot.GetChild(i).gameObject);
@@ -420,18 +427,22 @@ namespace SunnySettlers.World
                     AddZoneEdge(center + new Vector3(-half + inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
                 }
             }
+
+            ProceduralMeshCombiner.CombineStaticHierarchy(_borderVisualRoot, null, false, _ownedBorderMeshes);
         }
 
         private void AddZoneEdge(Vector3 centerPos, Vector3 scale, Material bandMat, Material postMat, bool addPosts, bool alongX)
         {
-            ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cube, "ZoneBorder", centerPos, scale, Vector3.zero, bandMat);
+            GameObject band = ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cube, "ZoneBorder", centerPos, scale, Vector3.zero, bandMat);
+            ProceduralMeshCombiner.SetShadowMode(band, UnityEngine.Rendering.ShadowCastingMode.Off, true);
             if (!addPosts) return;
 
             for (int p = -1; p <= 1; p++)
             {
                 Vector3 offset = alongX ? new Vector3(p * 8f, 0f, 0f) : new Vector3(0f, 0f, p * 8f);
                 ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cylinder, "BorderPost", centerPos + offset + Vector3.up * 0.28f, new Vector3(0.18f, 0.30f, 0.18f), Vector3.zero, postMat);
-                ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Sphere, "BorderCap", centerPos + offset + Vector3.up * 0.62f, Vector3.one * 0.24f, Vector3.zero, bandMat);
+                GameObject cap = ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Sphere, "BorderCap", centerPos + offset + Vector3.up * 0.62f, Vector3.one * 0.24f, Vector3.zero, bandMat);
+                ProceduralMeshCombiner.SetShadowMode(cap, UnityEngine.Rendering.ShadowCastingMode.Off, true);
             }
         }
     }

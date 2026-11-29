@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using SunnySettlers.Core;
 using SunnySettlers.Visuals;
@@ -53,17 +54,13 @@ namespace SunnySettlers.World
 
             // Feathered plowed dark-loam ground bed
             Mesh bedMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(seed + 11, 3.15f, 2.75f, 0.032f, -0.025f, 20);
-            ToyTerrainMeshFactory.CreateMeshObject(transform, "SoilBed", bedMesh, Vector3.zero, Quaternion.identity, soilMat);
+            GameObject soilGo = ToyTerrainMeshFactory.CreateMeshObject(transform, "SoilBed", bedMesh, Vector3.zero, Quaternion.identity, soilMat);
+            ProceduralMeshCombiner.SetShadowMode(soilGo, UnityEngine.Rendering.ShadowCastingMode.Off, true);
 
             // Dense golden wheat stalks arranged neatly along plowed crop furrows
             Mesh wheatMesh = ToyTerrainMeshFactory.CreateBatchedWheatFieldMesh(seed + 29, 2.35f, 1.95f, 6, 11);
             GameObject wheatGo = ToyTerrainMeshFactory.CreateMeshObject(transform, "GoldenWheatRows", wheatMesh, new Vector3(0f, 0.024f, 0f), Quaternion.identity, wheatMat);
-            Renderer wr = wheatGo.GetComponent<Renderer>();
-            if (wr != null)
-            {
-                wr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                wr.receiveShadows = true;
-            }
+            ProceduralMeshCombiner.SetShadowMode(wheatGo, UnityEngine.Rendering.ShadowCastingMode.Off, true);
             _wheatLayer = wheatGo.transform;
 
             // Rustic wooden split-rail border fence along two field edges
@@ -80,8 +77,13 @@ namespace SunnySettlers.World
 
             // Harvested bound wheat sheaf & wildflowers along field corner
             ToyBuildingFactory.AddPart(transform, PrimitiveType.Cylinder, "BoundSheaf", new Vector3(-2.45f, 0.28f, -1.85f), new Vector3(0.32f, 0.30f, 0.32f), new Vector3(6f, 18f, -4f), amberMat);
-            ToyBuildingFactory.AddPart(transform, PrimitiveType.Sphere, "Poppy1", new Vector3(2.48f, 0.22f, -1.65f), Vector3.one * 0.14f, Vector3.zero, poppyMat);
-            ToyBuildingFactory.AddPart(transform, PrimitiveType.Sphere, "Poppy2", new Vector3(-2.35f, 0.22f, 1.85f), Vector3.one * 0.14f, Vector3.zero, poppyMat);
+            GameObject p1 = ToyBuildingFactory.AddPart(transform, PrimitiveType.Sphere, "Poppy1", new Vector3(2.48f, 0.22f, -1.65f), Vector3.one * 0.14f, Vector3.zero, poppyMat);
+            GameObject p2 = ToyBuildingFactory.AddPart(transform, PrimitiveType.Sphere, "Poppy2", new Vector3(-2.35f, 0.22f, 1.85f), Vector3.one * 0.14f, Vector3.zero, poppyMat);
+            ProceduralMeshCombiner.SetShadowMode(p1, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(p2, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+
+            var excluded = new HashSet<Transform> { _wheatLayer };
+            ProceduralMeshCombiner.CombineStaticHierarchy(transform, excluded);
         }
 
         public Vector3 GetWorkPoint(int spotIndex)

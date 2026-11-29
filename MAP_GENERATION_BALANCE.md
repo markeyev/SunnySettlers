@@ -1,6 +1,6 @@
 # Procedural Map Generation — Balance Requirements & Invariants
 
-Every match in **Sunny Settlers** generates a fresh procedural map (`DioramaWorldBuilder.CurrentSeed`) across the `5 × 5` (`25`-zone, `130m × 130m`) island while enforcing strict competitive fairness between the **Blue (Player)** and **Red (AI)** kingdoms.
+Every match in **Sunny Settlers** generates a fresh procedural map (`DioramaWorldBuilder.CurrentSeed`) across the `5 × 5` (`Z = 25` zones, `130m × 130m`) island using a **map-size-driven scarcity budget (`GameConfig.ComputeMapResourceBudget`)** designed so neither kingdom can sit passively in its Heartland—players must expand outward, guard river crossings, and fight for rich frontier & center zones.
 
 ---
 
@@ -9,43 +9,55 @@ Every match in **Sunny Settlers** generates a fresh procedural map (`DioramaWorl
 
 ---
 
+## Map-Size Resource Budget Formula (`Z = gridCount²`, Default `Z = 25`)
+Computed cleanly in `GameConfig.ComputeMapResourceBudget(int gridCount = ZoneGridCount)`:
+
+| Resource | Formula (`Z = gridCount²`) | Value on `5 × 5` (`Z = 25`) | Strategic Purpose |
+|---|---|---|---|
+| **Starting Treasury** | Fixed symmetrical start | `10W / 6S / 6F` each | Supports initial builders without bypassing Stone expansion |
+| **Heartland Stone** | `10` per Heartland (`{5, 5}`) | `10` Blue / `10` Red (`20` total) | Covers ~3–4 early structures, forcing early quarry expansion |
+| **Neutral Rocky Pairs** | `clamp(round((Z * 0.28 - 3) / 2), 1, 4)` | `2` mirrored pairs + Center Peak `(2,2)` (`7` stone zones total) | Concentrates finite Stone into contested frontier & center highlands |
+| **Total Island Stone** | `2*Heartland + 2*Flank(14..16) + 2*Frontier(18..20) + Center(24..26)` | **`108 – 118` Stone** (symmetric halves + `(2,2)`) | Cut by ~57% vs `v0.15`; every Stone node is strategic |
+| **Heartland Trees** | `4` mirrored trees per Heartland | `4` Blue / `4` Red (`-15% Light`) | Gives early Wood while rewarding lush frontier forests (`+20% / +40%`) |
+| **Target Total Trees** | `clamp(round(Z * 2.4), 24, 160)` (`~6` grove pairs) | **`~44 – 72` Trees** (`|Blue - Red| <= 6`) | Mix of tight dense groves and sunlit clearings (`65s` regrow) |
+| **Heartland Deer** | `2` dry-land deer per Heartland | `2` Blue / `2` Red (`34s` base respawn) | Steady starter Food without making Farms/Fish redundant |
+| **Neutral Deer Zones** | `clamp(round(Z * 0.08), 2, 4)` | `2` mirrored zones (`4` wild deer) | Bonus hunting grounds |
+| **River Fish Shoals** | `clamp(round(Z * 0.08), 2, 3)` | `2–3` zones (quiet river first; bridge fish **`~15%`** rare) | Prized unlimited Food; bridge-debuffed shoals stay rare |
+| **Fertile Wheat Fields** | `clamp(round(Z / 25), 1, 2)` mirrored pairs | **`1` pair (`2` open-field zones)** | High-value unlimited Food reward (`+25% / +40%` in open sun) |
+
+---
+
 ## Mandatory Balance Invariants (`B1` – `B7`)
 
 ### B1. Heartland Economy & Territory Parity
-- **Equal Finite Stone**: Blue Heartland `(0,0)` and Red Heartland `(4,4)` each start with **24 finite Stone** (`{8, 8, 8}` outcrops).
-- **Equal Starter Timber**: Each Heartland receives **6 guaranteed starter trees** at mirrored positions, providing reliable early wood without cross-zone expansion.
-- **Equal Starter Wildlife**: Each Heartland spawns **2 dry-land deer** for initial `Hunter's Lodge` food production.
+- **Equal Scarce Stone & Starter Resources**: Blue Heartland `(0,0)` and Red Heartland `(4,4)` start with **`10` finite Stone (`{5, 5}`)**, **`10W / 6S / 6F`** stockpile, **`4` guaranteed starter trees**, and **`2` dry-land deer**.
 - **Town Hall Clearance**: All resource nodes, cliffs, and river channels remain clear of Town Hall footprints (`>= 7.8m` clearance around `(-52, -52)` and `(+52, +52)`).
 
 ### B2. 180° Mirrored Neutral Highland & Stone Parity
-- Besides both Heartlands (`2` zones) and Center Peak `(2,2)`, **4 mirrored neutral pairs** (`8` zones, mirrored via `z' = (4 - x, 4 - y)`) are selected dynamically across 4 strategic distance tiers:
-  1. **Inner Frontier Pair**: `{(1,0), (3,4)}` or `{(0,1), (4,3)}` (`20` or `22` Stone each)
-  2. **Mid-Flank Pair**: `{(0,2), (4,2)}`, `{(2,0), (2,4)}`, or `{(1,1), (3,3)}` (`22` or `24` Stone each)
-  3. **River-Contest Pair**: `{(2,1), (2,3)}` or `{(1,2), (3,2)}` (`22` or `24` Stone each)
-  4. **Outer-Flank Pair**: `{(0,4), (4,0)}`, `{(0,3), (4,1)}`, or `{(1,4), (3,0)}` (`26` or `28` Stone each)
-  - **Center Zone `(2,2)`**: Always a rocky peak with `28` or `30` Stone.
-- **Strict Parity Invariant**: `BlueSideStone == RedSideStone` (exact symmetry across all non-center zones), `TotalStoneZones == 11`, `14` meadow/forest zones contain `0` Stone, and total island stone stays within `[240, 290]`. Every planned stone node is guaranteed to spawn (with ring fallback placement if a default offset hits river or cliff).
+- Besides both Heartlands (`2` zones) and Center Peak `(2,2)`, **`2` mirrored neutral pairs** (`4` zones, mirrored via `z' = (4 - x, 4 - y)`) are selected dynamically across 2 strategic tiers:
+  1. **Inner/Mid-Flank Pair**: chosen from `{(1,1), (0,2), (2,0), (1,0), (0,1)}` (`14` or `16` Stone each)
+  2. **Contested River-Frontier Pair**: chosen from `{(2,1), (1,2), (0,3), (3,0)}` (`18` or `20` Stone each)
+  - **Center Zone `(2,2)`**: Always a rocky peak holding **`24` or `26` Stone**—making `(2,2)` the decisive mid-map prize.
+- **Strict Parity Invariant**: `BlueSideStone == RedSideStone` (exact symmetry across all non-center zones), `TotalStoneZones == 7`, `18` non-rocky zones contain `0` Stone, and total island stone stays within `[108, 118]`.
 
 ### B3. Randomized Winding River & 5 Fair Bridges
 - **Analytic River Curve (`SampleRiverLat(s)`)**:
-  - Each seed randomizes which diagonal side (`±1`) the river offsets toward (`_riverSideSign`), its baseline lateral offset (`[7.4, 9.6]`), and dual-harmonic meander frequencies/phases, clamped to `[6.0, 12.2]` from the `u = 0` diagonal.
-  - Because `Mathf.Abs(SampleRiverLat(s)) >= 6.0f`, **every zone center stays cleanly on dry land (`>= 5.8m` from river water)**.
+  - Randomizes side (`±1`), baseline lateral offset (`[7.5, 9.6]`), and dual-harmonic meanders, keeping **every zone center on dry land (`>= 5.8m` from water)**.
 - **5 Wooden Arch Bridges**:
-  - Spawned at jittered positions along `s` (`-52 ± 4`, `-26 ± 4`, `0 ± 5`, `+26 ± 4`, `+52 ± 4`) with `>= 16m` spacing so units always have direct cross-river routes across all flanks and center.
+  - Spawned along `s = {-52, -26, 0, +26, +52}` with jitter and `>= 16m` spacing so armies and workers always have fair cross-river paths.
 
 ### B4. Dynamic Road Network
-- **King's Cobblestone Highway** connects Blue Town Hall -> Center Bridge -> Red Town Hall cleanly on dry land.
-- **4 Country Dirt Roads** dynamically route from each Town Hall through randomized side-of-river waypoints toward outer & flank bridges (`Bridges[1]` and `Bridges[3]`), entering bridge abutments perpendicularly with **`0` wet road points inside the river**.
+- **King's Cobblestone Highway** links Blue Town Hall -> Center Bridge -> Red Town Hall cleanly on dry land.
+- **4 Country Dirt Roads** dynamically route from each Town Hall toward flank bridges with `0` wet road waypoints inside the river.
 
-### B5. Balanced Forests (Wood) & Diverse Food Ecology (Deer, Fish & Fields)
-- **Mirrored Forest Groves**: `12` randomized grove centers on the Blue half are mirrored `180°` onto the Red half (with varied pine, broadleaf oak, and autumn maple distributions), keeping Blue-half vs Red-half tree counts closely balanced (`|BlueSideTrees - RedSideTrees| <= 8`).
-- **Sparse Balanced Deer**: Both Heartlands keep `2` starter deer (`B1`), while only `2–4` random neutral zones contain wild deer (`BlueSideDeer == RedSideDeer`), clamped cleanly out of river water.
-- **Rare Unlimited River Fish Shoals (`2–4` Zones)**: Spawned strictly along navigable river channels (including at least one calm unbridged zone and one bridged zone for strategic trade-offs—bridges apply a `-30%` catch-speed debuff) with dry riverbank fishing spots.
-- **Rare Unlimited Fertile Wheat Fields (`2–4` Zones)**: Spawned in `180°`-mirrored pairs (`BlueSideFields == RedSideFields`) exclusively inside riverless, stoneless zones (`Farm` speed scales inversely with zone tree density: `+40%` in treeless open sun down to `-40%` in overgrown woods).
+### B5. Balanced Forests (Wood) & Diverse Food Ecology (Deer, Rare Bridge Fish & Fields)
+- **Mirrored Forest Groves**: `6` mirrored grove pairs (`4–6` dense pairs + `3–5` sparser pairs), keeping `|BlueSideTrees - RedSideTrees| <= 6`.
+- **Scarce Mirrored Deer**: Both Heartlands keep `2` starter deer (`34s` base respawn), plus `2` mirrored neutral zones (`4` deer, `BlueSideDeer == RedSideDeer`).
+- **Rare Bridge Fish Rule (`GameConfig.BridgeFishRareChance = 0.15`)**: Fish Shoal selection prioritizes calm unbridged river zones (`halfInner = ZoneSize * 0.5f - 2.2f`); at most `1` bridge-debuffed (`-30%`) fish zone appears on rare (`~15%`) seeds unless fallback is required.
+- **Symmetric Fertile Wheat Fields**: `1` mirrored pair (`2` zones) inside riverless, stoneless zones (`BlueSideFields == RedSideFields`).
 
 ### B6. Guaranteed Buildable Zone Centers & Safe Cliffs
-- All **`25 / 25` zone centers** are kept clear (`>= 3.4m`) of river water, cliffs, trees, and stone deposits so `Defense Tower` placement never fails on any zone center.
-- Rocky cliff formations pick a corner inside each rocky zone at least `5.5m` from the river and `4.5m` from road corridors.
+- All **`25 / 25` zone centers** stay clear (`>= 3.4m`) of river water, cliffs, trees, and stone deposits.
 
-### B7. Procedural Coastal Scenery
-- Coastal sand coves, offshore pine/rock islets (`|coord| >= 88m`), and animated sailboats randomize per seed outside playable territory (`PlayableHalfExtent = 65m`).
+### B7. Equal Armies & Fair AI Competition
+- Blue and Red share identical military limits & training speeds (`MaxSoldiers = 8`, `TrainDuration = 20s`, full up-to-`8` assault squads), with zero artificial AI handicaps.

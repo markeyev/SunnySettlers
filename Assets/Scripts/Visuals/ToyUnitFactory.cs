@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using SunnySettlers.Core;
 
 namespace SunnySettlers.Visuals
@@ -115,7 +117,7 @@ namespace SunnySettlers.Visuals
 
             Mesh beltMesh = MedievalUnitMeshFactory.CreateBeltMesh(type == UnitType.Soldier ? 0.172f : 0.160f, type == UnitType.Soldier ? 0.130f : 0.120f, 0.072f);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "Belt", beltMesh, new Vector3(0f, 0.12f, 0f), Quaternion.identity, leatherMat);
-            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "Buckle", new Vector3(0f, 0.12f, type == UnitType.Soldier ? 0.132f : 0.122f), new Vector3(0.066f, 0.060f, 0.024f), Vector3.zero, goldMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "Buckle", new Vector3(0f, 0.12f, type == UnitType.Soldier ? 0.132f : 0.122f), new Vector3(0.066f, 0.060f, 0.024f), Vector3.zero, goldMat), ShadowCastingMode.Off, false);
             ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "BeltPouch", new Vector3(0.145f, 0.07f, 0.05f), new Vector3(0.062f, 0.084f, 0.052f), new Vector3(0f, 16f, -8f), bootMat);
 
             // Warm Charming Medieval Head + Framed Hair + Expressive Dual-Catchlight Eyes + Smile / Beard
@@ -125,18 +127,18 @@ namespace SunnySettlers.Visuals
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "HairCap", MedievalUnitMeshFactory.CreateHairCapMesh((int)type % 3),
                 Vector3.zero, Quaternion.identity, hairMat, new Vector3(hairScale, 0.96f, hairScale));
 
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarL", new Vector3(-0.114f, 0.142f, -0.004f), new Vector3(0.026f, 0.048f, 0.034f), Vector3.zero, skinMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarR", new Vector3(0.114f, 0.142f, -0.004f), new Vector3(0.026f, 0.048f, 0.034f), Vector3.zero, skinMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarL", new Vector3(-0.114f, 0.142f, -0.004f), new Vector3(0.026f, 0.048f, 0.034f), Vector3.zero, skinMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarR", new Vector3(0.114f, 0.142f, -0.004f), new Vector3(0.026f, 0.048f, 0.034f), Vector3.zero, skinMat), ShadowCastingMode.Off, false);
 
             // Expressive warm-brown eyes + dual sparkle glints + soft brows
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeL", new Vector3(-0.043f, 0.145f, 0.114f), new Vector3(0.039f, 0.045f, 0.024f), Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeR", new Vector3(0.043f, 0.145f, 0.114f), new Vector3(0.039f, 0.045f, 0.024f), Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL_Hi", new Vector3(-0.038f, 0.155f, 0.125f), Vector3.one * 0.013f, Vector3.zero, eyeGlintMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR_Hi", new Vector3(0.048f, 0.155f, 0.125f), Vector3.one * 0.013f, Vector3.zero, eyeGlintMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL_Lo", new Vector3(-0.049f, 0.138f, 0.123f), Vector3.one * 0.007f, Vector3.zero, eyeGlintMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR_Lo", new Vector3(0.037f, 0.138f, 0.123f), Vector3.one * 0.007f, Vector3.zero, eyeGlintMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowL", new Vector3(-0.043f, 0.184f, 0.117f), new Vector3(0.036f, 0.009f, 0.014f), new Vector3(0f, 0f, -4f), hairMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowR", new Vector3(0.043f, 0.184f, 0.117f), new Vector3(0.036f, 0.009f, 0.014f), new Vector3(0f, 0f, 4f), hairMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeL", new Vector3(-0.043f, 0.145f, 0.114f), new Vector3(0.039f, 0.045f, 0.024f), Vector3.zero, eyeMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeR", new Vector3(0.043f, 0.145f, 0.114f), new Vector3(0.039f, 0.045f, 0.024f), Vector3.zero, eyeMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL_Hi", new Vector3(-0.038f, 0.155f, 0.125f), Vector3.one * 0.013f, Vector3.zero, eyeGlintMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR_Hi", new Vector3(0.048f, 0.155f, 0.125f), Vector3.one * 0.013f, Vector3.zero, eyeGlintMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL_Lo", new Vector3(-0.049f, 0.138f, 0.123f), Vector3.one * 0.007f, Vector3.zero, eyeGlintMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR_Lo", new Vector3(0.037f, 0.138f, 0.123f), Vector3.one * 0.007f, Vector3.zero, eyeGlintMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowL", new Vector3(-0.043f, 0.184f, 0.117f), new Vector3(0.036f, 0.009f, 0.014f), new Vector3(0f, 0f, -4f), hairMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowR", new Vector3(0.043f, 0.184f, 0.117f), new Vector3(0.036f, 0.009f, 0.014f), new Vector3(0f, 0f, 4f), hairMat), ShadowCastingMode.Off, false);
 
             if (type == UnitType.Gatherer || type == UnitType.Fisherman)
             {
@@ -144,7 +146,8 @@ namespace SunnySettlers.Visuals
             }
             else
             {
-                MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "WarmSmile", MedievalUnitMeshFactory.CreateSmileMesh(), Vector3.zero, Quaternion.identity, smileMat);
+                GameObject smile = MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "WarmSmile", MedievalUnitMeshFactory.CreateSmileMesh(), Vector3.zero, Quaternion.identity, smileMat);
+                ProceduralMeshCombiner.SetShadowMode(smile, ShadowCastingMode.Off, false);
             }
 
             // Naturally Curved Arms & Sculpted Hands nestled cleanly at shoulders
@@ -187,7 +190,56 @@ namespace SunnySettlers.Visuals
                     break;
             }
 
+            // Combine static meshes within each animated joint and toggleable tool/cargo container
+            CombineRigJoints(rig);
+
             return rig;
+        }
+
+        private static void CombineRigJoints(ToyUnitRig rig)
+        {
+            var torsoExcluded = new HashSet<Transform> { rig.Head, rig.LeftArm, rig.RightArm, rig.CarryAnchor };
+            ProceduralMeshCombiner.CombineStaticHierarchy(rig.Torso, torsoExcluded);
+
+            var headExcluded = new HashSet<Transform>();
+            if (rig.WoodcutterHat != null) headExcluded.Add(rig.WoodcutterHat.transform);
+            if (rig.StonemasonHat != null) headExcluded.Add(rig.StonemasonHat.transform);
+            ProceduralMeshCombiner.CombineStaticHierarchy(rig.Head, headExcluded);
+
+            var leftArmExcluded = new HashSet<Transform>();
+            if (rig.BowObj != null) leftArmExcluded.Add(rig.BowObj.transform);
+            if (rig.ShieldObj != null) leftArmExcluded.Add(rig.ShieldObj.transform);
+            ProceduralMeshCombiner.CombineStaticHierarchy(rig.LeftArm, leftArmExcluded);
+
+            var rightArmExcluded = new HashSet<Transform>();
+            if (rig.AxeObj != null) rightArmExcluded.Add(rig.AxeObj.transform);
+            if (rig.PickaxeObj != null) rightArmExcluded.Add(rig.PickaxeObj.transform);
+            if (rig.HammerObj != null) rightArmExcluded.Add(rig.HammerObj.transform);
+            if (rig.SawObj != null) rightArmExcluded.Add(rig.SawObj.transform);
+            if (rig.SwordObj != null) rightArmExcluded.Add(rig.SwordObj.transform);
+            if (rig.ScytheObj != null) rightArmExcluded.Add(rig.ScytheObj.transform);
+            if (rig.FishingRodObj != null) rightArmExcluded.Add(rig.FishingRodObj.transform);
+            ProceduralMeshCombiner.CombineStaticHierarchy(rig.RightArm, rightArmExcluded);
+
+            ProceduralMeshCombiner.CombineStaticHierarchy(rig.LeftLeg);
+            ProceduralMeshCombiner.CombineStaticHierarchy(rig.RightLeg);
+
+            if (rig.CarriedLog != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.CarriedLog.transform);
+            if (rig.CarriedFood != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.CarriedFood.transform);
+            if (rig.CarriedFish != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.CarriedFish.transform);
+            if (rig.SawObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.SawObj.transform);
+            if (rig.HammerObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.HammerObj.transform);
+            if (rig.SwordObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.SwordObj.transform);
+            if (rig.ShieldObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.ShieldObj.transform);
+            if (rig.AxeObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.AxeObj.transform);
+            if (rig.PickaxeObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.PickaxeObj.transform);
+            if (rig.ScytheObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.ScytheObj.transform);
+            if (rig.FishingRodObj != null)
+            {
+                var rodEx = new HashSet<Transform>();
+                if (rig.FishingLineObj != null) rodEx.Add(rig.FishingLineObj.transform);
+                ProceduralMeshCombiner.CombineStaticHierarchy(rig.FishingRodObj.transform, rodEx);
+            }
         }
 
         private static Color GetTunicBaseColor(UnitType type, Color heraldic)
@@ -296,8 +348,8 @@ namespace SunnySettlers.Visuals
             MedievalUnitMeshFactory.CreateMeshObject(log.transform, "LogA", smallLog, new Vector3(0f, -0.04f, -0.05f), Quaternion.Euler(0f, 0f, 90f), barkMat);
             MedievalUnitMeshFactory.CreateMeshObject(log.transform, "LogB", smallLog, new Vector3(0f, -0.04f, 0.05f), Quaternion.Euler(0f, 0f, 90f), darkWoodMat);
             MedievalUnitMeshFactory.CreateMeshObject(log.transform, "LogC", smallLog, new Vector3(0f, 0.05f, 0f), Quaternion.Euler(0f, 0f, 90f), barkMat);
-            ToyBuildingFactory.AddPart(log.transform, PrimitiveType.Cylinder, "CordL", new Vector3(-0.14f, 0f, 0f), new Vector3(0.22f, 0.03f, 0.22f), new Vector3(0f, 0f, 90f), ropeMat);
-            ToyBuildingFactory.AddPart(log.transform, PrimitiveType.Cylinder, "CordR", new Vector3(0.14f, 0f, 0f), new Vector3(0.22f, 0.03f, 0.22f), new Vector3(0f, 0f, 90f), ropeMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(log.transform, PrimitiveType.Cylinder, "CordL", new Vector3(-0.14f, 0f, 0f), new Vector3(0.22f, 0.03f, 0.22f), new Vector3(0f, 0f, 90f), ropeMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(log.transform, PrimitiveType.Cylinder, "CordR", new Vector3(0.14f, 0f, 0f), new Vector3(0.22f, 0.03f, 0.22f), new Vector3(0f, 0f, 90f), ropeMat), ShadowCastingMode.Off, false);
             log.SetActive(false);
             rig.CarriedLog = log;
 
@@ -362,7 +414,7 @@ namespace SunnySettlers.Visuals
             // Authentic medieval wool master carpenter beret + clean proud faction headband + stitched leather apron
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "CarpenterBeret", MedievalUnitMeshFactory.CreateCraftsmanBeretMesh(),
                 Vector3.zero, Quaternion.identity, beretMat, new Vector3(1.04f, 1.04f, 1.04f));
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "BeretBand", new Vector3(0f, 0.218f, -0.006f), new Vector3(0.272f, 0.022f, 0.280f), Vector3.zero, trimMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "BeretBand", new Vector3(0f, 0.218f, -0.006f), new Vector3(0.272f, 0.022f, 0.280f), Vector3.zero, trimMat), ShadowCastingMode.Off, false);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "LeatherApron", MedievalUnitMeshFactory.CreateApronMesh(),
                 Vector3.zero, Quaternion.identity, leatherMat);
 
@@ -534,8 +586,8 @@ namespace SunnySettlers.Visuals
             var line = new GameObject("FishingLineObj");
             line.transform.SetParent(rod.transform, false);
             line.transform.localPosition = new Vector3(0f, 0.42f, 1.22f);
-            ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Cylinder, "Line", new Vector3(0f, -0.45f, 0f), new Vector3(0.012f, 0.46f, 0.012f), Vector3.zero, stringMat);
-            ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Sphere, "BobberTop", new Vector3(0f, -0.90f, 0f), Vector3.one * 0.085f, Vector3.zero, bobberMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Cylinder, "Line", new Vector3(0f, -0.45f, 0f), new Vector3(0.012f, 0.46f, 0.012f), Vector3.zero, stringMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Sphere, "BobberTop", new Vector3(0f, -0.90f, 0f), Vector3.one * 0.085f, Vector3.zero, bobberMat), ShadowCastingMode.Off, false);
             line.SetActive(false);
             rig.FishingLineObj = line;
         }

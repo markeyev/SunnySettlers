@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using SunnySettlers.Core;
 using SunnySettlers.Visuals;
 
@@ -55,6 +56,7 @@ namespace SunnySettlers.World
         private readonly List<Vector3> _riverSamples = new List<Vector3>();
         private readonly List<Vector2Int> _rockyNeutralZones = new List<Vector2Int>();
         private float _seaPhase;
+        private GameConfig.MapResourceBudget _budget;
 
         // Procedural river & layout parameters per seed
         private float _riverSideSign = 1f;
@@ -94,6 +96,7 @@ namespace SunnySettlers.World
             _riverFreq2 = Random.Range(0.095f, 0.125f);
             _riverPhase2 = Random.Range(0f, Mathf.PI * 2f);
 
+            _budget = GameConfig.ComputeMapResourceBudget();
             SelectProceduralRockyZones();
 
             var worldRoot = new GameObject("SunnyDioramaWorld").transform;
@@ -107,31 +110,39 @@ namespace SunnySettlers.World
             GroundObject.transform.SetParent(worldRoot, false);
             GroundObject.transform.position = new Vector3(0f, -0.50f, 0f);
             GroundObject.transform.localScale = new Vector3(GameConfig.IslandHalfExtent * 2f, 1.0f, GameConfig.IslandHalfExtent * 2f);
-            GroundObject.GetComponent<Renderer>().sharedMaterial = grassMat;
+            Renderer groundRen = GroundObject.GetComponent<Renderer>();
+            groundRen.sharedMaterial = grassMat;
+            groundRen.shadowCastingMode = ShadowCastingMode.Off;
 
             // Warm sandy beach apron, submerged shallow sandy shoal & deep seabed beneath translucent ocean
+            var islandStatic = new GameObject("IslandPlinthStatic").transform;
+            islandStatic.SetParent(worldRoot, false);
             Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(22f, 22f));
-            ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "SandShelf", new Vector3(0f, -0.88f, 0f), new Vector3(158f, 0.65f, 158f), Vector3.zero, sandMat);
-            ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "ShallowShoal", new Vector3(0f, -1.32f, 0f), new Vector3(178f, 0.18f, 178f), Vector3.zero, sandMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(islandStatic, PrimitiveType.Cube, "SandShelf", new Vector3(0f, -0.88f, 0f), new Vector3(158f, 0.65f, 158f), Vector3.zero, sandMat), ShadowCastingMode.Off, true);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(islandStatic, PrimitiveType.Cube, "ShallowShoal", new Vector3(0f, -1.32f, 0f), new Vector3(178f, 0.18f, 178f), Vector3.zero, sandMat), ShadowCastingMode.Off, false);
 
             Material seabedMat = Palette.GetLit("OceanSeabed", Palette.OceanDeepRich, 0.10f, 0f);
-            ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "OceanSeabed", new Vector3(0f, -1.72f, 0f), new Vector3(480f, 0.25f, 480f), Vector3.zero, seabedMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "OceanSeabed", new Vector3(0f, -1.72f, 0f), new Vector3(480f, 0.25f, 480f), Vector3.zero, seabedMat), ShadowCastingMode.Off, false);
 
             Material rimWood = Palette.GetLit("DioramaBoxWood", Palette.TimberDark, 0.28f, 0f, "wood");
-            ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "DioramaPlinth", new Vector3(0f, -3.6f, 0f), new Vector3(162f, 4.8f, 162f), Vector3.zero, rimWood);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "DioramaPlinth", new Vector3(0f, -3.6f, 0f), new Vector3(162f, 4.8f, 162f), Vector3.zero, rimWood), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.CombineStaticHierarchy(islandStatic);
 
             // Layered animated translucent ocean surface + caustic shimmer + coastal surf foam
             _oceanSurfaceMat = Palette.GetTransparent("OceanSurface", new Color(0.12f, 0.48f, 0.62f, 0.84f), 0.92f, "water_surface", null, 0);
             Mesh oceanMesh = ToyTerrainMeshFactory.CreateWaterPlaneMesh(480f, 480f, 32, 32, 28f);
             _oceanSurfaceTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "OceanSurface", oceanMesh, new Vector3(0f, -1.04f, 0f), Quaternion.identity, _oceanSurfaceMat).transform;
+            ProceduralMeshCombiner.SetShadowMode(_oceanSurfaceTransform.gameObject, ShadowCastingMode.Off, false);
 
             _oceanShimmerMat = Palette.GetTransparent("OceanShimmer", new Color(0.68f, 0.90f, 0.94f, 0.22f), 0.95f, "water_surface", null, 1);
             Mesh shimmerMesh = ToyTerrainMeshFactory.CreateWaterPlaneMesh(480f, 480f, 20, 20, 19f);
             _oceanShimmerTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "OceanShimmer", shimmerMesh, new Vector3(0f, -0.99f, 0f), Quaternion.identity, _oceanShimmerMat).transform;
+            ProceduralMeshCombiner.SetShadowMode(_oceanShimmerTransform.gameObject, ShadowCastingMode.Off, false);
 
             _coastalFoamMat = Palette.GetTransparent("CoastalFoam", new Color(0.96f, 0.99f, 1.0f, 0.62f), 0.45f, "water_foam", null, 2);
             Mesh foamMesh = ToyTerrainMeshFactory.CreateCoastalFoamMesh(80.3f, 2.8f, 0.02f, 32);
             _coastalFoamTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "CoastalFoam", foamMesh, new Vector3(0f, -0.97f, 0f), Quaternion.identity, _coastalFoamMat).transform;
+            ProceduralMeshCombiner.SetShadowMode(_coastalFoamTransform.gameObject, ShadowCastingMode.Off, false);
 
             BuildCoastalCovesAndIslets(worldRoot, sandMat);
             BuildRiverAndBridges(worldRoot);
@@ -179,28 +190,21 @@ namespace SunnySettlers.World
         private void SelectProceduralRockyZones()
         {
             _rockyNeutralZones.Clear();
-            Vector2Int[] innerOptions = { new Vector2Int(1, 0), new Vector2Int(0, 1) };
-            Vector2Int[] midOptions = { new Vector2Int(0, 2), new Vector2Int(2, 0), new Vector2Int(1, 1) };
-            Vector2Int[] riverOptions = { new Vector2Int(2, 1), new Vector2Int(1, 2) };
-            Vector2Int[] outerOptions = { new Vector2Int(0, 4), new Vector2Int(0, 3), new Vector2Int(1, 4) };
+            // Resource scarcity: only 2 mirrored neutral pairs + Center Peak (7 rocky zones total incl. Heartlands)
+            Vector2Int[] flankOptions = { new Vector2Int(1, 1), new Vector2Int(0, 2), new Vector2Int(2, 0), new Vector2Int(1, 0), new Vector2Int(0, 1) };
+            Vector2Int[] frontierOptions = { new Vector2Int(2, 1), new Vector2Int(1, 2), new Vector2Int(0, 3), new Vector2Int(3, 0) };
 
-            Vector2Int inner = innerOptions[Random.Range(0, innerOptions.Length)];
-            Vector2Int mid = midOptions[Random.Range(0, midOptions.Length)];
-            Vector2Int river = riverOptions[Random.Range(0, riverOptions.Length)];
-            Vector2Int outer = outerOptions[Random.Range(0, outerOptions.Length)];
+            Vector2Int flank = flankOptions[Random.Range(0, flankOptions.Length)];
+            Vector2Int frontier = frontierOptions[Random.Range(0, frontierOptions.Length)];
 
-            BlueInnerRockyZone = inner;
-            RedInnerRockyZone = MirrorZone(inner);
+            BlueInnerRockyZone = flank;
+            RedInnerRockyZone = MirrorZone(flank);
 
-            _rockyNeutralZones.Add(inner);
-            _rockyNeutralZones.Add(MirrorZone(inner));
-            _rockyNeutralZones.Add(mid);
-            _rockyNeutralZones.Add(MirrorZone(mid));
-            _rockyNeutralZones.Add(river);
-            _rockyNeutralZones.Add(MirrorZone(river));
+            _rockyNeutralZones.Add(flank);
+            _rockyNeutralZones.Add(MirrorZone(flank));
+            _rockyNeutralZones.Add(frontier);
+            _rockyNeutralZones.Add(MirrorZone(frontier));
             _rockyNeutralZones.Add(new Vector2Int(2, 2));
-            _rockyNeutralZones.Add(outer);
-            _rockyNeutralZones.Add(MirrorZone(outer));
         }
 
         private static Vector2Int MirrorZone(Vector2Int z) => new Vector2Int(GameConfig.ZoneGridCount - 1 - z.x, GameConfig.ZoneGridCount - 1 - z.y);
@@ -480,6 +484,9 @@ namespace SunnySettlers.World
 
         private void BuildCoastalCovesAndIslets(Transform parent, Material sandMat)
         {
+            var coastalStatic = new GameObject("CoastalStatic").transform;
+            coastalStatic.SetParent(parent, false);
+
             Material rockLight = Palette.GetLit("CoastRockLight", Palette.GraniteLight, 0.2f, 0f, "rock");
             Material rockDark = Palette.GetLit("CoastRockDark", Palette.GraniteDark, 0.18f, 0f, "rock");
             Material trunkMat = Palette.GetLit("IsletTrunk", Palette.BarkBrown, 0.18f, 0f, "wood");
@@ -498,34 +505,34 @@ namespace SunnySettlers.World
             for (int i = 0; i < coves.Length; i++)
             {
                 Mesh coveMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(500 + i, 9.2f, 7.2f, 0.22f, -0.22f, 20);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"SandCove_{i}", coveMesh, coves[i], Quaternion.Euler(0f, i * 28f, 0f), patchSandMat);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"SandCove_{i}", coveMesh, coves[i], Quaternion.Euler(0f, i * 28f, 0f), patchSandMat), ShadowCastingMode.Off, true);
 
                 Mesh boulderMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(520 + i, 1.55f, 1.25f, 1.35f, 0.24f, 0.32f);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"CoastBoulder_{i}", boulderMesh, coves[i] + new Vector3(2.4f, 0.10f, 1.1f), Quaternion.Euler(0f, i * 37f, 0f), i % 2 == 0 ? rockLight : rockDark);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"CoastBoulder_{i}", boulderMesh, coves[i] + new Vector3(2.4f, 0.10f, 1.1f), Quaternion.Euler(0f, i * 37f, 0f), i % 2 == 0 ? rockLight : rockDark);
             }
 
             // 1. Southwest Lighthouse Islet (sculpted crag & sandbar)
             Vector3 lhPos = new Vector3(-96f, -0.65f, -84f);
             Mesh lhSandMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(540, 9.2f, 8.6f, 0.56f, -0.35f, 24);
-            ToyTerrainMeshFactory.CreateMeshObject(parent, "LighthouseIsletSand", lhSandMesh, lhPos, Quaternion.identity, patchSandMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, "LighthouseIsletSand", lhSandMesh, lhPos, Quaternion.identity, patchSandMat), ShadowCastingMode.Off, true);
             Mesh lhRockMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(541, 5.2f, 1.85f, 4.9f, 0.22f, 0.28f);
-            ToyTerrainMeshFactory.CreateMeshObject(parent, "LighthouseRock", lhRockMesh, lhPos + new Vector3(0f, 0.05f, 0f), Quaternion.Euler(0f, 22f, 0f), rockDark);
+            ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, "LighthouseRock", lhRockMesh, lhPos + new Vector3(0f, 0.05f, 0f), Quaternion.Euler(0f, 22f, 0f), rockDark);
             for (int r = 0; r < 3; r++)
             {
                 float a = r * 2.1f + 0.5f;
                 Mesh spur = ToyTerrainMeshFactory.CreateFacetedRockMesh(550 + r, 1.8f, 1.15f, 1.6f, 0.25f, 0.34f);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"LighthouseSpur_{r}", spur, lhPos + new Vector3(Mathf.Cos(a) * 4.4f, 0.05f, Mathf.Sin(a) * 4.2f), Quaternion.Euler(0f, r * 48f, 0f), rockLight);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"LighthouseSpur_{r}", spur, lhPos + new Vector3(Mathf.Cos(a) * 4.4f, 0.05f, Mathf.Sin(a) * 4.2f), Quaternion.Euler(0f, r * 48f, 0f), rockLight);
             }
 
             Material lhCream = Palette.GetLit("LighthouseCream", Palette.LighthouseCream, 0.35f, 0f);
             Material lhRed = Palette.GetLit("LighthouseRed", Palette.RoofTerracotta, 0.32f, 0f);
             Material lhGlow = Palette.GetLit("LighthouseGlow", Palette.WindowWarm, 0.6f, 0f, null, Palette.WindowWarm * 1.4f);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "LH_Base", lhPos + new Vector3(0f, 2.5f, 0f), new Vector3(2.8f, 1.6f, 2.8f), Vector3.zero, lhCream);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "LH_Stripe", lhPos + new Vector3(0f, 4.6f, 0f), new Vector3(2.4f, 0.95f, 2.4f), Vector3.zero, lhRed);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "LH_Top", lhPos + new Vector3(0f, 6.2f, 0f), new Vector3(2.1f, 0.85f, 2.1f), Vector3.zero, lhCream);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "LH_Lantern", lhPos + new Vector3(0f, 7.6f, 0f), new Vector3(1.55f, 0.65f, 1.55f), Vector3.zero, lhGlow);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, "LH_Dome", lhPos + new Vector3(0f, 8.35f, 0f), new Vector3(1.9f, 1.1f, 1.9f), Vector3.zero, lhRed);
-            ToyBuildingFactory.AddPart(parent, PrimitiveType.Cube, "LH_Dock", lhPos + new Vector3(6.5f, 0.4f, 3.0f), new Vector3(5.0f, 0.35f, 2.2f), new Vector3(0f, 22f, 0f), trunkMat);
+            ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, "LH_Base", lhPos + new Vector3(0f, 2.5f, 0f), new Vector3(2.8f, 1.6f, 2.8f), Vector3.zero, lhCream);
+            ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, "LH_Stripe", lhPos + new Vector3(0f, 4.6f, 0f), new Vector3(2.4f, 0.95f, 2.4f), Vector3.zero, lhRed);
+            ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, "LH_Top", lhPos + new Vector3(0f, 6.2f, 0f), new Vector3(2.1f, 0.85f, 2.1f), Vector3.zero, lhCream);
+            ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, "LH_Lantern", lhPos + new Vector3(0f, 7.6f, 0f), new Vector3(1.55f, 0.65f, 1.55f), Vector3.zero, lhGlow);
+            ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Sphere, "LH_Dome", lhPos + new Vector3(0f, 8.35f, 0f), new Vector3(1.9f, 1.1f, 1.9f), Vector3.zero, lhRed);
+            ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cube, "LH_Dock", lhPos + new Vector3(6.5f, 0.4f, 3.0f), new Vector3(5.0f, 0.35f, 2.2f), new Vector3(0f, 22f, 0f), trunkMat);
 
             // 2. Three additional scenic pine & rock islets in surrounding ocean
             Vector3[] islets =
@@ -541,37 +548,39 @@ namespace SunnySettlers.World
             Material foamMat = _coastalFoamMat != null ? _coastalFoamMat : Palette.GetTransparent("IsletFoam", new Color(0.96f, 0.99f, 1.0f, 0.6f), 0.45f, "water_foam", null, 2);
 
             Mesh lhFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(7.6f, 9.8f, 0f, 32);
-            ToyTerrainMeshFactory.CreateMeshObject(parent, "LighthouseSurfFoam", lhFoam, new Vector3(lhPos.x, -0.96f, lhPos.z), Quaternion.identity, foamMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, "LighthouseSurfFoam", lhFoam, new Vector3(lhPos.x, -0.96f, lhPos.z), Quaternion.identity, foamMat), ShadowCastingMode.Off, false);
 
             for (int i = 0; i < islets.Length; i++)
             {
                 Vector3 ip = islets[i];
                 Mesh baseMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(560 + i, 7.8f, 6.8f, 0.45f, -0.35f, 22);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletBase_{i}", baseMesh, ip, Quaternion.Euler(0f, i * 42f, 0f), patchSandMat);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletBase_{i}", baseMesh, ip, Quaternion.Euler(0f, i * 42f, 0f), patchSandMat), ShadowCastingMode.Off, true);
 
                 Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(570 + i, 5.2f, 4.6f, 0.68f, -0.15f, 20);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletKnoll_{i}", knollMesh, ip + new Vector3(0f, 0.25f, 0f), Quaternion.Euler(0f, i * 31f, 0f), isletGrassMat);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletKnoll_{i}", knollMesh, ip + new Vector3(0f, 0.25f, 0f), Quaternion.Euler(0f, i * 31f, 0f), isletGrassMat), ShadowCastingMode.Off, true);
 
                 Mesh isoFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(6.2f, 8.4f, 0f, 28);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletSurfFoam_{i}", isoFoam, new Vector3(ip.x, -0.96f, ip.z), Quaternion.Euler(0f, i * 42f, 0f), foamMat);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletSurfFoam_{i}", isoFoam, new Vector3(ip.x, -0.96f, ip.z), Quaternion.Euler(0f, i * 42f, 0f), foamMat), ShadowCastingMode.Off, false);
 
                 // Sculpted coastal pine duo per islet
                 Vector3 pBase = ip + new Vector3(-1.3f, 0.65f, 0.9f);
                 Mesh trA = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(590 + i, 0.20f, 0.05f, 2.75f, 8, 5, 0.10f, 1.55f);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineTrunkA_{i}", trA, pBase, Quaternion.identity, isletBark);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughA0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(591 + i, 1.32f, 1.0f, 9, 0.24f), pBase + Vector3.up * 0.95f, Quaternion.Euler(0f, i * 45f, 0f), pineDeep);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughA1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(592 + i, 1.02f, 0.90f, 8, 0.20f), pBase + Vector3.up * 1.62f, Quaternion.Euler(0f, i * 85f, 0f), pineMid);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughA2_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(593 + i, 0.64f, 0.88f, 7, 0.14f), pBase + Vector3.up * 2.24f, Quaternion.Euler(0f, i * 25f, 0f), pineMid);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineTrunkA_{i}", trA, pBase, Quaternion.identity, isletBark);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(591 + i, 1.32f, 1.0f, 9, 0.24f), pBase + Vector3.up * 0.95f, Quaternion.Euler(0f, i * 45f, 0f), pineDeep);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(592 + i, 1.02f, 0.90f, 8, 0.20f), pBase + Vector3.up * 1.62f, Quaternion.Euler(0f, i * 85f, 0f), pineMid);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA2_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(593 + i, 0.64f, 0.88f, 7, 0.14f), pBase + Vector3.up * 2.24f, Quaternion.Euler(0f, i * 25f, 0f), pineMid);
 
                 Vector3 pBase2 = ip + new Vector3(0.4f, 0.60f, 1.9f);
                 Mesh trB = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(595 + i, 0.15f, 0.04f, 2.0f, 7, 4, 0.08f, 1.45f);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineTrunkB_{i}", trB, pBase2, Quaternion.identity, isletBark);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughB0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(596 + i, 0.96f, 0.80f, 8, 0.20f), pBase2 + Vector3.up * 0.72f, Quaternion.Euler(0f, i * 60f, 0f), pineDeep);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletPineBoughB1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(597 + i, 0.60f, 0.78f, 7, 0.15f), pBase2 + Vector3.up * 1.28f, Quaternion.Euler(0f, i * 15f, 0f), pineMid);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineTrunkB_{i}", trB, pBase2, Quaternion.identity, isletBark);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughB0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(596 + i, 0.96f, 0.80f, 8, 0.20f), pBase2 + Vector3.up * 0.72f, Quaternion.Euler(0f, i * 60f, 0f), pineDeep);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughB1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(597 + i, 0.60f, 0.78f, 7, 0.15f), pBase2 + Vector3.up * 1.28f, Quaternion.Euler(0f, i * 15f, 0f), pineMid);
 
                 Mesh iBoulder = ToyTerrainMeshFactory.CreateFacetedRockMesh(580 + i, 1.45f, 1.35f, 1.25f, 0.24f, 0.33f);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"IsletBoulder_{i}", iBoulder, ip + new Vector3(2.4f, 0.55f, -1.5f), Quaternion.Euler(0f, 30f * i, 0f), rockLight);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletBoulder_{i}", iBoulder, ip + new Vector3(2.4f, 0.55f, -1.5f), Quaternion.Euler(0f, 30f * i, 0f), rockLight);
             }
+
+            ProceduralMeshCombiner.CombineStaticHierarchy(coastalStatic);
 
             // 3. Miniature animated toy sailboats cruising around the island
             Vector3[] boatSpots =
@@ -647,14 +656,14 @@ namespace SunnySettlers.World
 
             // 1. Continuous sandy banks & stony river channel bed (opaque)
             Mesh bedMesh = ToyTerrainMeshFactory.CreateRiverChannelMesh(riverPoints, 3.30f, 2.55f, 1.85f, 0.026f, -0.045f);
-            ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverBed", bedMesh, Vector3.zero, Quaternion.identity, riverBedMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverBed", bedMesh, Vector3.zero, Quaternion.identity, riverBedMat), ShadowCastingMode.Off, true);
 
             // 2. Translucent animated flowing river water & specular caustic shimmer overlay
             Mesh surfaceMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 2.26f, 0.048f, 0.014f, 0.20f);
-            ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverSurface", surfaceMesh, Vector3.zero, Quaternion.identity, _riverSurfaceMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverSurface", surfaceMesh, Vector3.zero, Quaternion.identity, _riverSurfaceMat), ShadowCastingMode.Off, false);
 
             Mesh shimmerMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 1.92f, 0.056f, 0.020f, 0.15f);
-            ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", shimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", shimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat), ShadowCastingMode.Off, false);
 
             // 5 Handcrafted Wooden Arch Bridges placed dynamically within each corridor with >= 16m spacing
             Bridges.Clear();
@@ -755,18 +764,20 @@ namespace SunnySettlers.World
                 float sideSign = (i % 8 == 0) ? 1f : -1f;
                 Vector3 bankSpot = c + sideVec * (sideSign * 2.42f);
 
-                Mesh reedMesh = ToyTerrainMeshFactory.CreateReedClumpMesh(820 + i, 0.34f, 0.78f, 7);
-                ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"ReedClump_{i}", reedMesh, bankSpot, Quaternion.Euler(0f, i * 47f, 0f), reedMat);
+                Mesh reedMesh = ToyTerrainMeshFactory.CreateReedClumpMesh(820 + (i % 6), 0.34f, 0.78f, 7);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"ReedClump_{i}", reedMesh, bankSpot, Quaternion.Euler(0f, i * 47f, 0f), reedMat), ShadowCastingMode.Off, true);
                 if (i % 8 == 4)
                 {
-                    ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Capsule, $"Cattail_{i}", bankSpot + new Vector3(0.12f, 0.68f, -0.08f), new Vector3(0.08f, 0.14f, 0.08f), new Vector3(8f, i * 22f, -6f), cattailMat);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(riverRoot, PrimitiveType.Capsule, $"Cattail_{i}", bankSpot + new Vector3(0.12f, 0.68f, -0.08f), new Vector3(0.08f, 0.14f, 0.08f), new Vector3(8f, i * 22f, -6f), cattailMat), ShadowCastingMode.Off, false);
                 }
                 if (i % 12 == 0)
                 {
-                    Mesh wetStone = ToyTerrainMeshFactory.CreateFacetedRockMesh(840 + i, 0.34f, 0.22f, 0.30f, 0.28f, 0.30f);
-                    ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"RiverStone_{i}", wetStone, c - sideVec * (sideSign * 2.08f), Quaternion.Euler(0f, i * 33f, 0f), wetRockMat);
+                    Mesh wetStone = ToyTerrainMeshFactory.CreateFacetedRockMesh(840 + (i % 4), 0.34f, 0.22f, 0.30f, 0.28f, 0.30f);
+                    ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"RiverStone_{i}", wetStone, c - sideVec * (sideSign * 2.08f), Quaternion.Euler(0f, i * 33f, 0f), wetRockMat), ShadowCastingMode.Off, true);
                 }
             }
+
+            ProceduralMeshCombiner.CombineStaticHierarchy(riverRoot);
         }
 
         private void BuildBiomeReliefAndTrails(Transform parent)
@@ -878,9 +889,9 @@ namespace SunnySettlers.World
 
             // Organic cobblestone plazas under Blue & Red Town Hall approaches
             Mesh bluePlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(310, 4.6f, 3.8f, 0.046f, -0.02f, 20);
-            ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "BlueTownPlaza", bluePlaza, GameConfig.BlueTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "BlueTownPlaza", bluePlaza, GameConfig.BlueTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
             Mesh redPlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(311, 4.6f, 3.8f, 0.046f, -0.02f, 20);
-            ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "RedTownPlaza", redPlaza, GameConfig.RedTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "RedTownPlaza", redPlaza, GameConfig.RedTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
 
             // Handcrafted roadside milestones & wooden signposts
             AddRoadSignpost(roadRoot, new Vector3(-20.5f, 0f, -30.2f), 38f, signWood, signBoard, cliffMid);
@@ -899,7 +910,7 @@ namespace SunnySettlers.World
                 ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"RoadMilestone_{m}", stonePost, milestones[m], Quaternion.Euler(0f, m * 42f, 0f), m % 2 == 0 ? cliffMid : cliffSand);
             }
 
-            // Sculpted organic Rocky Highland plateaus & craggy multi-peak granite cliffs on all 9 stone-rich neutral zones
+            // Sculpted organic Rocky Highland plateaus & craggy multi-peak granite cliffs on all neutral rocky zones
             Vector2Int[] rockyZones = GetRockyNeutralZones();
             for (int i = 0; i < rockyZones.Length; i++)
             {
@@ -908,10 +919,10 @@ namespace SunnySettlers.World
                 int zSeed = 100 + z.x * 13 + z.y * 29;
 
                 Mesh apronMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(zSeed, 11.4f, 9.6f, 0.024f, -0.025f, 24);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"HighlandApron_{z.x}_{z.y}", apronMesh, c, Quaternion.Euler(0f, i * 37f, 0f), highlandMat);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"HighlandApron_{z.x}_{z.y}", apronMesh, c, Quaternion.Euler(0f, i * 37f, 0f), highlandMat), ShadowCastingMode.Off, true);
 
                 Mesh shelfMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(zSeed + 7, 5.8f, 4.6f, 0.042f, -0.022f, 20);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"LimestoneShelf_{z.x}_{z.y}", shelfMesh, c + new Vector3(2f, 0f, -2f), Quaternion.Euler(0f, i * 29f, 0f), cliffSand);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"LimestoneShelf_{z.x}_{z.y}", shelfMesh, c + new Vector3(2f, 0f, -2f), Quaternion.Euler(0f, i * 29f, 0f), cliffSand), ShadowCastingMode.Off, true);
 
                 // Craggy rocky cliff formation tucked cleanly into a safe corner away from zone center, river, and roads
                 int cornerShift = Random.Range(0, 4);
@@ -935,7 +946,7 @@ namespace SunnySettlers.World
 
                 float scaleH = z == new Vector2Int(2, 2) ? 1.32f : 1.0f;
                 var mound = new GameObject($"RockyCliff_{z.x}_{z.y}").transform;
-                mound.SetParent(parent, false);
+                mound.SetParent(roadRoot, false);
                 mound.position = cliffPos;
 
                 Mesh mainPeak = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 1, 2.35f, 2.95f * scaleH, 2.05f, 0.22f, 0.34f);
@@ -975,14 +986,16 @@ namespace SunnySettlers.World
                 if (IsNearRiver(pos, 3.8f)) continue;
 
                 float r = Random.Range(2.4f, 4.8f);
-                Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(700 + i, r, r * 0.84f, 0.022f, -0.02f, 18);
-                ToyTerrainMeshFactory.CreateMeshObject(parent, $"GrassKnoll_{i}", knollMesh, pos, Quaternion.Euler(0f, i * 29f, 0f), i % 3 == 0 ? highGrass : altGrass);
+                Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(700 + (i % 10), r, r * 0.84f, 0.022f, -0.02f, 18);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"GrassKnoll_{i}", knollMesh, pos, Quaternion.Euler(0f, i * 29f, 0f), i % 3 == 0 ? highGrass : altGrass), ShadowCastingMode.Off, true);
 
                 if (i % 2 == 0)
                 {
-                    AddFlowerCluster(parent, pos + new Vector3(Random.Range(-1.8f, 1.8f), 0.02f, Random.Range(-1.8f, 1.8f)));
+                    AddFlowerCluster(roadRoot, pos + new Vector3(Random.Range(-1.8f, 1.8f), 0.02f, Random.Range(-1.8f, 1.8f)));
                 }
             }
+
+            ProceduralMeshCombiner.CombineStaticHierarchy(roadRoot);
         }
 
         private void CreateRoadRibbon(Transform roadRoot, string name, Vector3[] waypoints, float width, float crown, float verge, Material mat)
@@ -1011,7 +1024,7 @@ namespace SunnySettlers.World
                 mesh.RecalculateBounds();
             }
 
-            ToyTerrainMeshFactory.CreateMeshObject(roadRoot, name, mesh, Vector3.zero, Quaternion.identity, mat);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, name, mesh, Vector3.zero, Quaternion.identity, mat), ShadowCastingMode.Off, true);
             for (int i = 2; i < verts.Length; i += 5)
             {
                 _roadSamples.Add(verts[i]);
@@ -1051,14 +1064,14 @@ namespace SunnySettlers.World
             Material lavender = Palette.GetLit("FlowerLavender", Palette.FlowerLavender, 0.2f, 0f);
             Material tuftMat = Palette.GetLit("FlowerTuftGrass", Palette.GrassTuftLush, 0.14f, 0f, "grass_blade");
 
-            Mesh grassBase = ToyTerrainMeshFactory.CreateReedClumpMesh(Mathf.Abs(Mathf.RoundToInt(pos.x * 19 + pos.z * 31)), 0.28f, 0.26f, 6);
-            ToyTerrainMeshFactory.CreateMeshObject(parent, "FlowerGrassBase", grassBase, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), tuftMat);
+            Mesh grassBase = ToyTerrainMeshFactory.CreateReedClumpMesh(Mathf.Abs(Mathf.RoundToInt(pos.x * 19 + pos.z * 31)) % 6, 0.28f, 0.26f, 6);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(parent, "FlowerGrassBase", grassBase, pos, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), tuftMat), ShadowCastingMode.Off, false);
 
             for (int f = 0; f < 5; f++)
             {
                 Vector3 off = new Vector3(Random.Range(-0.95f, 0.95f), 0f, Random.Range(-0.95f, 0.95f));
                 Material bloom = f % 3 == 0 ? pink : (f % 3 == 1 ? yellow : lavender);
-                ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, "Bloom", pos + off + Vector3.up * 0.16f, Vector3.one * 0.16f, Vector3.zero, bloom);
+                ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, "Bloom", pos + off + Vector3.up * 0.16f, Vector3.one * 0.16f, Vector3.zero, bloom), ShadowCastingMode.Off, false);
             }
         }
 
@@ -1071,27 +1084,21 @@ namespace SunnySettlers.World
             var stoneRoot = new GameObject("FiniteStoneDeposits").transform;
             stoneRoot.SetParent(parent, false);
 
-            // Rule B1 & B2: Strict 180-degree mirrored finite stone parity (BlueSideStone == RedSideStone, Total in [240, 290])
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(0, 0), new[] { 8, 8, 8 }); // Blue Heartland: 24
-            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(4, 4), new[] { 8, 8, 8 }); // Red Heartland: 24
+            // Strict 180-degree mirrored scarcity budget (BlueSideStone == RedSideStone, Total in [108, 118])
+            int hHalf = _budget.HeartlandStone / 2;
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(0, 0), new[] { hHalf, _budget.HeartlandStone - hHalf }); // Blue Heartland: 10
+            PlaceZoneStoneBudget(stoneRoot, new Vector2Int(4, 4), new[] { hHalf, _budget.HeartlandStone - hHalf }); // Red Heartland: 10
 
-            // Pick randomized but identical budgets for each mirrored pair in _rockyNeutralZones:
-            // Indices: (0,1)=inner pair, (2,3)=mid pair, (4,5)=river pair, (6)=center(2,2), (7,8)=outer pair
-            int[] innerBudget = Random.value < 0.5f ? new[] { 7, 7, 6 } : new[] { 8, 7, 7 };       // 20 or 22
-            int[] midBudget = Random.value < 0.5f ? new[] { 8, 7, 7 } : new[] { 8, 8, 8 };         // 22 or 24
-            int[] riverBudget = Random.value < 0.5f ? new[] { 8, 7, 7 } : new[] { 8, 8, 8 };       // 22 or 24
-            int[] outerBudget = Random.value < 0.5f ? new[] { 7, 7, 6, 6 } : new[] { 7, 7, 7, 7 }; // 26 or 28
-            int[] centerBudget = Random.value < 0.5f ? new[] { 7, 7, 7, 7 } : new[] { 8, 8, 7, 7 };// 28 or 30
+            // Indices: (0,1)=mid flank pair, (2,3)=frontier river pair, (4)=center peak (2,2)
+            int[] flankBudget = Random.value < 0.5f ? new[] { 7, 7 } : new[] { 8, 8 };         // 14 or 16
+            int[] frontierBudget = Random.value < 0.5f ? new[] { 6, 6, 6 } : new[] { 7, 7, 6 }; // 18 or 20
+            int[] centerBudget = Random.value < 0.5f ? new[] { 8, 8, 8 } : new[] { 9, 9, 8 };   // 24 or 26
 
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[0], innerBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[1], innerBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[2], midBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[3], midBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[4], riverBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[5], riverBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[6], centerBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[7], outerBudget);
-            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[8], outerBudget);
+            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[0], flankBudget);
+            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[1], flankBudget);
+            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[2], frontierBudget);
+            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[3], frontierBudget);
+            PlaceZoneStoneBudget(stoneRoot, _rockyNeutralZones[4], centerBudget);
         }
 
         private void PlaceZoneStoneBudget(Transform parent, Vector2Int zone, int[] nodeAmounts)
@@ -1148,13 +1155,14 @@ namespace SunnySettlers.World
             var nodesRoot = new GameObject("ForestResources").transform;
             nodesRoot.SetParent(parent, false);
 
-            // Rule B1 & B5: 6 randomized mirrored starter trees strictly inside Heartlands (0,0) & (4,4)
+            // Scarce mirrored starter trees in Heartlands (0,0) & (4,4) so forest expansion stays rewarding
             int blueStarter = 0;
             int starterAttempts = 0;
-            while (blueStarter < 6 && starterAttempts < 80)
+            int targetStarterTrees = Mathf.Max(2, _budget.HeartlandTrees);
+            while (blueStarter < targetStarterTrees && starterAttempts < 80)
             {
                 starterAttempts++;
-                float ang = (blueStarter / 6f) * Mathf.PI * 2f + Random.Range(-0.35f, 0.35f);
+                float ang = (blueStarter / (float)targetStarterTrees) * Mathf.PI * 2f + Random.Range(-0.35f, 0.35f);
                 float rad = Random.Range(7.9f, 11.2f);
                 Vector3 off = new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                 Vector3 bluePos = GameConfig.BlueTownHallPos + off;
@@ -1172,47 +1180,82 @@ namespace SunnySettlers.World
                 blueStarter++;
             }
 
-            // Rule B5: 12 mirrored pairs of procedural forest groves across both island halves (paired 1:1 parity)
+            // Budget-driven mirrored forest grove pairs (~6 pairs -> ~60 trees total on 5x5; some tight lush groves vs sunny open plains)
             int grovePairs = 0;
+            int targetGrovePairs = Mathf.Max(2, _budget.ForestGrovePairCount);
+            int totalTreesPlaced = blueStarter * 2;
             int attempts = 0;
-            while (grovePairs < 12 && attempts < 220)
+            while (grovePairs < targetGrovePairs && attempts < 260)
             {
                 attempts++;
                 Vector3 centerA = new Vector3(Random.Range(-60f, 52f), 0f, Random.Range(-60f, 52f));
                 if (centerA.x + centerA.z > -10f) continue; // Keep grove cleanly on Blue half before 180-deg mirror
-                if (centerA.x < -34f && centerA.z < -34f) continue; // Keep Heartland zone (0,0)/(4,4) exact at 6 starter trees
-                if (!IsSpotClearForNode(centerA, 4.2f)) continue;
+                if (centerA.x < -38f && centerA.z < -38f) continue; // Keep Heartland zone exact at starter budget
+                if (!IsSpotClearForNode(centerA, 3.6f)) continue;
 
                 Vector3 centerB = -centerA;
-                if (!IsSpotClearForNode(centerB, 4.2f)) continue;
+                if (!IsSpotClearForNode(centerB, 3.6f)) continue;
 
-                int count = Random.Range(4, 6);
-                for (int c = 0; c < count; c++)
+                bool denseGrove = grovePairs < 2;
+                int groveTarget = denseGrove ? 6 : Random.Range(3, 5);
+                float maxSpread = denseGrove ? 6.4f : 7.6f;
+                float minSpacing = denseGrove ? 2.45f : 2.55f;
+
+                int placedInGrove = 0;
+                int tries = 0;
+                while (placedInGrove < groveTarget && tries < 36)
                 {
-                    Vector2 off = Random.insideUnitCircle * Random.Range(2.4f, 6.2f);
+                    tries++;
+                    Vector2 off = Random.insideUnitCircle * Random.Range(2.0f, maxSpread);
                     Vector3 delta = new Vector3(off.x, 0f, off.y);
-                    bool isPine = Random.value > 0.40f;
-                    bool isAutumn = !isPine && Random.value > 0.68f;
-                    float treeScale = Random.Range(0.90f, 1.24f);
-
                     Vector3 candA = centerA + delta;
                     Vector3 candB = centerB - delta;
-                    if (candA.x < -38.5f && candA.z < -38.5f) continue;
+
+                    if (candA.x < -39f && candA.z < -39f) continue;
                     if (candA.x + candA.z >= -2.5f) continue;
                     if (Mathf.Abs(candA.x) > GameConfig.PlayableHalfExtent - 2f || Mathf.Abs(candA.z) > GameConfig.PlayableHalfExtent - 2f) continue;
                     if (Mathf.Abs(candB.x) > GameConfig.PlayableHalfExtent - 2f || Mathf.Abs(candB.z) > GameConfig.PlayableHalfExtent - 2f) continue;
 
-                    if (IsSpotClearForNode(candA, 3.0f) && !IsNearRoad(candA, 2.35f) &&
-                        IsSpotClearForNode(candB, 3.0f) && !IsNearRoad(candB, 2.35f))
+                    if (IsSpotClearForNode(candA, minSpacing) && !IsNearRoad(candA, 2.25f) &&
+                        IsSpotClearForNode(candB, minSpacing) && !IsNearRoad(candB, 2.25f))
                     {
+                        bool isPine = Random.value > 0.40f;
+                        bool isAutumn = !isPine && Random.value > 0.68f;
+                        float treeScale = Random.Range(0.90f, 1.24f);
                         SpawnTree(nodesRoot, candA, isPine, isAutumn, treeScale);
                         SpawnTree(nodesRoot, candB, isPine, isAutumn, treeScale);
+                        placedInGrove++;
+                        totalTreesPlaced += 2;
                     }
                 }
-                grovePairs++;
+                if (placedInGrove > 0) grovePairs++;
             }
 
-            // Scatter scenic sculpted berry shrubs, fallen logs & red-cap toy mushrooms for rich detail
+            // Mirrored pair top-up so every procedural seed hits the target map-size timber budget (~60 trees)
+            int topUpAttempts = 0;
+            while (totalTreesPlaced < _budget.TargetTotalTrees && topUpAttempts < 160)
+            {
+                topUpAttempts++;
+                Vector3 candA = new Vector3(Random.Range(-61f, 55f), 0f, Random.Range(-61f, 55f));
+                if (candA.x + candA.z >= -3.0f) continue;
+                if (candA.x < -39f && candA.z < -39f) continue;
+                Vector3 candB = -candA;
+
+                if (IsSpotClearForNode(candA, 2.6f) && !IsNearRoad(candA, 2.2f) &&
+                    IsSpotClearForNode(candB, 2.6f) && !IsNearRoad(candB, 2.2f))
+                {
+                    bool isPine = Random.value > 0.40f;
+                    bool isAutumn = !isPine && Random.value > 0.68f;
+                    float treeScale = Random.Range(0.90f, 1.24f);
+                    SpawnTree(nodesRoot, candA, isPine, isAutumn, treeScale);
+                    SpawnTree(nodesRoot, candB, isPine, isAutumn, treeScale);
+                    totalTreesPlaced += 2;
+                }
+            }
+
+            // Scatter scenic sculpted berry shrubs, fallen logs & red-cap toy mushrooms in a batched static container
+            var decorStatic = new GameObject("ForestDecorStatic").transform;
+            decorStatic.SetParent(parent, false);
             Material bushMat = Palette.GetLit("BerryBush", Palette.BushGreen, 0.22f, 0f, "foliage");
             Material bushDeepMat = Palette.GetLit("BerryBushDeep", Palette.OakDeep, 0.20f, 0f, "foliage");
             Material capMat = Palette.GetLit("MushCap", Palette.MushroomRed, 0.3f, 0f);
@@ -1221,10 +1264,10 @@ namespace SunnySettlers.World
             Material logMat = Palette.GetLit("FallenLog", Palette.BarkBrown, 0.20f, 0f, "bark");
 
             int decorCount = 0;
-            attempts = 0;
-            while (decorCount < 38 && attempts < 200)
+            int decorAttempts = 0;
+            while (decorCount < 38 && decorAttempts < 200)
             {
-                attempts++;
+                decorAttempts++;
                 Vector3 p = new Vector3(Random.Range(-62f, 62f), 0f, Random.Range(-62f, 62f));
                 if (!IsSpotClearForNode(p, 2.4f) || IsNearRoad(p, 2.2f)) continue;
 
@@ -1232,29 +1275,31 @@ namespace SunnySettlers.World
                 if (kind == 0)
                 {
                     var shrub = new GameObject("BerryShrub").transform;
-                    shrub.SetParent(parent, false);
+                    shrub.SetParent(decorStatic, false);
                     shrub.position = p;
                     shrub.rotation = Quaternion.Euler(0f, decorCount * 47f, 0f);
-                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubA", ToyTerrainMeshFactory.CreateCanopyClusterMesh(900 + decorCount, 0.48f, 0.38f, 0.46f, 0.26f), Vector3.up * 0.24f, Quaternion.identity, bushMat);
-                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubB", ToyTerrainMeshFactory.CreateCanopyClusterMesh(950 + decorCount, 0.34f, 0.28f, 0.34f, 0.26f), new Vector3(0.28f, 0.18f, 0.18f), Quaternion.Euler(0f, 60f, 0f), bushDeepMat);
-                    ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.09f, Vector3.zero, capMat);
-                    ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.08f, Vector3.zero, capMat);
+                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubA", ToyTerrainMeshFactory.CreateCanopyClusterMesh(900 + (decorCount % 6), 0.48f, 0.38f, 0.46f, 0.26f), Vector3.up * 0.24f, Quaternion.identity, bushMat);
+                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubB", ToyTerrainMeshFactory.CreateCanopyClusterMesh(950 + (decorCount % 6), 0.34f, 0.28f, 0.34f, 0.26f), new Vector3(0.28f, 0.18f, 0.18f), Quaternion.Euler(0f, 60f, 0f), bushDeepMat);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.09f, Vector3.zero, capMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.08f, Vector3.zero, capMat), ShadowCastingMode.Off, false);
                 }
                 else if (kind == 1)
                 {
-                    ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "MushroomStalk", p + Vector3.up * 0.14f, new Vector3(0.14f, 0.15f, 0.14f), Vector3.zero, stalkMat);
-                    ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, "MushroomCap", p + Vector3.up * 0.30f, new Vector3(0.36f, 0.22f, 0.36f), Vector3.zero, capMat);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Cylinder, "MushroomStalk", p + Vector3.up * 0.14f, new Vector3(0.14f, 0.15f, 0.14f), Vector3.zero, stalkMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Sphere, "MushroomCap", p + Vector3.up * 0.30f, new Vector3(0.36f, 0.22f, 0.36f), Vector3.zero, capMat), ShadowCastingMode.Off, false);
                 }
                 else if (kind == 2)
                 {
-                    ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "HayBale", p + Vector3.up * 0.28f, new Vector3(0.62f, 0.44f, 0.62f), new Vector3(90f, decorCount * 35f, 0f), hayMat);
+                    ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Cylinder, "HayBale", p + Vector3.up * 0.28f, new Vector3(0.62f, 0.44f, 0.62f), new Vector3(90f, decorCount * 35f, 0f), hayMat);
                 }
                 else
                 {
-                    ToyBuildingFactory.AddPart(parent, PrimitiveType.Cylinder, "MossLog", p + Vector3.up * 0.18f, new Vector3(0.28f, 0.75f, 0.28f), new Vector3(90f, decorCount * 42f, 0f), logMat);
+                    ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Cylinder, "MossLog", p + Vector3.up * 0.18f, new Vector3(0.28f, 0.75f, 0.28f), new Vector3(90f, decorCount * 42f, 0f), logMat);
                 }
                 decorCount++;
             }
+
+            ProceduralMeshCombiner.CombineStaticHierarchy(decorStatic);
         }
 
         private void BuildGrassField(Transform parent)
@@ -1438,13 +1483,13 @@ namespace SunnySettlers.World
                 if ((zone.x == 0 && zone.y == 0) || (zone.x == 4 && zone.y == 4)) continue;
 
                 Vector3 center = ZoneCenter(zone);
-                float halfInner = GameConfig.ZoneSize * 0.5f - 3.6f;
+                float halfInner = GameConfig.ZoneSize * 0.5f - 2.2f;
                 if (Mathf.Abs(p.x - center.x) > halfInner || Mathf.Abs(p.z - center.z) > halfInner) continue;
 
                 bool nearBridge = false;
                 for (int b = 0; b < Bridges.Count; b++)
                 {
-                    if (Vector3.Distance(p, Bridges[b].Center) < 4.9f)
+                    if (Vector3.Distance(p, Bridges[b].Center) < 4.4f)
                     {
                         nearBridge = true;
                         break;
@@ -1462,37 +1507,30 @@ namespace SunnySettlers.World
             }
 
             var chosen = new List<Vector2Int>();
-            int targetCount = Random.Range(2, 5); // 2-4 zones with fish
-
             var quietZones = new List<Vector2Int>(quietCandidates.Keys);
             var bridgedZones = new List<Vector2Int>(bridgedCandidates.Keys);
             ShuffleList(quietZones);
             ShuffleList(bridgedZones);
 
-            // Guarantee both calm-water and bridge-debuffed fishing opportunities when available
-            if (targetCount >= 3 && TryPickSymmetricPair(quietZones, out Vector2Int qA, out Vector2Int qB))
+            bool allowRareBridgeFish = bridgedZones.Count > 0 && Random.value < GameConfig.BridgeFishRareChance;
+            bool extraQuietCenter = quietCandidates.ContainsKey(new Vector2Int(2, 2)) && Random.value < 0.35f;
+            int targetCount = _budget.FishShoalCount;
+            if (allowRareBridgeFish || extraQuietCenter)
             {
-                chosen.Add(qA);
-                chosen.Add(qB);
-                Vector2Int centerZ = new Vector2Int(2, 2);
-                if (targetCount == 4 && TryPickSymmetricPair(bridgedZones, out Vector2Int bA, out Vector2Int bB))
-                {
-                    chosen.Add(bA);
-                    chosen.Add(bB);
-                }
-                else if (bridgedCandidates.ContainsKey(centerZ))
-                {
-                    chosen.Add(centerZ);
-                }
-                else if (bridgedZones.Count > 0)
-                {
-                    chosen.Add(bridgedZones[0]);
-                }
+                targetCount = Mathf.Min(3, _budget.FishShoalCount + 1);
             }
-            else
+
+            // Always prioritize calm unbridged river zones; spawn at most 1 bridge-debuffed fish zone as a rare (~15%) case
+            if (allowRareBridgeFish)
             {
-                if (quietZones.Count > 0) chosen.Add(quietZones[0]);
-                if (bridgedZones.Count > 0 && chosen.Count < targetCount) chosen.Add(bridgedZones[0]);
+                Vector2Int centerZ = new Vector2Int(2, 2);
+                chosen.Add(bridgedCandidates.ContainsKey(centerZ) ? centerZ : bridgedZones[0]);
+            }
+
+            if (TryPickSymmetricPair(quietZones, out Vector2Int qA, out Vector2Int qB))
+            {
+                if (!chosen.Contains(qA) && chosen.Count < targetCount) chosen.Add(qA);
+                if (!chosen.Contains(qB) && chosen.Count < targetCount) chosen.Add(qB);
             }
 
             foreach (Vector2Int q in quietZones)
@@ -1500,6 +1538,8 @@ namespace SunnySettlers.World
                 if (chosen.Count >= targetCount) break;
                 if (!chosen.Contains(q)) chosen.Add(q);
             }
+
+            // Only fall back to bridged zones if fewer quiet zones exist than targetCount
             foreach (Vector2Int bz in bridgedZones)
             {
                 if (chosen.Count >= targetCount) break;
@@ -1603,7 +1643,7 @@ namespace SunnySettlers.World
             if (eligiblePairs.Count == 0) return;
 
             ShuffleList(eligiblePairs);
-            int targetPairs = (eligiblePairs.Count >= 2 && Random.value < 0.55f) ? 2 : 1; // 2 or 4 fertile field zones
+            int targetPairs = Mathf.Clamp(_budget.FertileFieldPairs, 1, eligiblePairs.Count); // Scarce: 1 mirrored pair (2 zones) on 5x5
 
             int placedPairs = 0;
             for (int i = 0; i < eligiblePairs.Count && placedPairs < targetPairs; i++)
@@ -1667,16 +1707,17 @@ namespace SunnySettlers.World
             var deerRoot = new GameObject("Wildlife").transform;
             deerRoot.SetParent(parent, false);
 
-            // Rule B1: 2 dry-land starter deer per Heartland (always present in (0,0) and (4,4))
-            for (int i = 0; i < 2; i++)
+            // Scarce mirrored starter deer per Heartland (2 in (0,0) and 2 in (4,4))
+            int hDeer = Mathf.Max(1, _budget.HeartlandDeer);
+            for (int i = 0; i < hDeer; i++)
             {
-                Vector3 off = new Vector3((i == 0 ? -5.5f : 5.5f) + Random.Range(-1.8f, 1.8f), 0f, (i == 0 ? 5.8f : -5.8f) + Random.Range(-1.8f, 1.8f));
+                Vector3 off = new Vector3((i % 2 == 0 ? -5.5f : 5.5f) + Random.Range(-1.8f, 1.8f), 0f, (i % 2 == 0 ? 5.8f : -5.8f) + Random.Range(-1.8f, 1.8f));
                 SpawnDeer(deerRoot, GameConfig.BlueTownHallPos + off, -1f);
                 SpawnDeer(deerRoot, GameConfig.RedTownHallPos - off, 1f);
             }
 
-            // Sparse neutral wildlife: only 2-4 random neutral zones across the map hold deer
-            int targetExtraZones = Random.Range(2, 5); // 2, 3, or 4 zones
+            // Sparse neutral wildlife: budget-driven mirrored neutral deer zones
+            int targetExtraZones = Mathf.Clamp(_budget.NeutralDeerZoneCount, 2, 4);
             var pairCandidates = new List<(Vector2Int, Vector2Int)>();
             var fallbackPairs = new List<(Vector2Int, Vector2Int)>();
 

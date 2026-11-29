@@ -1,5 +1,20 @@
 # Sunny Settlers — Release Notes
 
+## v0.16.0 (2026-11-29)
+### Performance Optimization, Prop Fix, Resource Scarcity Formula, Rare Bridge Fish & Fair Competitive AI
+- **Major Rendering & CPU Optimization (`ProceduralMeshCombiner.cs`, `ToyBuildingFactory.cs`, `ToyUnitFactory.cs`, `DioramaWorldBuilder.cs`, `ResourceNode.cs`, `WildlifeAgent.cs`, `TerritorySystem.cs`, `FertileFieldNode.cs`, `PC_RPAsset.asset`, `GameShellUI.cs`, `BuildPlacementController.cs`)**:
+  - Built static mesh batching (`ProceduralMeshCombiner`) merging static child renderers sharing identical material & shadow state into tracked runtime meshes across all building stages (excluding animated pivots & particle systems), unit joints/tools/cargo, coastal islets, river/bridge/road/cliff/forest decor, territory borders, fields, trees, stone outcrops, and deer — cutting per-building `Stage3Complete` renderers from `87–206` down to `12–22` (~88–90% reduction), cutting unit renderers by ~45–50%, achieving `InvalidMeshes = 0`, `ChildColliders = 0`, and `~226 FPS` (`4.42 ms` frame time) in Play Mode.
+  - Turned off unnecessary shadow casting on ground pads, road ribbons, organic clearings, terrain knolls, flowers, tiny eye/strap/rope details, and borders; reduced URP shadow cascades (`4 -> 2`), shadow distance (`120 -> 95`), soft shadow quality (`High -> Medium`), and disabled redundant depth/opaque render textures.
+  - Quantized tree/rock variation seeds (`% 8`) for high `MeshCache` reuse, disabled `Update()` on static Stone outcrops, eliminated per-frame HUD `.text` allocations via dirty checking, and replaced `Physics.RaycastAll` with `Physics.RaycastNonAlloc`.
+- **Fixed Blinking Town Hall Crate & Prop Coplanar Overlaps (`ToyBuildingFactory.cs`)**:
+  - Adjusted `AddCrate` trim bands (`±0.165`) and proud `CrateLid` (`+0.229`) to eliminate coplanar Z-fighting on the wooden crate beside the Town Hall, and resolved coplanar overlaps on `AddWoodenSupplyCart`, window mullions, belfry corner trim, and blueprint/framing beams.
+- **Rare Bridge Fish & Map-Size-Driven Resource Scarcity Formula (`GameConfig.cs`, `DioramaWorldBuilder.cs`, `MAP_GENERATION_BALANCE.md`)**:
+  - Added `GameConfig.ComputeMapResourceBudget(gridCount)` scaling total Stone, Trees, Deer, Fish Shoals, and Fertile Wheat Fields from total map zone count (`Z = 25`), cutting total Stone by ~57% (`108–118` across `7` rocky zones, with only `10` Stone & `4` starter trees in each Heartland) and tuning wood (`~60` trees, `65s` regrow), wildlife (`34s` base respawn), and fertile fields (`1` mirrored pair) so territory expansion and frontier/center control (`24–26` Stone in `(2,2)`) decide matches.
+  - Updated `BuildFishShoals` to prioritize calm unbridged river zones (`BridgeFishRareChance = 0.15`), keeping bridge-debuffed fish shoals genuinely rare (`3/20` seeds, `3/43` shoals in 20-seed audit).
+- **Equalized Armies & Competitive Enemy AI (`GameConfig.cs`, `EnemyAIController.cs`)**:
+  - Removed all artificial Red AI handicaps (`MaxRedSoldiers = 8`, `RedSoldierTrainDuration = 20s`, `RedMaxAssaultSquadSize = 8`) for exact military parity with Blue.
+  - Upgraded `EnemyAIController` to score zones by craft bonuses (dense woods, open-sun farms, calm unbridged fishing, highest remaining stone), scale to 2 Barracks and full `8`-soldier armies, expand proactively toward Stone/Unlimited Food/Center, and launch decisive multi-soldier frontier assaults.
+
 ## v0.15.0 (2026-11-29)
 ### Architecture, Material Truth & Character Polish — Ancient Shapes, Door Fix & Charming Medieval Units
 - **Fixed Town Hall & Portal Z-Fighting (`ToyBuildingFactory.cs`)**:

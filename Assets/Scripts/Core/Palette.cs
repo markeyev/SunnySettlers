@@ -274,6 +274,7 @@ namespace SunnySettlers.Core
                 mat.SetColor("_EmissionColor", emission.Value);
             }
 
+            mat.enableInstancing = true;
             MaterialCache[cacheKey] = mat;
             return mat;
         }
@@ -306,6 +307,7 @@ namespace SunnySettlers.Core
 
             mat.name = $"M_Unlit_{key}";
             mat.SetColor("_BaseColor", color);
+            mat.enableInstancing = true;
             MaterialCache[cacheKey] = mat;
             return mat;
         }

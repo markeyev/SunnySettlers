@@ -113,6 +113,7 @@ namespace SunnySettlers.Core
             ToyTerrainMeshFactory.ClearCache();
             MedievalBuildingMeshFactory.ClearCache();
             MedievalUnitMeshFactory.ClearCache();
+            ProceduralMeshCombiner.ClearCache();
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
@@ -123,6 +124,7 @@ namespace SunnySettlers.Core
             ToyTerrainMeshFactory.ClearCache();
             MedievalBuildingMeshFactory.ClearCache();
             MedievalUnitMeshFactory.ClearCache();
+            ProceduralMeshCombiner.ClearCache();
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 

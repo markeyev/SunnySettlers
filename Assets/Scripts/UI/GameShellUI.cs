@@ -61,6 +61,10 @@ namespace SunnySettlers.UI
         private float _titlePulsePhase;
 
         private float _dispWood, _dispStone, _dispFood;
+        private int _lastWoodInt = -1, _lastStoneInt = -1, _lastFoodInt = -1;
+        private int _lastBlueSoldiers = -1, _lastBlueFolk = -1;
+        private int _lastBlueZones = -1, _lastRedZones = -1, _lastRedSoldiers = -1;
+        private string _lastArmyGrowthStr, _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
 
         private void Awake()
         {
@@ -497,33 +501,64 @@ namespace SunnySettlers.UI
 
             if (_director == null || _hudPanel == null || !_hudPanel.activeInHierarchy) return;
 
-            // Smoothly animate HUD numbers instead of snapping
+            // Smoothly animate HUD numbers instead of snapping (only allocate strings when values change)
             FactionEconomy econ = _director.BlueEconomy;
             _dispWood = Mathf.MoveTowards(_dispWood, econ.Wood, udt * 18f);
             _dispStone = Mathf.MoveTowards(_dispStone, econ.Stone, udt * 18f);
             _dispFood = Mathf.MoveTowards(_dispFood, econ.Food, udt * 18f);
 
-            _woodText.text = $"{Mathf.RoundToInt(_dispWood)}";
-            _stoneText.text = $"{Mathf.RoundToInt(_dispStone)}";
-            _foodText.text = $"{Mathf.RoundToInt(_dispFood)}";
+            int woodInt = Mathf.RoundToInt(_dispWood);
+            if (woodInt != _lastWoodInt) { _lastWoodInt = woodInt; _woodText.text = woodInt.ToString(); }
+            int stoneInt = Mathf.RoundToInt(_dispStone);
+            if (stoneInt != _lastStoneInt) { _lastStoneInt = stoneInt; _stoneText.text = stoneInt.ToString(); }
+            int foodInt = Mathf.RoundToInt(_dispFood);
+            if (foodInt != _lastFoodInt) { _lastFoodInt = foodInt; _foodText.text = foodInt.ToString(); }
 
             int soldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
             int totalFolk = _director.CountUnits(Faction.Blue);
-            _soldiersText.text = $"ARMY: {soldiers}/{GameConfig.MaxSoldiersPerFaction}";
-            if (_armyGrowthText != null) _armyGrowthText.text = _director.GetArmyGrowthStatusText(Faction.Blue);
-            _villagersText.text = $"FOLK: {totalFolk - soldiers}";
+            if (soldiers != _lastBlueSoldiers)
+            {
+                _lastBlueSoldiers = soldiers;
+                _soldiersText.text = $"ARMY: {soldiers}/{GameConfig.MaxSoldiersPerFaction}";
+            }
+            if (_armyGrowthText != null)
+            {
+                string growthStr = _director.GetArmyGrowthStatusText(Faction.Blue);
+                if (growthStr != _lastArmyGrowthStr)
+                {
+                    _lastArmyGrowthStr = growthStr;
+                    _armyGrowthText.text = growthStr;
+                }
+            }
+            int folkOnly = totalFolk - soldiers;
+            if (folkOnly != _lastBlueFolk)
+            {
+                _lastBlueFolk = folkOnly;
+                _villagersText.text = $"FOLK: {folkOnly}";
+            }
 
             int blueZones = _director.Territory.BlueZoneCount;
             int redZones = _director.Territory.RedZoneCount;
             int redSoldiers = _director.CountUnits(Faction.Red, UnitType.Soldier);
-            float sum = Mathf.Max(1f, blueZones + redZones);
-            _blueTerritoryFill.fillAmount = blueZones / sum;
-            _redTerritoryFill.fillAmount = redZones / sum;
-            _territoryText.text = $"ZONES {blueZones}v{redZones}  |  RED ARMY: {redSoldiers}";
+            if (blueZones != _lastBlueZones || redZones != _lastRedZones || redSoldiers != _lastRedSoldiers)
+            {
+                _lastBlueZones = blueZones;
+                _lastRedZones = redZones;
+                _lastRedSoldiers = redSoldiers;
+                float sum = Mathf.Max(1f, blueZones + redZones);
+                _blueTerritoryFill.fillAmount = blueZones / sum;
+                _redTerritoryFill.fillAmount = redZones / sum;
+                _territoryText.text = $"ZONES {blueZones}v{redZones}  |  RED ARMY: {redSoldiers}";
+            }
 
             if (_speedBtnLabel != null && GameManager.Instance != null)
             {
-                _speedBtnLabel.text = GameManager.Instance.SpeedMultiplier > 1.5f ? "2x" : "1x";
+                string speedStr = GameManager.Instance.SpeedMultiplier > 1.5f ? "2x" : "1x";
+                if (speedStr != _lastSpeedStr)
+                {
+                    _lastSpeedStr = speedStr;
+                    _speedBtnLabel.text = speedStr;
+                }
             }
 
             // Highlight selected build card & affordability
@@ -544,10 +579,14 @@ namespace SunnySettlers.UI
             if (_placementBannerObj != null && _placement != null)
             {
                 bool show = (_placement.SelectedType.HasValue || _placement.IsDemolishMode) && !string.IsNullOrEmpty(_placement.HoverStatusText);
-                _placementBannerObj.SetActive(show);
+                if (_placementBannerObj.activeSelf != show) _placementBannerObj.SetActive(show);
                 if (show)
                 {
-                    _placementBannerText.text = _placement.HoverStatusText;
+                    if (_placement.HoverStatusText != _lastBannerStr)
+                    {
+                        _lastBannerStr = _placement.HoverStatusText;
+                        _placementBannerText.text = _lastBannerStr;
+                    }
                     _placementBannerText.color = _placement.IsDemolishMode
                         ? (_placement.HoverIsValid ? Palette.AccentGold : Palette.AlertCoral)
                         : (_placement.HoverIsAssault ? Palette.AccentGold
@@ -558,12 +597,20 @@ namespace SunnySettlers.UI
             if (_hoverTooltipObj != null && _placement != null)
             {
                 bool showInspect = _placement.HasWorldInspect && !_placement.SelectedType.HasValue && !_placement.IsDemolishMode;
-                _hoverTooltipObj.SetActive(showInspect);
+                if (_hoverTooltipObj.activeSelf != showInspect) _hoverTooltipObj.SetActive(showInspect);
                 if (showInspect)
                 {
-                    _hoverTitleText.text = _placement.InspectTitle;
+                    if (_placement.InspectTitle != _lastHoverTitle)
+                    {
+                        _lastHoverTitle = _placement.InspectTitle;
+                        _hoverTitleText.text = _lastHoverTitle;
+                    }
                     _hoverTitleText.color = _placement.InspectAccent;
-                    _hoverDetailText.text = _placement.InspectDetail;
+                    if (_placement.InspectDetail != _lastHoverDetail)
+                    {
+                        _lastHoverDetail = _placement.InspectDetail;
+                        _hoverDetailText.text = _lastHoverDetail;
+                    }
                     if (_hoverBorderOutline != null) _hoverBorderOutline.effectColor = _placement.InspectAccent;
 
                     RectTransform hudRect = _hudPanel.GetComponent<RectTransform>();

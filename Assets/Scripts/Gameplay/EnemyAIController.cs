@@ -5,17 +5,18 @@ using SunnySettlers.Core;
 namespace SunnySettlers.Gameplay
 {
     /// <summary>
-    /// Competitive, strategic AI Rival for the Red Kingdom on the 25-zone map:
-    /// develops Heartland & expansion economy, clears depleted quarries, contests central rocky
-    /// territory across the river bridges, and launches 5-soldier raids when ready.
+    /// Competitive, zero-cheat strategic AI Rival for the Red Kingdom on the 25-zone map:
+    /// picks optimal zone types for each craft (dense woods, open fields, calm fishing, rich stone),
+    /// scales to double Barracks and full 8-soldier parity, expands aggressively toward Stone & Center,
+    /// clears depleted quarries, and launches decisive full-strength assaults when ready.
     /// </summary>
     public class EnemyAIController : MonoBehaviour
     {
         private SettlementDirector _director;
-        private float _thinkTimer = 5.0f;
+        private float _thinkTimer = 3.0f;
         private float _matchElapsed;
-        private float _expandCooldown = 18f;
-        private float _assaultCooldown = 60f;
+        private float _expandCooldown = 10f;
+        private float _assaultCooldown = 30f;
 
         public void Initialize(SettlementDirector director)
         {
@@ -34,68 +35,182 @@ namespace SunnySettlers.Gameplay
 
             _thinkTimer -= dt;
             if (_thinkTimer > 0f) return;
-            _thinkTimer = 4.5f;
+            _thinkTimer = 2.0f;
 
             FactionEconomy econ = _director.RedEconomy;
             if (econ == null) return;
 
             CleanupDepletedQuarries();
 
-            // Avoid over-queuing blueprints if builders or carriers are still busy
-            if (_director.FindSiteNeedingBuilder(Faction.Red) != null || _director.FindSiteNeedingDelivery(Faction.Red, out _) != null)
+            int idleSoldiers = _director.GetAvailableSoldiers(Faction.Red).Count;
+            int blueSoldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
+            bool adjacentToBlue = IsAdjacentToBlue();
+
+            // 1. Tactical Assault: launch when Red has full parity/advantage and no Red assault is already active
+            if (_matchElapsed >= 75f && _assaultCooldown <= 0f && adjacentToBlue && !HasActiveRedAssault() && econ.CanAfford(2, 3))
             {
-                return;
+                bool strongSquad = (idleSoldiers >= 6 && idleSoldiers >= blueSoldiers)
+                    || idleSoldiers >= GameConfig.GetMaxSoldiers(Faction.Red)
+                    || (idleSoldiers >= 5 && blueSoldiers <= 3);
+                if (strongSquad && TryLaunchAdjacentAssaultOnBlue())
+                {
+                    _assaultCooldown = 30f;
+                    return;
+                }
             }
 
+            // Avoid stalling builders/carriers with too many simultaneous blueprints
+            int pendingSites = CountRedPendingBuildings();
+            if (pendingSites >= 2) return;
+
+            // Expansion takes priority over redundant domestic houses once core economy starts or Heartland Stone is low
+            int ownedStoneLeft = CountTotalOwnedRemainingStone();
+            int barracks = _director.CountBuildings(Faction.Red, BuildingType.Barracks);
             int woodcutters = _director.CountBuildings(Faction.Red, BuildingType.Woodcutter);
             int quarries = _director.CountBuildings(Faction.Red, BuildingType.StoneQuarry);
             int totalFoodHouses = _director.CountBuildings(Faction.Red, BuildingType.HunterLodge)
                 + _director.CountBuildings(Faction.Red, BuildingType.Farm)
                 + _director.CountBuildings(Faction.Red, BuildingType.FishermanHut);
-            int barracks = _director.CountBuildings(Faction.Red, BuildingType.Barracks);
-            int deerZones = CountOwnedDeerZones();
 
-            if (woodcutters < 1 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
-            if (quarries < 1 && TryBuildInOwnedZone(BuildingType.StoneQuarry)) return;
-            if (totalFoodHouses < 1 && TryBuildFoodHouseInOwnedZones()) return;
-            if (barracks < 1 && TryBuildInOwnedZone(BuildingType.Barracks)) return;
+            // 2. Essential Starter Core (allow parallel 2W/0S wood & quarry, then food, then Barracks)
+            if (woodcutters < 1 && TryBuildInBestOwnedZone(BuildingType.Woodcutter)) return;
+            if (quarries < 1 && CountZonesNeedingQuarry() > 0 && TryBuildInBestOwnedZone(BuildingType.StoneQuarry)) return;
+            if (totalFoodHouses < 1 && TryBuildBestFoodHouse()) return;
+            if (barracks < 1 && TryBuildInBestOwnedZone(BuildingType.Barracks)) return;
 
-            int idleSoldiers = _director.GetAvailableSoldiers(Faction.Red).Count;
-            bool adjacentToBlue = IsAdjacentToBlue();
-
-            // 1. Launch 5-soldier invasion on an adjacent Blue zone as soon as frontier & army are ready
-            if (_matchElapsed >= 100f && _assaultCooldown <= 0f && idleSoldiers >= 5 && econ.CanAfford(2, 3))
+            // 3. Aggressive Territory Expansion for Stone, Unlimited Food, and Center control
+            bool lowStoneNeedExpansion = ownedStoneLeft < 10 && econ.Stone < 6;
+            if ((lowStoneNeedExpansion || !adjacentToBlue) && _expandCooldown <= 0f && econ.CanAfford(2, 3))
             {
-                if (TryLaunchAdjacentAssaultOnBlue())
+                if (TryClaimAdjacentNeutralZone())
                 {
-                    _assaultCooldown = 65f;
+                    _expandCooldown = 10f;
                     return;
                 }
             }
 
-            // 2. Push actively toward center/Blue frontier until adjacent to a Blue zone
-            if (!adjacentToBlue && _expandCooldown <= 0f && _director.Territory.RedZoneCount < 10 && econ.CanAfford(2, 3))
+            // Only queue secondary buildings when builders/deliveries are caught up cleanly
+            if (pendingSites >= 1) return;
+
+            // 4. Secondary Economy & Double-Barracks Army Scaling
+            if (quarries < 2 && CountZonesNeedingQuarry() > 0 && TryBuildInBestOwnedZone(BuildingType.StoneQuarry)) return;
+            if (totalFoodHouses < 2 && CountFoodZonesWithoutHouse() > 0 && TryBuildBestFoodHouse()) return;
+            if (woodcutters < 2 && CountForestZonesWithoutWoodcutter() > 0 && TryBuildInBestOwnedZone(BuildingType.Woodcutter)) return;
+
+            if (barracks < 2 && _director.Territory.RedZoneCount >= 3 && (totalFoodHouses >= 2 || econ.Food >= 8) && econ.Food >= 6 && TryBuildInBestOwnedZone(BuildingType.Barracks))
+            {
+                return;
+            }
+            if (totalFoodHouses < 3 && CountFoodZonesWithoutHouse() > 0 && econ.Food < 12 && TryBuildBestFoodHouse()) return;
+
+            // 5. Continued Frontier Expansion across remaining valuable neutral zones
+            if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < GameConfig.TotalZones && econ.CanAfford(2, 3))
             {
                 if (TryClaimAdjacentNeutralZone())
                 {
-                    _expandCooldown = 12f;
-                    return;
+                    _expandCooldown = adjacentToBlue ? 20f : 10f;
                 }
             }
+        }
 
-            // 3. Scale secondary economy cleanly (Red stays at 1 Barracks for fair reinforcement pacing)
-            if (woodcutters < 2 && TryBuildInOwnedZone(BuildingType.Woodcutter)) return;
-            if (totalFoodHouses < 2 && (CountOwnedFoodZones() >= 2 || deerZones >= 2) && TryBuildFoodHouseInOwnedZones()) return;
-            if (quarries < 2 && _director.GetRemainingStoneInZone(new Vector2Int(4, 4)) < 8 && TryBuildInOwnedZone(BuildingType.StoneQuarry)) return;
-
-            // 4. Continue claiming additional neutral highlands once already bordering Blue
-            if (adjacentToBlue && _expandCooldown <= 0f && _director.Territory.RedZoneCount < 10 && econ.CanAfford(2, 3))
+        private bool HasActiveRedAssault()
+        {
+            for (int i = 0; i < _director.ActiveAssaults.Count; i++)
             {
-                if (TryClaimAdjacentNeutralZone())
+                AssaultOperation op = _director.ActiveAssaults[i];
+                if (op != null && op.Attacker == Faction.Red && op.State != AssaultState.Completed && op.State != AssaultState.FailedCanceled)
                 {
-                    _expandCooldown = 32f;
+                    return true;
                 }
             }
+            return false;
+        }
+
+        private int CountRedPendingBuildings()
+        {
+            int count = 0;
+            for (int i = 0; i < _director.Buildings.Count; i++)
+            {
+                BuildingInstance b = _director.Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != Faction.Red) continue;
+                if (b.State == BuildingState.Blueprint || b.State == BuildingState.UnderConstruction) count++;
+            }
+            return count;
+        }
+
+        private int CountTotalOwnedRemainingStone()
+        {
+            int total = 0;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int z = new Vector2Int(gx, gz);
+                    if (_director.Territory.GetZoneOwner(z) == Faction.Red)
+                    {
+                        total += _director.GetRemainingStoneInZone(z);
+                    }
+                }
+            }
+            return total;
+        }
+
+        private bool HasCompleteOrPendingInZone(Vector2Int zone, BuildingType type)
+        {
+            for (int i = 0; i < _director.Buildings.Count; i++)
+            {
+                BuildingInstance b = _director.Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != Faction.Red) continue;
+                if (b.ZoneCoord == zone && b.Type == type) return true;
+            }
+            return false;
+        }
+
+        private int CountZonesNeedingQuarry()
+        {
+            int count = 0;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int z = new Vector2Int(gx, gz);
+                    if (_director.Territory.GetZoneOwner(z) != Faction.Red) continue;
+                    if (_director.GetRemainingStoneInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.StoneQuarry)) count++;
+                }
+            }
+            return count;
+        }
+
+        private int CountForestZonesWithoutWoodcutter()
+        {
+            int count = 0;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int z = new Vector2Int(gx, gz);
+                    if (_director.Territory.GetZoneOwner(z) != Faction.Red) continue;
+                    if (_director.GetTreeCountInZone(z) >= 2 && !HasCompleteOrPendingInZone(z, BuildingType.Woodcutter)) count++;
+                }
+            }
+            return count;
+        }
+
+        private int CountFoodZonesWithoutHouse()
+        {
+            int count = 0;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    Vector2Int z = new Vector2Int(gx, gz);
+                    if (_director.Territory.GetZoneOwner(z) != Faction.Red) continue;
+                    if (_director.GetFertileFieldCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.Farm)) { count++; continue; }
+                    if (_director.GetFishShoalCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.FishermanHut)) { count++; continue; }
+                    if (_director.GetDeerCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.HunterLodge)) count++;
+                }
+            }
+            return count;
         }
 
         private void CleanupDepletedQuarries()
@@ -111,43 +226,11 @@ namespace SunnySettlers.Gameplay
             }
         }
 
-        private int CountOwnedDeerZones()
+        private bool TryBuildBestFoodHouse()
         {
-            int c = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
-            {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) == Faction.Red && _director.GetDeerCountInZone(z) > 0) c++;
-                }
-            }
-            return c;
-        }
-
-        private int CountOwnedFoodZones()
-        {
-            int c = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
-            {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) == Faction.Red &&
-                        (_director.GetDeerCountInZone(z) > 0 || _director.GetFertileFieldCountInZone(z) > 0 || _director.GetFishShoalCountInZone(z) > 0))
-                    {
-                        c++;
-                    }
-                }
-            }
-            return c;
-        }
-
-        private bool TryBuildFoodHouseInOwnedZones()
-        {
-            if (TryBuildInOwnedZone(BuildingType.Farm)) return true;
-            if (TryBuildInOwnedZone(BuildingType.FishermanHut)) return true;
-            return TryBuildInOwnedZone(BuildingType.HunterLodge);
+            if (TryBuildInBestOwnedZone(BuildingType.Farm)) return true;
+            if (TryBuildInBestOwnedZone(BuildingType.FishermanHut)) return true;
+            return TryBuildInBestOwnedZone(BuildingType.HunterLodge);
         }
 
         private bool IsAdjacentToBlue()
@@ -164,11 +247,12 @@ namespace SunnySettlers.Gameplay
             return false;
         }
 
-        private bool TryBuildInOwnedZone(BuildingType type)
+        private bool TryBuildInBestOwnedZone(BuildingType type)
         {
-            for (int gx = GameConfig.ZoneGridCount - 1; gx >= 0; gx--)
+            var candidates = new List<(Vector2Int zone, float score)>();
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
             {
-                for (int gz = GameConfig.ZoneGridCount - 1; gz >= 0; gz--)
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
                 {
                     Vector2Int z = new Vector2Int(gx, gz);
                     if (_director.Territory.GetZoneOwner(z) != Faction.Red) continue;
@@ -178,14 +262,43 @@ namespace SunnySettlers.Gameplay
                     if (type == BuildingType.Farm && _director.GetFertileFieldCountInZone(z) <= 0) continue;
                     if (type == BuildingType.FishermanHut && _director.GetFishShoalCountInZone(z) <= 0) continue;
 
-                    Vector3 center = _director.Territory.GetZoneCenter(z);
-                    for (int attempt = 0; attempt < 16; attempt++)
+                    float score = HasCompleteOrPendingInZone(z, type) ? -100f : 0f;
+                    switch (type)
                     {
-                        Vector3 candidate = center + new Vector3(Random.Range(-9f, 9f), 0f, Random.Range(-9f, 9f));
-                        if (_director.TryPlaceBuilding(Faction.Red, type, candidate, out _))
-                        {
-                            return true;
-                        }
+                        case BuildingType.Woodcutter:
+                            score += _director.GetTotalTreeCountInZone(z) * 5f;
+                            break;
+                        case BuildingType.StoneQuarry:
+                            score += _director.GetRemainingStoneInZone(z) * 4f;
+                            break;
+                        case BuildingType.Farm:
+                            score += 40f - _director.GetTotalTreeCountInZone(z) * 4f;
+                            break;
+                        case BuildingType.FishermanHut:
+                            score += _director.HasBridgeInZone(z) ? 15f : 65f;
+                            break;
+                        case BuildingType.HunterLodge:
+                            score += _director.GetDeerCountInZone(z) * 15f + _director.GetTotalTreeCountInZone(z) * 3f;
+                            break;
+                        case BuildingType.Barracks:
+                            score += (z.x == 4 && z.y == 4) ? 25f : (z.x + z.y) * 3f;
+                            break;
+                    }
+                    candidates.Add((z, score));
+                }
+            }
+
+            candidates.Sort((a, b) => b.score.CompareTo(a.score));
+
+            for (int idx = 0; idx < candidates.Count; idx++)
+            {
+                Vector3 center = _director.Territory.GetZoneCenter(candidates[idx].zone);
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    Vector3 candidate = center + new Vector3(Random.Range(-9f, 9f), 0f, Random.Range(-9f, 9f));
+                    if (_director.TryPlaceBuilding(Faction.Red, type, candidate, out _))
+                    {
+                        return true;
                     }
                 }
             }
@@ -194,22 +307,25 @@ namespace SunnySettlers.Gameplay
 
         private bool TryClaimAdjacentNeutralZone()
         {
-            int ownedStoneLeft = 0;
+            int ownedStoneLeft = CountTotalOwnedRemainingStone();
             var blueCenters = new List<Vector3>();
             for (int x = 0; x < GameConfig.ZoneGridCount; x++)
             {
                 for (int z = 0; z < GameConfig.ZoneGridCount; z++)
                 {
                     Vector2Int coord = new Vector2Int(x, z);
-                    Faction owner = _director.Territory.GetZoneOwner(coord);
-                    if (owner == Faction.Red) ownedStoneLeft += _director.GetRemainingStoneInZone(coord);
-                    else if (owner == Faction.Blue) blueCenters.Add(_director.Territory.GetZoneCenter(coord));
+                    if (_director.Territory.GetZoneOwner(coord) == Faction.Blue)
+                    {
+                        blueCenters.Add(_director.Territory.GetZoneCenter(coord));
+                    }
                 }
             }
 
             int totalFoodHouses = _director.CountBuildings(Faction.Red, BuildingType.HunterLodge)
                 + _director.CountBuildings(Faction.Red, BuildingType.Farm)
                 + _director.CountBuildings(Faction.Red, BuildingType.FishermanHut);
+            int woodcutters = _director.CountBuildings(Faction.Red, BuildingType.Woodcutter);
+
             Vector2Int bestZone = default;
             float bestScore = float.MinValue;
             bool foundAny = false;
@@ -230,11 +346,18 @@ namespace SunnySettlers.Gameplay
                         if (d < minBlueDist) minBlueDist = d;
                     }
 
-                    float score = -minBlueDist;
-                    if (_director.GetRemainingStoneInZone(z) > 0) score += ownedStoneLeft < 20 ? 28f : 16f;
-                    if (z.x == 2 && z.y == 2) score += 14f;
-                    if (totalFoodHouses < 2 && (_director.GetFertileFieldCountInZone(z) > 0 || _director.GetFishShoalCountInZone(z) > 0)) score += 14f;
-                    if (totalFoodHouses < 2 && _director.GetDeerCountInZone(z) > 0) score += 10f;
+                    float score = -minBlueDist * 0.60f;
+                    int zoneStone = _director.GetRemainingStoneInZone(z);
+                    if (zoneStone > 0) score += (ownedStoneLeft < 14 ? 42f : 24f) + zoneStone * 0.6f;
+                    if (z.x == 2 && z.y == 2) score += 22f;
+
+                    bool hasUnlimitedFood = _director.GetFertileFieldCountInZone(z) > 0
+                        || (_director.GetFishShoalCountInZone(z) > 0 && !_director.HasBridgeInZone(z));
+                    if (hasUnlimitedFood) score += totalFoodHouses < 2 ? 34f : 16f;
+                    else if (_director.GetFishShoalCountInZone(z) > 0) score += totalFoodHouses < 2 ? 20f : 10f;
+                    else if (totalFoodHouses < 2 && _director.GetDeerCountInZone(z) > 0) score += 12f;
+
+                    if (woodcutters < 2 && _director.GetTotalTreeCountInZone(z) >= 6) score += 12f;
 
                     if (!foundAny || score > bestScore)
                     {
@@ -253,7 +376,7 @@ namespace SunnySettlers.Gameplay
             {
                 return true;
             }
-            for (int attempt = 0; attempt < 10; attempt++)
+            for (int attempt = 0; attempt < 12; attempt++)
             {
                 Vector3 candidate = bestCenter + new Vector3(Random.Range(-6f, 6f), 0f, Random.Range(-6f, 6f));
                 if (_director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, candidate, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out _)
@@ -267,6 +390,7 @@ namespace SunnySettlers.Gameplay
 
         private bool TryLaunchAdjacentAssaultOnBlue()
         {
+            int idleSoldiers = _director.GetAvailableSoldiers(Faction.Red).Count;
             Vector2Int bestZone = default;
             float bestScore = float.MinValue;
             bool found = false;
@@ -280,13 +404,21 @@ namespace SunnySettlers.Gameplay
                     if (!_director.Territory.IsZoneAdjacentToFaction(z, Faction.Red)) continue;
 
                     Vector3 center = _director.Territory.GetZoneCenter(z);
-                    float score = -Vector3.Distance(center, GameConfig.BlueTownHallPos);
+                    float score = -Vector3.Distance(center, GameConfig.BlueTownHallPos) * 0.6f;
+
+                    if (z.x == 0 && z.y == 0)
+                    {
+                        if (idleSoldiers >= 6) score += 65f;
+                        else score -= 20f;
+                    }
+
                     for (int i = 0; i < _director.Buildings.Count; i++)
                     {
                         BuildingInstance b = _director.Buildings[i];
-                        if (b != null && !b.IsDestroyed && b.Owner == Faction.Blue && b.ZoneCoord == z)
+                        if (b == null || b.IsDestroyed || b.Owner != Faction.Blue || b.ZoneCoord != z) continue;
+                        if (b.Type == BuildingType.Barracks || b.Type == BuildingType.StoneQuarry || b.Type == BuildingType.Farm || b.Type == BuildingType.FishermanHut)
                         {
-                            if (b.Type == BuildingType.Barracks || b.Type == BuildingType.StoneQuarry) score += 18f;
+                            score += 24f;
                         }
                     }
 

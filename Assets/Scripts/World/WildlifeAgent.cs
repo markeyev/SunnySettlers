@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 using SunnySettlers.Audio;
 using SunnySettlers.Core;
 using SunnySettlers.Visuals;
@@ -105,9 +107,9 @@ namespace SunnySettlers.World
 
             ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "HeadSculpt", ToyTerrainMeshFactory.CreateSculptedDeerHeadMesh(), Vector3.zero, Quaternion.identity, coatMat);
             ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "ChinCream", new Vector3(0f, -0.055f, 0.12f), new Vector3(0.06f, 0.04f, 0.11f), Vector3.zero, creamMat);
-            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "Nose", new Vector3(0f, -0.045f, 0.21f), new Vector3(0.048f, 0.040f, 0.048f), Vector3.zero, darkMat);
-            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "EyeL", new Vector3(-0.070f, 0.025f, 0.055f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "EyeR", new Vector3(0.070f, 0.025f, 0.055f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "Nose", new Vector3(0f, -0.045f, 0.21f), new Vector3(0.048f, 0.040f, 0.048f), Vector3.zero, darkMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "EyeL", new Vector3(-0.070f, 0.025f, 0.055f), Vector3.one * 0.036f, Vector3.zero, eyeMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(headAnchor, PrimitiveType.Sphere, "EyeR", new Vector3(0.070f, 0.025f, 0.055f), Vector3.one * 0.036f, Vector3.zero, eyeMat), ShadowCastingMode.Off, false);
 
             _earL = MakeEar(headAnchor, "EarL", -1f, coatMat, creamMat);
             _earR = MakeEar(headAnchor, "EarR", 1f, coatMat, creamMat);
@@ -124,6 +126,15 @@ namespace SunnySettlers.World
             _legBL = MakeLeg("LegBL", new Vector3(-0.110f, -0.02f, -0.27f), true, coatMat, darkMat);
             _legBR = MakeLeg("LegBR", new Vector3(0.110f, -0.02f, -0.27f), true, coatMat, darkMat);
 
+            // Combine static mesh parts within each animated deer pivot
+            ProceduralMeshCombiner.CombineStaticHierarchy(_bodyPivot, new HashSet<Transform> { _neckPivot, _tailPivot, _legFL, _legFR, _legBL, _legBR });
+            ProceduralMeshCombiner.CombineStaticHierarchy(_neckPivot, new HashSet<Transform> { _earL, _earR });
+            ProceduralMeshCombiner.CombineStaticHierarchy(_tailPivot);
+            ProceduralMeshCombiner.CombineStaticHierarchy(_legFL);
+            ProceduralMeshCombiner.CombineStaticHierarchy(_legFR);
+            ProceduralMeshCombiner.CombineStaticHierarchy(_legBL);
+            ProceduralMeshCombiner.CombineStaticHierarchy(_legBR);
+
             // Meat pickup bundle (hidden until felled)
             _meatBundle = new GameObject("MeatBundle");
             _meatBundle.transform.SetParent(transform, false);
@@ -138,8 +149,8 @@ namespace SunnySettlers.World
             earPivot.SetParent(headAnchor, false);
             earPivot.localPosition = new Vector3(sideSign * 0.068f, 0.062f, -0.065f);
             earPivot.localRotation = Quaternion.Euler(-18f, sideSign * 22f, -sideSign * 36f);
-            ToyBuildingFactory.AddPart(earPivot, PrimitiveType.Cube, "Outer", new Vector3(0f, 0.065f, 0f), new Vector3(0.042f, 0.135f, 0.024f), Vector3.zero, coatMat);
-            ToyBuildingFactory.AddPart(earPivot, PrimitiveType.Cube, "Inner", new Vector3(0f, 0.062f, 0.008f), new Vector3(0.026f, 0.105f, 0.014f), Vector3.zero, innerMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(earPivot, PrimitiveType.Cube, "Outer", new Vector3(0f, 0.065f, 0f), new Vector3(0.042f, 0.135f, 0.024f), Vector3.zero, coatMat), ShadowCastingMode.Off, true);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(earPivot, PrimitiveType.Cube, "Inner", new Vector3(0f, 0.062f, 0.008f), new Vector3(0.026f, 0.105f, 0.014f), Vector3.zero, innerMat), ShadowCastingMode.Off, true);
             return earPivot;
         }
 
@@ -164,7 +175,7 @@ namespace SunnySettlers.World
             HasMeatPickup = true;
             ToyAudioManager.Instance?.PlayArrowHit(transform.position);
             int zoneTrees = _world != null ? _world.CountTotalTreesInZone(HomeZone) : 6;
-            _respawnTimer = 26f / GameConfig.GetForestDensityMultiplier(zoneTrees);
+            _respawnTimer = 34f / GameConfig.GetForestDensityMultiplier(zoneTrees);
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.7f, Palette.MeatCoral, 10, 3.0f, 0.14f);
             StartCoroutine(FallRoutine());
         }

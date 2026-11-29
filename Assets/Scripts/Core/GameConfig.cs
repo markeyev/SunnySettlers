@@ -21,14 +21,14 @@ namespace SunnySettlers.Core
         public static readonly Vector3 RedTownHallPos = new Vector3(52f, 0f, 52f);
 
         public const int StartingWood = 10;
-        public const int StartingStone = 8;
-        public const int StartingFood = 5;
+        public const int StartingStone = 6;
+        public const int StartingFood = 6;
 
         public const int StartingBlueWood = 10;
-        public const int StartingBlueStone = 9;
+        public const int StartingBlueStone = 6;
         public const int StartingBlueFood = 6;
         public const int StartingRedWood = 10;
-        public const int StartingRedStone = 9;
+        public const int StartingRedStone = 6;
         public const int StartingRedFood = 6;
 
         public const int StartingCarriers = 3;
@@ -40,12 +40,12 @@ namespace SunnySettlers.Core
         public const int MaxCarriersPerFaction = 6;
         public const int MaxBuildersPerFaction = 3;
         public const int MaxSoldiersPerFaction = 8;
-        public const int MaxRedSoldiers = 6;
+        public const int MaxRedSoldiers = 8;
 
         public const int SoldierTrainWoodCost = 1;
         public const int SoldierTrainFoodCost = 3;
         public const float SoldierTrainDuration = 20.0f;
-        public const float RedSoldierTrainDuration = 24.0f;
+        public const float RedSoldierTrainDuration = 20.0f;
 
         public const float SoldierMaxHp = 100f;
         public const float SoldierMinDamage = 14f;
@@ -60,7 +60,76 @@ namespace SunnySettlers.Core
         public const float TownHallDefenseRange = 17.5f;
         public const float TowerArrowCooldown = 2.0f;
         public const float TowerArrowDamage = 15f;
-        public const int RedMaxAssaultSquadSize = 5;
+        public const int RedMaxAssaultSquadSize = 8;
+        public const float BridgeFishRareChance = 0.15f;
+
+        public readonly struct MapResourceBudget
+        {
+            public readonly int TotalZones;
+            public readonly int HeartlandStone;
+            public readonly int NeutralRockyPairCount;
+            public readonly int HeartlandTrees;
+            public readonly int TargetTotalTrees;
+            public readonly int ForestGrovePairCount;
+            public readonly int HeartlandDeer;
+            public readonly int NeutralDeerZoneCount;
+            public readonly int FishShoalCount;
+            public readonly int FertileFieldPairs;
+
+            public MapResourceBudget(
+                int totalZones,
+                int heartlandStone,
+                int neutralRockyPairCount,
+                int heartlandTrees,
+                int targetTotalTrees,
+                int forestGrovePairCount,
+                int heartlandDeer,
+                int neutralDeerZoneCount,
+                int fishShoalCount,
+                int fertileFieldPairs)
+            {
+                TotalZones = totalZones;
+                HeartlandStone = heartlandStone;
+                NeutralRockyPairCount = neutralRockyPairCount;
+                HeartlandTrees = heartlandTrees;
+                TargetTotalTrees = targetTotalTrees;
+                ForestGrovePairCount = forestGrovePairCount;
+                HeartlandDeer = heartlandDeer;
+                NeutralDeerZoneCount = neutralDeerZoneCount;
+                FishShoalCount = fishShoalCount;
+                FertileFieldPairs = fertileFieldPairs;
+            }
+        }
+
+        /// <summary>
+        /// Computes scarce, contest-driven per-match resource budgets scaled from total map zone count.
+        /// Starter Heartlands receive only minimal sustenance so both kingdoms must fight over frontier and center riches.
+        /// </summary>
+        public static MapResourceBudget ComputeMapResourceBudget(int gridCount = ZoneGridCount)
+        {
+            int totalZones = Mathf.Max(9, gridCount * gridCount);
+            int heartlandStone = 10; // Two small {5,5} outcrops per Heartland
+            int rockyPairCount = Mathf.Clamp(Mathf.RoundToInt((totalZones * 0.28f - 3f) * 0.5f), 1, 4);
+            int heartlandTrees = 4;  // Sparse starter grove (-15% Light) encourages forest expansion
+            int targetTrees = Mathf.Clamp(Mathf.RoundToInt(totalZones * 2.4f), 24, 160);
+            int grovePairCount = Mathf.Clamp(Mathf.RoundToInt((targetTrees - heartlandTrees * 2) / 9f), 3, 12);
+            int heartlandDeer = 2;
+            int neutralDeerZones = Mathf.Clamp(Mathf.RoundToInt(totalZones * 0.08f), 2, 4);
+            int fishShoals = Mathf.Clamp(Mathf.RoundToInt(totalZones * 0.08f), 2, 3);
+            int fieldPairs = Mathf.Clamp(Mathf.RoundToInt(totalZones / 25f), 1, 2);
+
+            return new MapResourceBudget(
+                totalZones,
+                heartlandStone,
+                rockyPairCount,
+                heartlandTrees,
+                targetTrees,
+                grovePairCount,
+                heartlandDeer,
+                neutralDeerZones,
+                fishShoals,
+                fieldPairs);
+        }
 
         public static int GetStartingSoldiers(Faction faction) => faction == Faction.Blue ? StartingBlueSoldiers : StartingRedSoldiers;
         public static int GetMaxSoldiers(Faction faction) => faction == Faction.Blue ? MaxSoldiersPerFaction : MaxRedSoldiers;
@@ -193,7 +262,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.5f,
                     MaxHp = 160f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Mines finite granite deposits (20-30) in its home zone. Never respawns!"
+                    ShortSummary = "Mines finite granite deposits (10-26) in its home zone. Never respawns!"
                 }
             },
             {

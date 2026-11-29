@@ -36,6 +36,7 @@ namespace SunnySettlers.Gameplay
         private Plane _groundPlane = new Plane(Vector3.up, Vector3.zero);
         private int _selectedFrame = -1;
         private Vector2? _pointerOverride;
+        private readonly RaycastHit[] _hoverHitBuffer = new RaycastHit[16];
 
         public void SetPointerOverride(Vector2? screenPos) => _pointerOverride = screenPos;
 
@@ -239,40 +240,41 @@ namespace SunnySettlers.Gameplay
             float bestFishDist = float.MaxValue;
             float bestFieldDist = float.MaxValue;
 
-            RaycastHit[] hits = Physics.RaycastAll(ray, 300f);
-            for (int i = 0; i < hits.Length; i++)
+            int hitCount = Physics.RaycastNonAlloc(ray, _hoverHitBuffer, 300f);
+            for (int i = 0; i < hitCount; i++)
             {
-                Collider col = hits[i].collider;
+                RaycastHit hit = _hoverHitBuffer[i];
+                Collider col = hit.collider;
                 if (col == null) continue;
 
                 BuildingInstance b = col.GetComponentInParent<BuildingInstance>();
-                if (b != null && !b.IsDestroyed && hits[i].distance < bestBuildingDist)
+                if (b != null && !b.IsDestroyed && hit.distance < bestBuildingDist)
                 {
-                    bestBuildingDist = hits[i].distance;
+                    bestBuildingDist = hit.distance;
                     hoveredBuilding = b;
                     continue;
                 }
 
                 World.ResourceNode rn = col.GetComponentInParent<World.ResourceNode>();
-                if (rn != null && rn.Type == ResourceType.Stone && hits[i].distance < bestStoneDist)
+                if (rn != null && rn.Type == ResourceType.Stone && hit.distance < bestStoneDist)
                 {
-                    bestStoneDist = hits[i].distance;
+                    bestStoneDist = hit.distance;
                     hoveredStone = rn;
                     continue;
                 }
 
                 World.FishShoalNode fn = col.GetComponentInParent<World.FishShoalNode>();
-                if (fn != null && hits[i].distance < bestFishDist)
+                if (fn != null && hit.distance < bestFishDist)
                 {
-                    bestFishDist = hits[i].distance;
+                    bestFishDist = hit.distance;
                     hoveredFish = fn;
                     continue;
                 }
 
                 World.FertileFieldNode ff = col.GetComponentInParent<World.FertileFieldNode>();
-                if (ff != null && hits[i].distance < bestFieldDist)
+                if (ff != null && hit.distance < bestFieldDist)
                 {
-                    bestFieldDist = hits[i].distance;
+                    bestFieldDist = hit.distance;
                     hoveredField = ff;
                 }
             }
