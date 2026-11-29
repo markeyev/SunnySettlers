@@ -121,11 +121,29 @@ namespace SunnySettlers.Core
         public static readonly Color OceanDeepRich = Hex("#103F5C");
         public static readonly Color WaterFoamBright = Hex("#EFFBFF");
 
-        // Factions
+        // Factions & Grounded Medieval Heraldry
         public static readonly Color TeamBlue = Hex("#2979FF");
         public static readonly Color TeamBlueLight = Hex("#82B1FF");
         public static readonly Color TeamRed = Hex("#E53935");
         public static readonly Color TeamRedLight = Hex("#FF8A80");
+        public static readonly Color HeraldicBlue = Hex("#2B5FA8");
+        public static readonly Color HeraldicBlueLight = Hex("#5B8AD0");
+        public static readonly Color HeraldicRed = Hex("#AE332C");
+        public static readonly Color HeraldicRedLight = Hex("#D6655C");
+
+        // Ancient Earth, Wattle, Timber & Natural Character Tones
+        public static readonly Color WattleDaub = Hex("#E8DAC2");
+        public static readonly Color WeatheredLog = Hex("#7D593C");
+        public static readonly Color MossyOak = Hex("#5A4632");
+        public static readonly Color ThatchWarm = Hex("#CFA048");
+        public static readonly Color ThatchDeep = Hex("#8F682B");
+        public static readonly Color CottageDirt = Hex("#9B815C");
+        public static readonly Color RiverCobble = Hex("#7E827E");
+        public static readonly Color WarmEyeBrown = Hex("#2A1D16");
+        public static readonly Color SmileWarm = Hex("#B87862");
+        public static readonly Color WoolCream = Hex("#E6DCC8");
+        public static readonly Color WoolBrown = Hex("#5E4534");
+        public static readonly Color WoolSlate = Hex("#4A5560");
 
         // Characters & Tools
         public static readonly Color SkinWarm = Hex("#F4C7A1");
@@ -201,6 +219,13 @@ namespace SunnySettlers.Core
             if (faction == Faction.Blue) return light ? TeamBlueLight : TeamBlue;
             if (faction == Faction.Red) return light ? TeamRedLight : TeamRed;
             return StoneLight;
+        }
+
+        public static Color GetHeraldicColor(Faction faction, bool light = false)
+        {
+            if (faction == Faction.Blue) return light ? HeraldicBlueLight : HeraldicBlue;
+            if (faction == Faction.Red) return light ? HeraldicRedLight : HeraldicRed;
+            return WoolSlate;
         }
 
         public static Material GetLit(
@@ -710,6 +735,31 @@ namespace SunnySettlers.Core
                             float glint = Hash01(x / 2, y / 2, 1877) > 0.92f ? 0.12f : 0f;
                             float v = Mathf.Clamp01(0.84f + hammer + glint + fine * 0.04f);
                             col = new Color(v * 0.97f, v * 0.99f, v * 1.02f, 1f);
+                            break;
+                        }
+                        case "wattle_fence":
+                        {
+                            int rod = y / 16;
+                            int ly = y % 16;
+                            bool gap = ly <= 1;
+                            float arch = Mathf.Sin((x % 32) / 32f * Mathf.PI) * 0.16f;
+                            float twigVar = (Hash01(x / 32, rod, 1889) - 0.5f) * 0.16f;
+                            float fiber = Mathf.Sin(x * 0.35f + rod) * 0.04f;
+                            float v = Mathf.Clamp01((gap ? 0.42f : 0.78f + arch) + twigVar + fiber + fine * 0.04f);
+                            col = new Color(v * 1.02f, v * 0.92f, v * 0.78f, 1f);
+                            break;
+                        }
+                        case "rough_boards":
+                        {
+                            int boardIdx = x / 42;
+                            int lx = x % 42;
+                            bool crack = lx <= 1;
+                            float grain = Mathf.Sin(x * 0.48f + ValueNoise(x, y, 16, 1901) * 3.4f) * 0.07f;
+                            float knotDist = Vector2.Distance(new Vector2(lx, (y + boardIdx * 71) % size), new Vector2(21f, 118f));
+                            float knot = Mathf.Exp(-knotDist * knotDist / 120f) * -0.18f;
+                            float boardShift = (Hash01(boardIdx, 5, 1907) - 0.5f) * 0.14f;
+                            float v = Mathf.Clamp01((crack ? 0.46f : 0.88f) + grain + knot + boardShift + fine * 0.04f);
+                            col = new Color(v, v * 0.95f, v * 0.89f, 1f);
                             break;
                         }
                         case "stripe":

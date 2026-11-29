@@ -46,20 +46,19 @@ namespace SunnySettlers.Visuals
         // ---- Anatomy & Clothing ----
 
         /// <summary>
-        /// Organic stylized medieval head (neck at y=0, chin y=0.05, brow y=0.19, crown y=0.30, nose protruding +Z).
+        /// Soft, charming stylized medieval human head (neck y=0, warm full cheeks, gentle nose, rounded crown y=0.30).
         /// </summary>
         public static Mesh CreateSculptedHeadMesh()
         {
-            const string key = "unit_head_v1";
+            const string key = "unit_head_v2";
             if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
 
-            // (y, zCenter, rx, rz)
-            float[] ys = { -0.02f, 0.03f, 0.06f, 0.11f, 0.17f, 0.23f, 0.28f, 0.305f };
-            float[] zcs = { -0.005f, -0.005f, 0.008f, 0.012f, 0.008f, 0.000f, -0.006f, -0.008f };
-            float[] rxs = { 0.066f, 0.064f, 0.090f, 0.112f, 0.116f, 0.106f, 0.072f, 0.018f };
-            float[] rzs = { 0.066f, 0.065f, 0.098f, 0.118f, 0.122f, 0.114f, 0.076f, 0.018f };
+            float[] ys = { -0.02f, 0.03f, 0.065f, 0.115f, 0.17f, 0.228f, 0.278f, 0.302f };
+            float[] zcs = { -0.004f, -0.004f, 0.009f, 0.014f, 0.008f, 0.000f, -0.006f, -0.008f };
+            float[] rxs = { 0.064f, 0.062f, 0.096f, 0.118f, 0.119f, 0.108f, 0.074f, 0.018f };
+            float[] rzs = { 0.064f, 0.064f, 0.100f, 0.120f, 0.122f, 0.114f, 0.076f, 0.018f };
 
-            const int segs = 16;
+            const int segs = 18;
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
@@ -77,21 +76,20 @@ namespace SunnySettlers.Visuals
                     float x = cosA * rxs[r];
                     float z = zcs[r] + sinA * rzs[r];
 
-                    // Subtle chin taper on front-lower & subtle sculpted nose bridge around sinA ~ 1 (+Z)
                     float frontFactor = Mathf.Clamp01(sinA);
-                    if (r == 2 && frontFactor > 0.4f)
+                    if (r == 2 && frontFactor > 0.35f)
                     {
-                        z += (frontFactor - 0.4f) * 0.016f;
+                        z += (frontFactor - 0.35f) * 0.014f;
                     }
-                    if (r == 3 && frontFactor > 0.80f)
+                    if (r == 3 && frontFactor > 0.84f)
                     {
-                        // Gentle sculpted nose ridge
-                        float nose = Mathf.Pow((frontFactor - 0.80f) / 0.20f, 1.3f);
-                        z += nose * 0.024f;
+                        // Cute delicate sculpted button nose
+                        float nose = Mathf.Pow((frontFactor - 0.84f) / 0.16f, 1.4f);
+                        z += nose * 0.020f;
                     }
                     if (r == 4 && frontFactor > 0.72f)
                     {
-                        z += (frontFactor - 0.72f) * 0.016f; // brow fullness
+                        z += (frontFactor - 0.72f) * 0.012f;
                     }
 
                     verts.Add(new Vector3(x, ys[r], z));
@@ -117,29 +115,99 @@ namespace SunnySettlers.Visuals
         }
 
         /// <summary>
-        /// Sculpted hairstyle cap hugging cranium sides & nape with bangs peeking over the forehead.
+        /// Subtle warm smiling lip curve sitting cleanly proud of face (+Z chin front).
         /// </summary>
-        public static Mesh CreateHairCapMesh(int style)
+        public static Mesh CreateSmileMesh()
         {
-            string key = $"unit_hair:{style}";
+            const string key = "unit_smile_v2";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            Vector3[] pts =
+            {
+                new Vector3(-0.026f, 0.094f, 0.124f),
+                new Vector3(0f, 0.085f, 0.132f),
+                new Vector3(0.026f, 0.094f, 0.124f)
+            };
+            AppendBeamRing(verts, uvs, tris, pts, new[] { 0.0040f, 0.0062f, 0.0040f }, 6);
+
+            Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_UnitSmile", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Compact tailored medieval neckline collar / scarf hugging neck & upper collarbone cleanly.
+        /// </summary>
+        public static Mesh CreateNeckCowlCollarMesh()
+        {
+            const string key = "unit_neck_cowl_v2";
             if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
 
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            // Crown hair shell covering back & top while leaving face open (+Z = sinA > 0.55)
-            float[] ys = { 0.07f, 0.14f, 0.21f, 0.27f, 0.31f };
-            float[] mults = { 0.96f, 1.04f, 1.07f, 0.98f, 0.40f };
-            float backLength = style == 1 ? 0.04f : 0.08f;
+            float[] ys = { 0.420f, 0.455f, 0.485f, 0.512f };
+            float[] rxs = { 0.150f, 0.134f, 0.104f, 0.080f };
+            float[] rzs = { 0.122f, 0.110f, 0.092f, 0.078f };
             const int segs = 16;
             int stride = segs + 1;
 
             for (int r = 0; r < ys.Length; r++)
             {
+                for (int s = 0; s <= segs; s++)
+                {
+                    float u = s / (float)segs;
+                    float a = u * Mathf.PI * 2f;
+                    float sinA = Mathf.Sin(a);
+                    float y = ys[r];
+                    if (r == 0 && sinA > 0f) y -= sinA * 0.032f; // cozy pointed front scarf fold
+                    verts.Add(new Vector3(Mathf.Cos(a) * rxs[r], y, sinA * rzs[r]));
+                    uvs.Add(new Vector2(u, r / 3f));
+                }
+            }
+            for (int r = 0; r < ys.Length - 1; r++)
+            {
+                int r0 = r * stride, r1 = (r + 1) * stride;
+                for (int s = 0; s < segs; s++)
+                {
+                    int v00 = r0 + s, v01 = r0 + s + 1, v10 = r1 + s, v11 = r1 + s + 1;
+                    tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                    tris.Add(v00); tris.Add(v11); tris.Add(v01);
+                }
+            }
+
+            Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_NeckCowl", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Sculpted hairstyle cap with fuller framing side locks, soft bangs, and nape hair.
+        /// </summary>
+        public static Mesh CreateHairCapMesh(int style)
+        {
+            string key = $"unit_hair_v2:{style}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float[] ys = { 0.065f, 0.14f, 0.21f, 0.27f, 0.308f };
+            float[] mults = { 0.99f, 1.07f, 1.10f, 1.00f, 0.42f };
+            float backLength = style == 1 ? 0.035f : 0.075f;
+            const int segs = 18;
+            int stride = segs + 1;
+
+            for (int r = 0; r < ys.Length; r++)
+            {
                 float y = ys[r];
-                float baseRx = (r == 4 ? 0.068f : 0.120f) * mults[r];
-                float baseRz = (r == 4 ? 0.070f : 0.126f) * mults[r];
+                float baseRx = (r == 4 ? 0.068f : 0.123f) * mults[r];
+                float baseRz = (r == 4 ? 0.070f : 0.127f) * mults[r];
                 for (int s = 0; s <= segs; s++)
                 {
                     float a = (s / (float)segs) * Mathf.PI * 2f;
@@ -149,11 +217,10 @@ namespace SunnySettlers.Visuals
                     float z = sinA * baseRz - 0.008f;
                     float localY = y;
 
-                    // Dip lower in back & over ears, raise high across forehead (sinA > 0.35)
-                    if (sinA > 0.30f && r < 2)
+                    if (sinA > 0.28f && r < 2)
                     {
-                        float bangWave = (style == 2) ? Mathf.Sin(cosA * 6f) * 0.012f : 0f;
-                        localY = Mathf.Lerp(localY, 0.22f + bangWave, (sinA - 0.30f) / 0.70f);
+                        float bangWave = (style == 2) ? Mathf.Sin(cosA * 6f) * 0.012f : -Mathf.Abs(cosA) * 0.010f;
+                        localY = Mathf.Lerp(localY, 0.212f + bangWave, (sinA - 0.28f) / 0.72f);
                     }
                     else if (sinA < -0.25f && r == 0)
                     {
@@ -183,23 +250,23 @@ namespace SunnySettlers.Visuals
         }
 
         /// <summary>
-        /// Sculpted full medieval beard & mustache clinging below chin/jaw (+Z front).
+        /// Sculpted full medieval beard & mustache framing mouth cleanly.
         /// </summary>
         public static Mesh CreateBeardMesh()
         {
-            const string key = "unit_beard_v1";
+            const string key = "unit_beard_v2";
             if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
 
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            float[] ys = { -0.055f, 0.00f, 0.055f, 0.105f };
-            float[] rxs = { 0.032f, 0.072f, 0.095f, 0.088f };
-            float[] rzs = { 0.028f, 0.055f, 0.068f, 0.055f };
-            float[] zc = { 0.092f, 0.082f, 0.068f, 0.065f };
+            float[] ys = { -0.048f, 0.005f, 0.056f, 0.098f };
+            float[] rxs = { 0.030f, 0.068f, 0.094f, 0.086f };
+            float[] rzs = { 0.026f, 0.052f, 0.064f, 0.052f };
+            float[] zc = { 0.094f, 0.084f, 0.072f, 0.068f };
 
-            const int segs = 10;
+            const int segs = 12;
             int stride = segs + 1;
             for (int r = 0; r < ys.Length; r++)
             {
@@ -224,6 +291,51 @@ namespace SunnySettlers.Visuals
             }
 
             Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_UnitBeard", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Authentic softly draped wool craftsman beret/cap with headband cuff for medieval builders.
+        /// </summary>
+        public static Mesh CreateCraftsmanBeretMesh()
+        {
+            const string key = "unit_craftsman_beret_v1";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            const int segs = 16;
+
+            float[] ys = { 0.21f, 0.238f, 0.265f, 0.305f, 0.335f, 0.345f };
+            float[] rxs = { 0.124f, 0.128f, 0.158f, 0.152f, 0.092f, 0.022f };
+            float[] rzs = { 0.128f, 0.132f, 0.162f, 0.156f, 0.096f, 0.022f };
+            float[] xcs = { 0.000f, 0.002f, 0.018f, 0.026f, 0.016f, 0.008f };
+            float[] zcs = { -0.006f, -0.006f, -0.010f, -0.012f, -0.010f, -0.008f };
+            int stride = segs + 1;
+
+            for (int r = 0; r < ys.Length; r++)
+            {
+                for (int s = 0; s <= segs; s++)
+                {
+                    float a = (s / (float)segs) * Mathf.PI * 2f;
+                    verts.Add(new Vector3(xcs[r] + Mathf.Cos(a) * rxs[r], ys[r], zcs[r] + Mathf.Sin(a) * rzs[r]));
+                    uvs.Add(new Vector2(s / (float)segs, r / 5f));
+                }
+            }
+            for (int r = 0; r < ys.Length - 1; r++)
+            {
+                int r0 = r * stride, r1 = (r + 1) * stride;
+                for (int s = 0; s < segs; s++)
+                {
+                    int v00 = r0 + s, v01 = r0 + s + 1, v10 = r1 + s, v11 = r1 + s + 1;
+                    tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                    tris.Add(v00); tris.Add(v11); tris.Add(v01);
+                }
+            }
+
+            Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_CraftsmanBeret", verts, uvs, tris);
             MeshCache[key] = m;
             return m;
         }
@@ -333,27 +445,36 @@ namespace SunnySettlers.Visuals
         }
 
         /// <summary>
-        /// Tapered medieval tunic sleeve extending from shoulder y=0 down to rolled wrist cuff y=-0.26.
+        /// Organically curved medieval tunic sleeve with gentle natural elbow bend and gathered wrist cuff.
         /// </summary>
-        public static Mesh CreateArmSleeveMesh()
+        public static Mesh CreateArmSleeveMesh(bool leftSide = true)
         {
-            const string key = "unit_arm_sleeve_v1";
+            string key = $"unit_arm_sleeve_v2:{leftSide}";
             if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
 
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
-            float[] ys = { -0.265f, -0.245f, -0.20f, -0.10f, -0.02f, 0.018f, 0.045f };
-            float[] rs = { 0.042f, 0.056f, 0.054f, 0.056f, 0.060f, 0.044f, 0.016f };
-            MedievalBuildingMeshFactory.AppendLathedRings(verts, uvs, tris, ys, rs, 12, true, true);
+            float sx = leftSide ? -1f : 1f;
+            Vector3[] pts =
+            {
+                new Vector3(sx * -0.015f, 0.025f, 0.00f),
+                new Vector3(sx * 0.006f, -0.04f, -0.004f),
+                new Vector3(sx * 0.020f, -0.14f, -0.012f),
+                new Vector3(sx * 0.008f, -0.225f, 0.016f),
+                new Vector3(0f, -0.258f, 0.030f),
+                new Vector3(0f, -0.268f, 0.032f)
+            };
+            float[] rs = { 0.046f, 0.058f, 0.053f, 0.055f, 0.056f, 0.040f };
+            AppendBeamRing(verts, uvs, tris, pts, rs, 10);
 
-            Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_ArmSleeve", verts, uvs, tris);
+            Mesh m = MedievalBuildingMeshFactory.BuildMesh($"M_ArmSleeve_{leftSide}", verts, uvs, tris);
             MeshCache[key] = m;
             return m;
         }
 
         /// <summary>
-        /// Sculpted compact hand attached near y=-0.29 on arm pivot.
+        /// Sculpted compact hand attached near y=-0.295, z=0.032 on curved arm pivot.
         /// </summary>
         public static Mesh CreateSculptedHandMesh()
         {
@@ -384,7 +505,7 @@ namespace SunnySettlers.Visuals
             var uvs = new List<Vector2>();
             var tris = new List<int>();
             float[] ys = { -0.27f, -0.16f, -0.06f, 0.02f };
-            float[] rs = { 0.056f, 0.062f, 0.072f, 0.054f };
+            float[] rs = { 0.054f, 0.060f, 0.070f, 0.052f };
             MedievalBuildingMeshFactory.AppendLathedRings(verts, uvs, tris, ys, rs, 10, true, true);
 
             Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_LegHose", verts, uvs, tris);
@@ -393,29 +514,72 @@ namespace SunnySettlers.Visuals
         }
 
         /// <summary>
-        /// Cuffed medieval leather turnshoe boot anchored cleanly so sole sits at y=-0.44 from hip pivot.
+        /// Smooth Z-lofted rounded medieval leather turnshoe boot anchored cleanly so flat sole rests at y=-0.44.
         /// </summary>
         public static Mesh CreateMedievalBootMesh()
         {
-            const string key = "unit_boot_v1";
+            const string key = "unit_boot_v2";
             if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
 
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            // Boot shaft with turned-down leather cuff (y=-0.23 to -0.37)
-            float[] ys = { -0.37f, -0.30f, -0.255f, -0.235f, -0.225f };
-            float[] rs = { 0.064f, 0.060f, 0.070f, 0.072f, 0.056f };
-            MedievalBuildingMeshFactory.AppendLathedRings(verts, uvs, tris, ys, rs, 10, true, true);
+            // Soft cuffed ankle shaft (y=-0.22 to -0.38)
+            float[] ys = { -0.38f, -0.30f, -0.250f, -0.228f, -0.218f };
+            float[] rs = { 0.060f, 0.057f, 0.068f, 0.070f, 0.054f };
+            MedievalBuildingMeshFactory.AppendLathedRings(verts, uvs, tris, ys, rs, 12, true, true);
 
-            // Sculpted shoe foot extending +Z toward toe box, sole resting cleanly at y = -0.44
-            MedievalBuildingMeshFactory.AppendTaperedBoxSection(verts, uvs, tris, -0.44f, -0.365f, 0.066f, 0.088f, 0.056f, 0.078f, 1f, capBottom: true, capTop: true, offsetXZ: new Vector2(0f, 0.032f));
-            MedievalBuildingMeshFactory.AppendTaperedBoxSection(verts, uvs, tris, -0.44f, -0.385f, 0.054f, 0.052f, 0.036f, 0.038f, 1f, capBottom: true, capTop: true, offsetXZ: new Vector2(0f, 0.118f));
+            // Smooth Z-lofted rounded foot from heel (-Z) to curved toe cap (+Z), resting cleanly at y = -0.44
+            float[] zs = { -0.064f, -0.030f, 0.025f, 0.085f, 0.132f, 0.155f };
+            float[] cys = { -0.402f, -0.398f, -0.398f, -0.406f, -0.418f, -0.428f };
+            float[] rxs = { 0.038f, 0.060f, 0.062f, 0.058f, 0.044f, 0.018f };
+            float[] rys = { 0.038f, 0.042f, 0.042f, 0.034f, 0.022f, 0.012f };
+            AppendRoundedFootMesh(verts, uvs, tris, zs, cys, rxs, rys, 12);
 
             Mesh m = MedievalBuildingMeshFactory.BuildMesh("M_MedievalBoot", verts, uvs, tris);
             MeshCache[key] = m;
             return m;
+        }
+
+        private static void AppendRoundedFootMesh(
+            List<Vector3> verts, List<Vector2> uvs, List<int> tris,
+            float[] zs, float[] cys, float[] rxs, float[] rys, int segs)
+        {
+            int startVert = verts.Count;
+            int stride = segs + 1;
+            for (int r = 0; r < zs.Length; r++)
+            {
+                float v = r / (float)(zs.Length - 1);
+                for (int s = 0; s <= segs; s++)
+                {
+                    float u = s / (float)segs;
+                    float a = u * Mathf.PI * 2f;
+                    float y = cys[r] + Mathf.Sin(a) * rys[r];
+                    if (y < -0.44f) y = -0.44f; // flat sole contact at ground!
+                    verts.Add(new Vector3(Mathf.Cos(a) * rxs[r], y, zs[r]));
+                    uvs.Add(new Vector2(u, v));
+                }
+            }
+            int backC = verts.Count; verts.Add(new Vector3(0f, cys[0], zs[0])); uvs.Add(new Vector2(0.5f, 0f));
+            int frontC = verts.Count; verts.Add(new Vector3(0f, cys[zs.Length - 1], zs[zs.Length - 1])); uvs.Add(new Vector2(0.5f, 1f));
+
+            for (int r = 0; r < zs.Length - 1; r++)
+            {
+                int r0 = startVert + r * stride, r1 = startVert + (r + 1) * stride;
+                for (int s = 0; s < segs; s++)
+                {
+                    int v00 = r0 + s, v10 = r0 + s + 1, v01 = r1 + s, v11 = r1 + s + 1;
+                    tris.Add(v00); tris.Add(v11); tris.Add(v01);
+                    tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                }
+            }
+            int endRow = startVert + (zs.Length - 1) * stride;
+            for (int s = 0; s < segs; s++)
+            {
+                tris.Add(backC); tris.Add(startVert + s + 1); tris.Add(startVert + s);
+                tris.Add(frontC); tris.Add(endRow + s); tris.Add(endRow + s + 1);
+            }
         }
 
         /// <summary>

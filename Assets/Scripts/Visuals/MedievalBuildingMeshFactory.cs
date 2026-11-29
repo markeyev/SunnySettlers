@@ -993,6 +993,338 @@ namespace SunnySettlers.Visuals
             return m;
         }
 
+        /// <summary>
+        /// Irregular organic packed-earth clearing mound blending cottages smoothly into meadow grass (no grey rectangle slab).
+        /// </summary>
+        public static Mesh CreateOrganicDirtPadMesh(float rx, float rz, float height = 0.045f, int segs = 18, int seed = 1)
+        {
+            string key = $"dirtpad:{rx:F2}:{rz:F2}:{height:F3}:{segs}:{seed}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float[] outerR = new float[segs + 1];
+            float[] innerR = new float[segs + 1];
+            for (int s = 0; s <= segs; s++)
+            {
+                int ws = s % segs;
+                float a = (ws / (float)segs) * Mathf.PI * 2f;
+                float wobble = 1f + Mathf.Sin(a * 3f + seed * 1.7f) * 0.09f + Mathf.Cos(a * 5f - seed * 0.9f) * 0.05f;
+                outerR[s] = wobble;
+                innerR[s] = wobble * 0.78f;
+            }
+
+            int centerIdx = verts.Count;
+            verts.Add(new Vector3(0f, height, 0f));
+            uvs.Add(new Vector2(0.5f, 0.5f));
+
+            int innerStart = verts.Count;
+            for (int s = 0; s <= segs; s++)
+            {
+                float a = (s / (float)segs) * Mathf.PI * 2f;
+                float x = Mathf.Cos(a) * rx * innerR[s];
+                float z = Mathf.Sin(a) * rz * innerR[s];
+                verts.Add(new Vector3(x, height, z));
+                uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * 0.38f, 0.5f + Mathf.Sin(a) * 0.38f));
+            }
+
+            int outerStart = verts.Count;
+            for (int s = 0; s <= segs; s++)
+            {
+                float a = (s / (float)segs) * Mathf.PI * 2f;
+                float x = Mathf.Cos(a) * rx * outerR[s];
+                float z = Mathf.Sin(a) * rz * outerR[s];
+                verts.Add(new Vector3(x, -0.025f, z));
+                uvs.Add(new Vector2(0.5f + Mathf.Cos(a) * 0.5f, 0.5f + Mathf.Sin(a) * 0.5f));
+            }
+
+            // Center disk (+Y normal -> clockwise from above: center, s+1, s)
+            for (int s = 0; s < segs; s++)
+            {
+                tris.Add(centerIdx); tris.Add(innerStart + s + 1); tris.Add(innerStart + s);
+            }
+            // Feathered earth shoulder skirt
+            for (int s = 0; s < segs; s++)
+            {
+                int i0 = innerStart + s, i1 = innerStart + s + 1;
+                int o0 = outerStart + s, o1 = outerStart + s + 1;
+                tris.Add(o0); tris.Add(i0); tris.Add(i1);
+                tris.Add(o0); tris.Add(i1); tris.Add(o1);
+            }
+
+            Mesh m = BuildMesh($"M_DirtPad_{seed}", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Thick organically rounded half-hipped ancient reed thatch roof with overhanging brow.
+        /// Ridge runs along Z; eave overhang dips gracefully around perimeter.
+        /// </summary>
+        public static Mesh CreateRoundedThatchRoofMesh(float width, float depth, float ridgeHeight, float thickness = 0.22f)
+        {
+            string key = $"thatchroof:{width:F2}:{depth:F2}:{ridgeHeight:F2}:{thickness:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float hw = width * 0.5f;
+            float hd = depth * 0.5f;
+            float hipZ = hd * 0.72f;
+
+            // Cross-section from left eave -> ridge -> right eave (convex pillowed thatch curve)
+            float[] ux = { -1.0f, -0.78f, -0.45f, 0f, 0.45f, 0.78f, 1.0f };
+            float[] ty = { -0.08f, 0.24f, 0.66f, 1.0f, 0.66f, 0.24f, -0.08f };
+            // Longitudinal stations with hip bevel at both ends
+            float[] uz = { -1.0f, -0.78f, -0.35f, 0.35f, 0.78f, 1.0f };
+            float[] edgeDrop = { 0.42f, 0.88f, 1.0f, 1.0f, 0.88f, 0.42f };
+
+            int rows = uz.Length;
+            int cols = ux.Length;
+            Vector3[,] topGrid = new Vector3[rows, cols];
+            Vector3[,] botGrid = new Vector3[rows, cols];
+
+            for (int r = 0; r < rows; r++)
+            {
+                float zBase = uz[r] * hd;
+                float hipInset = Mathf.Abs(uz[r]) > 0.78f ? Mathf.Lerp(1f, 0.82f, (Mathf.Abs(uz[r]) - 0.78f) / 0.22f) : 1f;
+                for (int c = 0; c < cols; c++)
+                {
+                    float x = ux[c] * hw * hipInset;
+                    float y = ty[c] * ridgeHeight * edgeDrop[r] + (r == 2 || r == 3 ? -0.03f : 0f);
+                    float z = Mathf.Abs(ux[c]) < 0.35f && Mathf.Abs(uz[r]) > 0.85f ? Mathf.Sign(uz[r]) * Mathf.Lerp(hd, hipZ, 0.35f) : zBase;
+                    topGrid[r, c] = new Vector3(x, y, z);
+                    botGrid[r, c] = new Vector3(x * 0.94f, y - thickness, z * 0.94f);
+                }
+            }
+
+            // Smooth welded top & bottom thatch shells
+            int topBase = verts.Count;
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    verts.Add(topGrid[r, c]);
+                    uvs.Add(new Vector2(r / (float)(rows - 1) * depth * 0.45f, c / (float)(cols - 1) * 1.4f));
+                }
+            }
+            for (int r = 0; r < rows - 1; r++)
+            {
+                for (int c = 0; c < cols - 1; c++)
+                {
+                    int v00 = topBase + r * cols + c, v10 = topBase + (r + 1) * cols + c;
+                    int v01 = topBase + r * cols + c + 1, v11 = topBase + (r + 1) * cols + c + 1;
+                    // +Y outward normal
+                    tris.Add(v00); tris.Add(v10); tris.Add(v11);
+                    tris.Add(v00); tris.Add(v11); tris.Add(v01);
+                }
+            }
+
+            // Pillowy outer rim border quads connecting topGrid to botGrid around all 4 edges
+            for (int c = 0; c < cols - 1; c++)
+            {
+                AddFaceQuad(verts, uvs, tris, botGrid[0, c], topGrid[0, c], topGrid[0, c + 1], botGrid[0, c + 1], Vector3.back, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, botGrid[rows - 1, c + 1], topGrid[rows - 1, c + 1], topGrid[rows - 1, c], botGrid[rows - 1, c], Vector3.forward, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+            }
+            for (int r = 0; r < rows - 1; r++)
+            {
+                AddFaceQuad(verts, uvs, tris, botGrid[r + 1, 0], topGrid[r + 1, 0], topGrid[r, 0], botGrid[r, 0], Vector3.left, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, botGrid[r, cols - 1], topGrid[r, cols - 1], topGrid[r + 1, cols - 1], botGrid[r + 1, cols - 1], Vector3.right, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+            }
+            // Underside soffit
+            for (int r = 0; r < rows - 1; r++)
+            {
+                for (int c = 0; c < cols - 1; c++)
+                {
+                    AddFaceQuad(verts, uvs, tris, botGrid[r, c], botGrid[r, c + 1], botGrid[r + 1, c + 1], botGrid[r + 1, c], Vector3.down, Vector2.zero, Vector2.right, Vector2.one, Vector2.up);
+                }
+            }
+
+            Mesh m = BuildMesh($"M_RoundedThatch_{width:F1}", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Faceted battered circular/polygonal ancient medieval stone tower shaft anchored from y=-0.05..height.
+        /// </summary>
+        public static Mesh CreateRoundTowerShaftMesh(float bottomRadius, float topRadius, float height, int sides = 10)
+        {
+            string key = $"roundtower:{bottomRadius:F2}:{topRadius:F2}:{height:F2}:{sides}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float y0 = -0.05f;
+            float yPlinth = height * 0.22f;
+            float midR = Mathf.Lerp(bottomRadius, topRadius, 0.35f);
+            float uCircum = bottomRadius * 2.1f;
+
+            for (int s = 0; s < sides; s++)
+            {
+                float a0 = (s / (float)sides) * Mathf.PI * 2f;
+                float a1 = ((s + 1) / (float)sides) * Mathf.PI * 2f;
+                float midA = (a0 + a1) * 0.5f;
+                Vector3 outN = new Vector3(Mathf.Cos(midA), 0.12f, Mathf.Sin(midA)).normalized;
+
+                Vector3 b0 = new Vector3(Mathf.Cos(a0) * bottomRadius, y0, Mathf.Sin(a0) * bottomRadius);
+                Vector3 b1 = new Vector3(Mathf.Cos(a1) * bottomRadius, y0, Mathf.Sin(a1) * bottomRadius);
+                Vector3 m0 = new Vector3(Mathf.Cos(a0) * midR, yPlinth, Mathf.Sin(a0) * midR);
+                Vector3 m1 = new Vector3(Mathf.Cos(a1) * midR, yPlinth, Mathf.Sin(a1) * midR);
+                Vector3 t0 = new Vector3(Mathf.Cos(a0) * topRadius, height, Mathf.Sin(a0) * topRadius);
+                Vector3 t1 = new Vector3(Mathf.Cos(a1) * topRadius, height, Mathf.Sin(a1) * topRadius);
+
+                float u0 = (s / (float)sides) * uCircum;
+                float u1 = ((s + 1) / (float)sides) * uCircum;
+                AddFaceQuad(verts, uvs, tris, b0, m0, m1, b1, outN, new Vector2(u0, 0f), new Vector2(u0, 0.35f), new Vector2(u1, 0.35f), new Vector2(u1, 0f));
+                AddFaceQuad(verts, uvs, tris, m0, t0, t1, m1, outN, new Vector2(u0, 0.35f), new Vector2(u0, 1.35f), new Vector2(u1, 1.35f), new Vector2(u1, 0.35f));
+
+                // Top cap wedge
+                AddOrientedTri(verts, uvs, tris, new Vector3(0f, height, 0f), t1, t0, Vector3.up, Vector2.zero, Vector2.right, Vector2.up);
+            }
+
+            Mesh m = BuildMesh($"M_RoundTower_{sides}", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Overhanging polygonal medieval timber hoarding defense gallery resting on tower top (DefenseTower 2W top).
+        /// </summary>
+        public static Mesh CreateWoodenHoardingGalleryMesh(float innerRadius, float outerRadius, float height, int sides = 10)
+        {
+            string key = $"hoarding:{innerRadius:F2}:{outerRadius:F2}:{height:F2}:{sides}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float wallThick = 0.14f;
+            float inWallR = outerRadius - wallThick;
+
+            for (int s = 0; s < sides; s++)
+            {
+                float a0 = (s / (float)sides) * Mathf.PI * 2f;
+                float a1 = ((s + 1) / (float)sides) * Mathf.PI * 2f;
+                Vector3 outN = new Vector3(Mathf.Cos((a0 + a1) * 0.5f), 0f, Mathf.Sin((a0 + a1) * 0.5f));
+
+                Vector3 ob0 = new Vector3(Mathf.Cos(a0) * outerRadius, 0f, Mathf.Sin(a0) * outerRadius);
+                Vector3 ob1 = new Vector3(Mathf.Cos(a1) * outerRadius, 0f, Mathf.Sin(a1) * outerRadius);
+                Vector3 ot0 = new Vector3(Mathf.Cos(a0) * outerRadius, height, Mathf.Sin(a0) * outerRadius);
+                Vector3 ot1 = new Vector3(Mathf.Cos(a1) * outerRadius, height, Mathf.Sin(a1) * outerRadius);
+
+                Vector3 ib0 = new Vector3(Mathf.Cos(a0) * inWallR, 0.08f, Mathf.Sin(a0) * inWallR);
+                Vector3 ib1 = new Vector3(Mathf.Cos(a1) * inWallR, 0.08f, Mathf.Sin(a1) * inWallR);
+                Vector3 it0 = new Vector3(Mathf.Cos(a0) * inWallR, height, Mathf.Sin(a0) * inWallR);
+                Vector3 it1 = new Vector3(Mathf.Cos(a1) * inWallR, height, Mathf.Sin(a1) * inWallR);
+
+                Vector3 under0 = new Vector3(Mathf.Cos(a0) * innerRadius * 0.85f, 0f, Mathf.Sin(a0) * innerRadius * 0.85f);
+                Vector3 under1 = new Vector3(Mathf.Cos(a1) * innerRadius * 0.85f, 0f, Mathf.Sin(a1) * innerRadius * 0.85f);
+
+                // Exterior timber planks, inner parapet wall, top plate cap, underside soffit
+                AddFaceQuad(verts, uvs, tris, ob0, ot0, ot1, ob1, outN, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, ib1, it1, it0, ib0, -outN, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, it0, ot0, ot1, it1, Vector3.up, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, ob0, ob1, under1, under0, Vector3.down, Vector2.zero, Vector2.right, Vector2.one, Vector2.up);
+            }
+
+            Mesh m = BuildMesh($"M_WoodenHoarding_{sides}", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Rustic woven hazel wattle fence panel with projecting stakes along X (-length/2..+length/2, y=0..height).
+        /// </summary>
+        public static Mesh CreateWattleFenceSegmentMesh(float length = 1.10f, float height = 0.56f)
+        {
+            string key = $"wattlefence:{length:F2}:{height:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            AppendBox(verts, uvs, tris, new Vector3(0f, height * 0.44f, 0f), new Vector3(length, height * 0.78f, 0.055f), 1.4f);
+            for (int i = -1; i <= 1; i++)
+            {
+                float x = i * (length * 0.42f);
+                AppendBeamBetween(verts, uvs, tris, new Vector3(x, -0.02f, 0f), new Vector3(x, height + 0.08f, 0f), 0.065f, 0.065f);
+            }
+
+            Mesh m = BuildMesh("M_WattleFence", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Gently curved mono-pitched medieval lean-to / pavilion awning sloping downward from highX (-width/2) to lowX (+width/2).
+        /// </summary>
+        public static Mesh CreateCurvedRoofLeanToMesh(float width, float depth, float highY, float lowY, float thickness = 0.11f)
+        {
+            string key = $"leanto:{width:F2}:{depth:F2}:{highY:F2}:{lowY:F2}:{thickness:F2}";
+            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+
+            float hw = width * 0.5f;
+            float hd = depth * 0.5f;
+            float[] xs = { -hw, -hw * 0.3f, hw * 0.4f, hw };
+            float[] ys = {
+                highY,
+                Mathf.Lerp(highY, lowY, 0.38f) - 0.04f,
+                Mathf.Lerp(highY, lowY, 0.76f) - 0.05f,
+                lowY
+            };
+
+            Vector3 upN = new Vector3(highY - lowY, width, 0f).normalized;
+            for (int i = 0; i < xs.Length - 1; i++)
+            {
+                Vector3 t0 = new Vector3(xs[i], ys[i], -hd);
+                Vector3 t1 = new Vector3(xs[i], ys[i], hd);
+                Vector3 t2 = new Vector3(xs[i + 1], ys[i + 1], hd);
+                Vector3 t3 = new Vector3(xs[i + 1], ys[i + 1], -hd);
+
+                Vector3 b0 = t0 - Vector3.up * thickness;
+                Vector3 b1 = t1 - Vector3.up * thickness;
+                Vector3 b2 = t2 - Vector3.up * thickness;
+                Vector3 b3 = t3 - Vector3.up * thickness;
+
+                AddFaceQuad(verts, uvs, tris, t0, t1, t2, t3, upN, Vector2.zero, Vector2.right, Vector2.one, Vector2.up);
+                AddFaceQuad(verts, uvs, tris, b0, b3, b2, b1, -upN, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, b0, t0, t3, b3, Vector3.back, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                AddFaceQuad(verts, uvs, tris, t1, b1, b2, t2, Vector3.forward, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+            }
+            int last = xs.Length - 1;
+            AddFaceQuad(verts, uvs, tris,
+                new Vector3(xs[last], ys[last] - thickness, -hd),
+                new Vector3(xs[last], ys[last], -hd),
+                new Vector3(xs[last], ys[last], hd),
+                new Vector3(xs[last], ys[last] - thickness, hd),
+                Vector3.right, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+
+            Mesh m = BuildMesh("M_CurvedLeanTo", verts, uvs, tris);
+            MeshCache[key] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Smooth bell-cast conical medieval turret spire roof (sides = 10 or 12).
+        /// </summary>
+        public static Mesh CreateConicalTurretRoofMesh(float radius, float height, int sides = 12, float bellFlare = 0.16f)
+        {
+            return CreatePyramidalSpireMesh(radius * 2f, radius * 2f, height, sides, bellFlare);
+        }
+
         // ---- Internal Geometry Helpers (strict LH clockwise outward winding) ----
 
         public static void AppendBox(List<Vector3> verts, List<Vector2> uvs, List<int> tris, Vector3 center, Vector3 size, float uvScale = 1f)

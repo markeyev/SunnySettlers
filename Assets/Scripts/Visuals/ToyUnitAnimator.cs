@@ -132,8 +132,8 @@ namespace SunnySettlers.Visuals
             _rig.Head.localRotation = Quaternion.Slerp(_rig.Head.localRotation, Quaternion.Euler(breathe * 3f, glance, 0f), dt * 6f);
             _rig.LeftLeg.localRotation = Quaternion.Slerp(_rig.LeftLeg.localRotation, Quaternion.identity, dt * 10f);
             _rig.RightLeg.localRotation = Quaternion.Slerp(_rig.RightLeg.localRotation, Quaternion.identity, dt * 10f);
-            _rig.LeftArm.localRotation = Quaternion.Slerp(_rig.LeftArm.localRotation, Quaternion.Euler(0f, 0f, 5f + breathe * 2f), dt * 8f);
-            _rig.RightArm.localRotation = Quaternion.Slerp(_rig.RightArm.localRotation, Quaternion.Euler(0f, 0f, -5f - breathe * 2f), dt * 8f);
+            _rig.LeftArm.localRotation = Quaternion.Slerp(_rig.LeftArm.localRotation, Quaternion.Euler(-7f, 0f, 11f + breathe * 2f), dt * 8f);
+            _rig.RightArm.localRotation = Quaternion.Slerp(_rig.RightArm.localRotation, Quaternion.Euler(-7f, 0f, -11f - breathe * 2f), dt * 8f);
         }
 
         private void AnimateWalk(float dt, bool carrying, bool stalking)

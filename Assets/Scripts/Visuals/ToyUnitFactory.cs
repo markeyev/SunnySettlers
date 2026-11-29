@@ -38,8 +38,8 @@ namespace SunnySettlers.Visuals
     }
 
     /// <summary>
-    /// Constructs charming yet realistic medieval figurines with sculpted anatomy,
-    /// tailored historical attire, hairstyles, headgear, armor, and authentic craft tools.
+    /// Constructs charming, cute-yet-realistic medieval figurines with warm expressive faces,
+    /// natural curved limbs, draped cloth cowls, grounded medieval fabrics, heraldic livery, and authentic gear.
     /// Zero colliders are attached to visual mesh pieces.
     /// </summary>
     public static class ToyUnitFactory
@@ -55,33 +55,39 @@ namespace SunnySettlers.Visuals
             bodyPivot.SetParent(root.transform, false);
             rig.BodyPivot = bodyPivot;
 
-            Color teamColor = Palette.GetFactionColor(faction);
-            Color teamLight = Palette.GetFactionColor(faction, true);
+            // Grounded royal medieval heraldry + authentic natural linen, wool, leather & steel fabrics
+            Color heraldic = Palette.GetHeraldicColor(faction);
+            Color heraldicLight = Palette.GetHeraldicColor(faction, true);
 
-            // Materials sourced cleanly from Palette
-            Material tunicMat = Palette.GetLit($"Tunic_{faction}_{type}", teamColor, 0.24f, 0f, "cloth");
+            Color tunicBaseColor = GetTunicBaseColor(type, heraldic);
+            Color sleeveBaseColor = GetSleeveBaseColor(type, heraldicLight);
+            Color cowlColor = GetCowlColor(type, heraldic, heraldicLight);
+
+            Material tunicMat = Palette.GetLit($"Tunic_{faction}_{type}", tunicBaseColor, 0.22f, 0f, "cloth");
             Material sleeveMat = type == UnitType.Soldier
-                ? Palette.GetLit("ChainmailSleeve", Palette.SteelDark, 0.56f, 0.72f, "chainmail")
-                : (type == UnitType.Builder || type == UnitType.Farmer
-                    ? Palette.GetLit("LinenSleeves", Palette.LinenUnbleached, 0.22f, 0f, "cloth")
-                    : Palette.GetLit($"Trim_{faction}", teamLight, 0.26f, 0f, "cloth"));
-            Material hoseMat = Palette.GetLit("WoolHose", Palette.ClothShadow, 0.22f, 0f, "cloth");
+                ? Palette.GetLit("ChainmailSleeve", Palette.SteelDark, 0.54f, 0.72f, "chainmail")
+                : Palette.GetLit($"Sleeve_{faction}_{type}", sleeveBaseColor, 0.22f, 0f, "cloth");
+            Material cowlMat = type == UnitType.Soldier
+                ? Palette.GetLit("SoldierCollarMail", Palette.SteelDark, 0.56f, 0.74f, "chainmail")
+                : Palette.GetLit($"Cowl_{faction}_{type}", cowlColor, 0.22f, 0f, "cloth");
+            Material hoseMat = Palette.GetLit("WoolHose", Palette.WoolBrown, 0.20f, 0f, "cloth");
             Material bootMat = Palette.GetLit("TurnshoeBoot", Palette.LeatherDark, 0.26f, 0f, "leather");
             Material skinMat = Palette.GetLit(type == UnitType.Fisherman || type == UnitType.Hunter ? "SkinTan" : "SkinLight",
-                type == UnitType.Fisherman || type == UnitType.Hunter ? Palette.SkinOlive : Palette.SkinLight, 0.28f, 0f);
-            Material leatherMat = Palette.GetLit("LeatherTanned", Palette.LeatherTanned, 0.26f, 0f, "leather");
-            Material woodMat = Palette.GetLit("ToolWood", Palette.OakPlankWarm, 0.28f, 0f, "wood");
+                type == UnitType.Fisherman || type == UnitType.Hunter ? Palette.SkinOlive : Palette.SkinLight, 0.26f, 0f);
+            Material leatherMat = Palette.GetLit("LeatherTanned", Palette.LeatherTanned, 0.24f, 0f, "leather");
+            Material woodMat = Palette.GetLit("ToolWood", Palette.OakPlankWarm, 0.26f, 0f, "wood");
             Material darkWoodMat = Palette.GetLit("DarkWood", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
-            Material steelMat = Palette.GetLit("SteelPolished", Palette.SteelPolished, 0.65f, 0.80f);
-            Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.45f, 0.65f, "wrought_iron");
+            Material steelMat = Palette.GetLit("SteelPolished", Palette.SteelPolished, 0.64f, 0.78f);
+            Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material goldMat = Palette.GetLit("BrassGold", Palette.BronzeAged, 0.56f, 0.55f);
-            Material eyeMat = Palette.GetLit("Eyes", Palette.EyeInk, 0.62f, 0f);
-            Material eyeGlintMat = Palette.GetLit("EyeGlint", Palette.PureWhitePreserve, 0.70f, 0f);
+            Material eyeMat = Palette.GetLit("WarmEyes", Palette.WarmEyeBrown, 0.64f, 0f);
+            Material eyeGlintMat = Palette.GetLit("EyeGlint", Palette.PureWhitePreserve, 0.72f, 0f);
+            Material smileMat = Palette.GetLit("SmileWarm", Palette.SmileWarm, 0.28f, 0f);
 
             Color hairCol = GetHairColor(type);
             Material hairMat = Palette.GetLit($"Hair_{type}", hairCol, 0.22f, 0f, "cloth");
 
-            // Sculpted Hose Legs + Cuffed Leather Turnshoe Boots touching y = 0.0
+            // Tapered Wool Hose Legs + Rounded Medieval Leather Turnshoe Boots resting at y=0.0
             Mesh legMesh = MedievalUnitMeshFactory.CreateUnitLegMesh();
             Mesh bootMesh = MedievalUnitMeshFactory.CreateMedievalBootMesh();
 
@@ -93,76 +99,88 @@ namespace SunnySettlers.Visuals
             MedievalUnitMeshFactory.CreateMeshObject(rig.RightLeg, "LegHose", legMesh, Vector3.zero, Quaternion.identity, hoseMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.RightLeg, "TurnshoeBoot", bootMesh, Vector3.zero, Quaternion.identity, bootMat);
 
-            // Sculpted Flared Medieval Torso Tunic + Stitched Belt + Brass Buckle & Side Pouch
+            // Sculpted Belted Medieval Torso + Tailored Neck Scarf (omit cowl on armored Knight so steel breastplate shines clean)
             rig.Torso = CreateJoint(bodyPivot, "Torso", new Vector3(0f, 0.44f, 0f));
             Mesh torsoMesh = MedievalUnitMeshFactory.CreateMedievalTorsoTunicMesh(true, type == UnitType.Soldier);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "Tunic", torsoMesh, Vector3.zero, Quaternion.identity, tunicMat);
+            if (type != UnitType.Soldier)
+            {
+                MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "NeckCowl", MedievalUnitMeshFactory.CreateNeckCowlCollarMesh(), Vector3.zero, Quaternion.identity, cowlMat);
+            }
+            else
+            {
+                MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "KnightGorget", MedievalUnitMeshFactory.CreateNeckCowlCollarMesh(),
+                    new Vector3(0f, 0.03f, 0f), Quaternion.identity, steelMat, new Vector3(0.92f, 0.92f, 0.92f));
+            }
 
             Mesh beltMesh = MedievalUnitMeshFactory.CreateBeltMesh(type == UnitType.Soldier ? 0.172f : 0.160f, type == UnitType.Soldier ? 0.130f : 0.120f, 0.072f);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "Belt", beltMesh, new Vector3(0f, 0.12f, 0f), Quaternion.identity, leatherMat);
-            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "Buckle", new Vector3(0f, 0.12f, type == UnitType.Soldier ? 0.132f : 0.122f), new Vector3(0.068f, 0.062f, 0.025f), Vector3.zero, goldMat);
-            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "BeltPouch", new Vector3(0.145f, 0.07f, 0.05f), new Vector3(0.065f, 0.088f, 0.055f), new Vector3(0f, 16f, -8f), bootMat);
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "Buckle", new Vector3(0f, 0.12f, type == UnitType.Soldier ? 0.132f : 0.122f), new Vector3(0.066f, 0.060f, 0.024f), Vector3.zero, goldMat);
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "BeltPouch", new Vector3(0.145f, 0.07f, 0.05f), new Vector3(0.062f, 0.084f, 0.052f), new Vector3(0f, 16f, -8f), bootMat);
 
-            // Sculpted Stylized Humanoid Head + Subtle Catchlight Eyes + Eyebrows + Ears + Hair
+            // Warm Charming Medieval Head + Framed Hair + Expressive Dual-Catchlight Eyes + Smile / Beard
             rig.Head = CreateJoint(rig.Torso, "Head", new Vector3(0f, 0.50f, 0f));
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "HeadMesh", MedievalUnitMeshFactory.CreateSculptedHeadMesh(), Vector3.zero, Quaternion.identity, skinMat);
-            float hairScale = (type == UnitType.Builder || type == UnitType.Gatherer || type == UnitType.Fisherman || type == UnitType.Soldier) ? 0.90f : 0.97f;
+            float hairScale = (type == UnitType.Gatherer || type == UnitType.Fisherman || type == UnitType.Soldier) ? 0.90f : 0.96f;
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "HairCap", MedievalUnitMeshFactory.CreateHairCapMesh((int)type % 3),
                 Vector3.zero, Quaternion.identity, hairMat, new Vector3(hairScale, 0.96f, hairScale));
 
-            // Ears
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarL", new Vector3(-0.112f, 0.142f, -0.004f), new Vector3(0.028f, 0.050f, 0.036f), Vector3.zero, skinMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarR", new Vector3(0.112f, 0.142f, -0.004f), new Vector3(0.028f, 0.050f, 0.036f), Vector3.zero, skinMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarL", new Vector3(-0.114f, 0.142f, -0.004f), new Vector3(0.026f, 0.048f, 0.034f), Vector3.zero, skinMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EarR", new Vector3(0.114f, 0.142f, -0.004f), new Vector3(0.026f, 0.048f, 0.034f), Vector3.zero, skinMat);
 
-            // Expressive eyes + tiny white catchlights + gentle cheerful brows
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeL", new Vector3(-0.046f, 0.148f, 0.111f), new Vector3(0.033f, 0.039f, 0.024f), Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeR", new Vector3(0.046f, 0.148f, 0.111f), new Vector3(0.033f, 0.039f, 0.024f), Vector3.zero, eyeMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL", new Vector3(-0.041f, 0.156f, 0.121f), Vector3.one * 0.011f, Vector3.zero, eyeGlintMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR", new Vector3(0.051f, 0.156f, 0.121f), Vector3.one * 0.011f, Vector3.zero, eyeGlintMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowL", new Vector3(-0.046f, 0.184f, 0.115f), new Vector3(0.040f, 0.011f, 0.016f), new Vector3(0f, 0f, -4f), hairMat);
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowR", new Vector3(0.046f, 0.184f, 0.115f), new Vector3(0.040f, 0.011f, 0.016f), new Vector3(0f, 0f, 4f), hairMat);
+            // Expressive warm-brown eyes + dual sparkle glints + soft brows
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeL", new Vector3(-0.043f, 0.145f, 0.114f), new Vector3(0.039f, 0.045f, 0.024f), Vector3.zero, eyeMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "EyeR", new Vector3(0.043f, 0.145f, 0.114f), new Vector3(0.039f, 0.045f, 0.024f), Vector3.zero, eyeMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL_Hi", new Vector3(-0.038f, 0.155f, 0.125f), Vector3.one * 0.013f, Vector3.zero, eyeGlintMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR_Hi", new Vector3(0.048f, 0.155f, 0.125f), Vector3.one * 0.013f, Vector3.zero, eyeGlintMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintL_Lo", new Vector3(-0.049f, 0.138f, 0.123f), Vector3.one * 0.007f, Vector3.zero, eyeGlintMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Sphere, "GlintR_Lo", new Vector3(0.037f, 0.138f, 0.123f), Vector3.one * 0.007f, Vector3.zero, eyeGlintMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowL", new Vector3(-0.043f, 0.184f, 0.117f), new Vector3(0.036f, 0.009f, 0.014f), new Vector3(0f, 0f, -4f), hairMat);
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cube, "BrowR", new Vector3(0.043f, 0.184f, 0.117f), new Vector3(0.036f, 0.009f, 0.014f), new Vector3(0f, 0f, 4f), hairMat);
 
             if (type == UnitType.Gatherer || type == UnitType.Fisherman)
             {
                 MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "Beard", MedievalUnitMeshFactory.CreateBeardMesh(), Vector3.zero, Quaternion.identity, hairMat);
             }
+            else
+            {
+                MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "WarmSmile", MedievalUnitMeshFactory.CreateSmileMesh(), Vector3.zero, Quaternion.identity, smileMat);
+            }
 
-            // Sculpted Arms & Hands (tucked cleanly into torso shoulder sockets)
-            Mesh armSleeve = MedievalUnitMeshFactory.CreateArmSleeveMesh();
+            // Naturally Curved Arms & Sculpted Hands nestled cleanly at shoulders
             Mesh handMesh = MedievalUnitMeshFactory.CreateSculptedHandMesh();
+            rig.LeftArm = CreateJoint(rig.Torso, "LeftArm", new Vector3(-0.200f, 0.398f, 0f));
+            MedievalUnitMeshFactory.CreateMeshObject(rig.LeftArm, "Sleeve", MedievalUnitMeshFactory.CreateArmSleeveMesh(true), Vector3.zero, Quaternion.identity, sleeveMat);
+            MedievalUnitMeshFactory.CreateMeshObject(rig.LeftArm, "Hand", handMesh, new Vector3(0f, -0.295f, 0.032f), Quaternion.identity, skinMat);
 
-            rig.LeftArm = CreateJoint(rig.Torso, "LeftArm", new Vector3(-0.198f, 0.398f, 0f));
-            MedievalUnitMeshFactory.CreateMeshObject(rig.LeftArm, "Sleeve", armSleeve, Vector3.zero, Quaternion.identity, sleeveMat);
-            MedievalUnitMeshFactory.CreateMeshObject(rig.LeftArm, "Hand", handMesh, new Vector3(0f, -0.295f, 0.008f), Quaternion.identity, skinMat);
-
-            rig.RightArm = CreateJoint(rig.Torso, "RightArm", new Vector3(0.198f, 0.398f, 0f));
-            MedievalUnitMeshFactory.CreateMeshObject(rig.RightArm, "Sleeve", armSleeve, Vector3.zero, Quaternion.identity, sleeveMat);
-            MedievalUnitMeshFactory.CreateMeshObject(rig.RightArm, "Hand", handMesh, new Vector3(0f, -0.295f, 0.008f), Quaternion.identity, skinMat);
+            rig.RightArm = CreateJoint(rig.Torso, "RightArm", new Vector3(0.200f, 0.398f, 0f));
+            MedievalUnitMeshFactory.CreateMeshObject(rig.RightArm, "Sleeve", MedievalUnitMeshFactory.CreateArmSleeveMesh(false), Vector3.zero, Quaternion.identity, sleeveMat);
+            MedievalUnitMeshFactory.CreateMeshObject(rig.RightArm, "Hand", handMesh, new Vector3(0f, -0.295f, 0.032f), Quaternion.identity, skinMat);
 
             // Carry anchor above front chest/arms
             rig.CarryAnchor = CreateJoint(rig.Torso, "CarryAnchor", new Vector3(0f, 0.34f, 0.27f));
             BuildCarriedCargoMeshes(rig, woodMat, darkWoodMat);
 
-            // Unit-specific tailored medieval gear, headgear, and sculpted tools
+            // Unit-specific medieval gear, headgear, and sculpted tools
             switch (type)
             {
                 case UnitType.Carrier:
-                    BuildCarrierKit(rig, teamColor, woodMat, darkWoodMat, leatherMat);
+                    BuildCarrierKit(rig, heraldic, woodMat, darkWoodMat, leatherMat);
                     break;
                 case UnitType.Builder:
-                    BuildBuilderKit(rig, woodMat, darkWoodMat, steelMat, ironMat, leatherMat);
+                    BuildBuilderKit(rig, heraldic, woodMat, darkWoodMat, steelMat, ironMat, leatherMat);
                     break;
                 case UnitType.Gatherer:
-                    BuildGathererKit(rig, teamColor, woodMat, darkWoodMat, steelMat, ironMat, leatherMat, goldMat);
+                    BuildGathererKit(rig, heraldic, woodMat, darkWoodMat, steelMat, ironMat, leatherMat, goldMat);
                     break;
                 case UnitType.Hunter:
                     BuildHunterKit(rig, woodMat, darkWoodMat, leatherMat, goldMat);
                     break;
                 case UnitType.Soldier:
-                    BuildSoldierKit(rig, teamColor, teamLight, steelMat, ironMat, goldMat, leatherMat);
+                    BuildSoldierKit(rig, heraldic, heraldicLight, steelMat, ironMat, goldMat, leatherMat);
                     break;
                 case UnitType.Farmer:
-                    BuildFarmerKit(rig, teamColor, woodMat, steelMat);
+                    BuildFarmerKit(rig, heraldic, woodMat, steelMat);
                     break;
                 case UnitType.Fisherman:
                     BuildFishermanKit(rig, woodMat, darkWoodMat, leatherMat);
@@ -170,6 +188,49 @@ namespace SunnySettlers.Visuals
             }
 
             return rig;
+        }
+
+        private static Color GetTunicBaseColor(UnitType type, Color heraldic)
+        {
+            switch (type)
+            {
+                case UnitType.Builder:
+                case UnitType.Farmer:
+                    return Color.Lerp(Palette.WoolCream, heraldic, 0.28f); // warm medieval linen + clear faction tint
+                case UnitType.Gatherer:
+                    return Color.Lerp(Palette.WoolBrown, heraldic, 0.55f); // sturdy dyed medieval wool tunic
+                case UnitType.Hunter:
+                    return Color.Lerp(Palette.WoolForest, heraldic, 0.45f);
+                default:
+                    return heraldic;
+            }
+        }
+
+        private static Color GetSleeveBaseColor(UnitType type, Color heraldicLight)
+        {
+            switch (type)
+            {
+                case UnitType.Builder:
+                case UnitType.Farmer:
+                case UnitType.Carrier:
+                    return Palette.LinenUnbleached;
+                case UnitType.Hunter:
+                    return Color.Lerp(Palette.WoolForest, Palette.LinenUnbleached, 0.25f);
+                default:
+                    return Color.Lerp(heraldicLight, Palette.WoolCream, 0.35f);
+            }
+        }
+
+        private static Color GetCowlColor(UnitType type, Color heraldic, Color heraldicLight)
+        {
+            switch (type)
+            {
+                case UnitType.Hunter: return Palette.WoolForest;
+                case UnitType.Gatherer: return heraldic;
+                case UnitType.Farmer:
+                case UnitType.Fisherman: return heraldic;
+                default: return heraldicLight;
+            }
         }
 
         private static Color GetHairColor(UnitType type)
@@ -229,7 +290,6 @@ namespace SunnySettlers.Visuals
             Material stoneMat = Palette.GetLit("CarryStone", Palette.GraniteLight, 0.24f, 0f, "stone");
             Material wickerMat = Palette.GetLit("CarryWicker", Palette.OakPlankWarm, 0.24f, 0f, "wicker");
 
-            // Lashed triple oak log bundle
             var log = new GameObject("CarriedLog");
             log.transform.SetParent(rig.CarryAnchor, false);
             Mesh smallLog = MedievalUnitMeshFactory.CreateRoughLogMesh(0.068f, 0.54f, 8);
@@ -241,7 +301,6 @@ namespace SunnySettlers.Visuals
             log.SetActive(false);
             rig.CarriedLog = log;
 
-            // Beveled Chiseled Ashlar Granite Block
             var stone = new GameObject("CarriedStone");
             stone.transform.SetParent(rig.CarryAnchor, false);
             MedievalBuildingMeshFactory.CreateMeshObject(stone.transform, "StoneBlock",
@@ -250,7 +309,6 @@ namespace SunnySettlers.Visuals
             stone.SetActive(false);
             rig.CarriedStone = stone;
 
-            // Wicker provision basket with roast & bread loaf
             var food = new GameObject("CarriedFood");
             food.transform.SetParent(rig.CarryAnchor, false);
             MedievalUnitMeshFactory.CreateMeshObject(food.transform, "ProvisionBasket",
@@ -261,7 +319,6 @@ namespace SunnySettlers.Visuals
             food.SetActive(false);
             rig.CarriedFood = food;
 
-            // Tied Hourglass Golden Wheat Sheaf for Farmers
             var wheat = new GameObject("CarriedWheat");
             wheat.transform.SetParent(rig.CarryAnchor, false);
             MedievalBuildingMeshFactory.CreateMeshObject(wheat.transform, "WheatSheaf",
@@ -270,7 +327,6 @@ namespace SunnySettlers.Visuals
             wheat.SetActive(false);
             rig.CarriedWheat = wheat;
 
-            // Glistening River Trout for Fishermen
             var fish = new GameObject("CarriedFish");
             fish.transform.SetParent(rig.CarryAnchor, false);
             ToyTerrainMeshFactory.CreateMeshObject(fish.transform, "FishBody", ToyTerrainMeshFactory.CreateFishBodyMesh(0.46f, 0.16f, 0.11f), Vector3.zero, Quaternion.Euler(0f, 90f, 0f), Palette.GetLit("CarryFish", Palette.FishSilverBlue, 0.58f, 0.12f));
@@ -284,15 +340,13 @@ namespace SunnySettlers.Visuals
         private static void BuildCarrierKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material darkWoodMat, Material leatherMat)
         {
             Material hoodMat = Palette.GetLit($"CarrierHood_{teamColor}", teamColor, 0.24f, 0f, "cloth");
-            Material capeMat = Palette.GetLit("CarrierCape", Palette.LinenUnbleached, 0.24f, 0f, "cloth");
+            Material capeMat = Palette.GetLit("CarrierCape", Palette.WoolCream, 0.22f, 0f, "cloth");
             Material wickerMat = Palette.GetLit("PackBasketWicker", Palette.StrawGold, 0.22f, 0f, "wicker");
 
-            // Draped shoulder capelet & tailored cloth hood sized cleanly over hair
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "ShoulderCape", MedievalUnitMeshFactory.CreateShoulderCloakMesh(0.28f), Vector3.zero, Quaternion.identity, capeMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "CarrierHood", MedievalUnitMeshFactory.CreateMedievalHoodMesh(),
                 new Vector3(0f, 0.005f, 0.008f), Quaternion.identity, hoodMat, new Vector3(1.07f, 1.04f, 1.07f));
 
-            // Woven Wicker Back Pack-Basket & Wooden Frame Struts
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "PackBasket",
                 MedievalUnitMeshFactory.CreateWickerBasketMesh(0.11f, 0.15f, 0.34f),
                 new Vector3(0f, 0.25f, -0.19f), Quaternion.identity, wickerMat);
@@ -300,30 +354,28 @@ namespace SunnySettlers.Visuals
             ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "PackRimR", new Vector3(0.08f, 0.24f, -0.13f), new Vector3(0.035f, 0.34f, 0.04f), Vector3.zero, leatherMat);
         }
 
-        private static void BuildBuilderKit(ToyUnitRig rig, Material woodMat, Material darkWoodMat, Material steelMat, Material ironMat, Material leatherMat)
+        private static void BuildBuilderKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material darkWoodMat, Material steelMat, Material ironMat, Material leatherMat)
         {
-            Material coifMat = Palette.GetLit("CarpenterCoif", Palette.LinenUnbleached, 0.22f, 0f, "cloth");
-            Material ochreTrim = Palette.GetLit("BuilderCapTrim", Palette.WoolOchre, 0.24f, 0f, "cloth");
+            Material beretMat = Palette.GetLit("CarpenterBeret", Palette.WoolOchre, 0.22f, 0f, "cloth");
+            Material trimMat = Palette.GetLit($"BuilderTrim_{teamColor}", teamColor, 0.24f, 0f, "cloth");
 
-            // Medieval Craftsman Cap (ochre cuff band + linen crown) + Heavy Contoured Leather Carpenter Apron
-            MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "LinenCoif", MedievalUnitMeshFactory.CreateMedievalHoodMesh(),
-                new Vector3(0f, 0.01f, 0.012f), Quaternion.identity, coifMat, new Vector3(1.07f, 1.03f, 1.06f));
-            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "CoifBand", new Vector3(0f, 0.21f, 0.0f), new Vector3(0.26f, 0.025f, 0.27f), new Vector3(-6f, 0f, 0f), ochreTrim);
+            // Authentic medieval wool master carpenter beret + clean proud faction headband + stitched leather apron
+            MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "CarpenterBeret", MedievalUnitMeshFactory.CreateCraftsmanBeretMesh(),
+                Vector3.zero, Quaternion.identity, beretMat, new Vector3(1.04f, 1.04f, 1.04f));
+            ToyBuildingFactory.AddPart(rig.Head, PrimitiveType.Cylinder, "BeretBand", new Vector3(0f, 0.218f, -0.006f), new Vector3(0.272f, 0.022f, 0.280f), Vector3.zero, trimMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "LeatherApron", MedievalUnitMeshFactory.CreateApronMesh(),
                 Vector3.zero, Quaternion.identity, leatherMat);
 
-            // Forged Iron Claw/Carpenter Hammer in Right Hand
             var hammer = new GameObject("HammerObj");
             hammer.transform.SetParent(rig.RightArm, false);
-            hammer.transform.localPosition = new Vector3(0f, -0.30f, 0.06f);
+            hammer.transform.localPosition = new Vector3(0f, -0.295f, 0.075f);
             MedievalUnitMeshFactory.CreateMeshObject(hammer.transform, "Haft", MedievalUnitMeshFactory.CreateShapedHaftMesh(0.32f, 0.018f), Vector3.zero, Quaternion.identity, woodMat);
             ToyBuildingFactory.AddPart(hammer.transform, PrimitiveType.Cube, "HammerHead", new Vector3(0f, 0.03f, 0.30f), new Vector3(0.075f, 0.16f, 0.085f), Vector3.zero, ironMat);
             rig.HammerObj = hammer;
 
-            // Wooden Bow Saw in Right Hand (toggled during build)
             var saw = new GameObject("SawObj");
             saw.transform.SetParent(rig.RightArm, false);
-            saw.transform.localPosition = new Vector3(0f, -0.30f, 0.08f);
+            saw.transform.localPosition = new Vector3(0f, -0.295f, 0.095f);
             ToyBuildingFactory.AddPart(saw.transform, PrimitiveType.Cube, "SawStileNear", new Vector3(0f, 0.06f, 0.04f), new Vector3(0.04f, 0.22f, 0.05f), Vector3.zero, darkWoodMat);
             ToyBuildingFactory.AddPart(saw.transform, PrimitiveType.Cube, "SawStileFar", new Vector3(0f, 0.06f, 0.44f), new Vector3(0.04f, 0.22f, 0.05f), Vector3.zero, darkWoodMat);
             ToyBuildingFactory.AddPart(saw.transform, PrimitiveType.Cube, "SawStretch", new Vector3(0f, 0.14f, 0.24f), new Vector3(0.035f, 0.045f, 0.44f), Vector3.zero, woodMat);
@@ -334,11 +386,9 @@ namespace SunnySettlers.Visuals
 
         private static void BuildGathererKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material darkWoodMat, Material steelMat, Material ironMat, Material leatherMat, Material goldMat)
         {
-            // Heavy Leather Worker Apron
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "WorkApron", MedievalUnitMeshFactory.CreateApronMesh(),
                 Vector3.zero, Quaternion.identity, leatherMat);
 
-            // Woodcutter Warm Wool Medieval Hood fitted cleanly over hair
             var woodHat = new GameObject("WoodcutterHat");
             woodHat.transform.SetParent(rig.Head, false);
             Material hoodBurgundy = Palette.GetLit("WoodcutterHood", Palette.WoolBurgundy, 0.22f, 0f, "cloth");
@@ -346,27 +396,25 @@ namespace SunnySettlers.Visuals
                 new Vector3(0f, 0.005f, 0.008f), Quaternion.identity, hoodBurgundy, new Vector3(1.07f, 1.04f, 1.07f));
             rig.WoodcutterHat = woodHat;
 
-            // Stonemason Riveted Iron & Leather Quarry Skullcap + Brass Forehead Badge
             var stoneHat = new GameObject("StonemasonHat");
             stoneHat.transform.SetParent(rig.Head, false);
             MedievalUnitMeshFactory.CreateMeshObject(stoneHat.transform, "QuarryHelm", MedievalUnitMeshFactory.CreateKettleHelmetMesh(),
-                Vector3.zero, Quaternion.identity, ironMat, new Vector3(0.92f, 0.96f, 0.90f));
-            ToyBuildingFactory.AddPart(stoneHat.transform, PrimitiveType.Cylinder, "MasonEmblem", new Vector3(0f, 0.24f, 0.135f), new Vector3(0.06f, 0.02f, 0.06f), new Vector3(90f, 0f, 0f), goldMat);
+                Vector3.zero, Quaternion.identity, ironMat, new Vector3(0.94f, 0.98f, 0.92f));
+            ToyBuildingFactory.AddPart(stoneHat.transform, PrimitiveType.Cylinder, "MasonEmblem", new Vector3(0f, 0.24f, 0.135f), new Vector3(0.056f, 0.02f, 0.056f), new Vector3(90f, 0f, 0f), goldMat);
             stoneHat.SetActive(false);
             rig.StonemasonHat = stoneHat;
 
-            // Sculpted Bearded Woodcutter's Felling Axe in Right Hand
             var axe = new GameObject("AxeObj");
             axe.transform.SetParent(rig.RightArm, false);
-            axe.transform.localPosition = new Vector3(0f, -0.30f, 0.06f);
+            axe.transform.localPosition = new Vector3(0f, -0.295f, 0.075f);
+            axe.transform.localRotation = Quaternion.Euler(0f, 14f, -14f);
             MedievalUnitMeshFactory.CreateMeshObject(axe.transform, "AxeHaft", MedievalUnitMeshFactory.CreateShapedHaftMesh(0.46f, 0.020f), Vector3.zero, Quaternion.identity, woodMat);
             MedievalUnitMeshFactory.CreateMeshObject(axe.transform, "BeardedAxeBlade", MedievalUnitMeshFactory.CreateBeardedAxeBladeMesh(), new Vector3(0f, 0.02f, 0.41f), Quaternion.identity, steelMat);
             rig.AxeObj = axe;
 
-            // Forged Twin-Curved Quarry Pickaxe in Right Hand
             var pick = new GameObject("PickaxeObj");
             pick.transform.SetParent(rig.RightArm, false);
-            pick.transform.localPosition = new Vector3(0f, -0.30f, 0.06f);
+            pick.transform.localPosition = new Vector3(0f, -0.295f, 0.075f);
             MedievalUnitMeshFactory.CreateMeshObject(pick.transform, "PickHaft", MedievalUnitMeshFactory.CreateShapedHaftMesh(0.46f, 0.020f), Vector3.zero, Quaternion.identity, darkWoodMat);
             MedievalUnitMeshFactory.CreateMeshObject(pick.transform, "PickHead", MedievalUnitMeshFactory.CreatePickaxeHeadMesh(), new Vector3(0f, 0f, 0.42f), Quaternion.identity, ironMat);
             pick.SetActive(false);
@@ -376,16 +424,14 @@ namespace SunnySettlers.Visuals
         private static void BuildHunterKit(ToyUnitRig rig, Material woodMat, Material darkWoodMat, Material leatherMat, Material goldMat)
         {
             Material forestMat = Palette.GetLit("HunterWool", Palette.WoolForest, 0.22f, 0f, "cloth");
-            Material featherMat = Palette.GetLit("FeatherGold", Palette.AccentGold, 0.30f, 0f);
-            Material fletchMat = Palette.GetLit("FletchRed", Palette.TeamRedLight, 0.22f, 0f);
+            Material featherMat = Palette.GetLit("FeatherGold", Palette.AccentGold, 0.28f, 0f);
+            Material fletchMat = Palette.GetLit("FletchRed", Palette.HeraldicRedLight, 0.22f, 0f);
 
-            // Forest Capelet + Classic Turned-Brim Bycocket Hat with Curved Feather
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "RangerCloak", MedievalUnitMeshFactory.CreateShoulderCloakMesh(0.42f), Vector3.zero, Quaternion.identity, forestMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "BycocketHat", MedievalUnitMeshFactory.CreateBycocketHatMesh(), Vector3.zero, Quaternion.identity, forestMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "HatFeather", MedievalUnitMeshFactory.CreateSweepingPlumeMesh(0.18f, 0.10f),
                 new Vector3(0.09f, 0.25f, -0.02f), Quaternion.Euler(14f, 18f, -18f), featherMat);
 
-            // Leather Quiver + Three Arrows Strapped Diagonal Across Back
             ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cylinder, "Quiver", new Vector3(-0.08f, 0.26f, -0.17f), new Vector3(0.10f, 0.20f, 0.10f), new Vector3(0f, 0f, -22f), leatherMat);
             for (int a = 0; a < 3; a++)
             {
@@ -393,10 +439,9 @@ namespace SunnySettlers.Visuals
                 ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, $"Fletch_{a}", new Vector3(-0.17f + a * 0.03f, 0.53f, -0.17f + (a % 2) * 0.02f), new Vector3(0.042f, 0.06f, 0.012f), new Vector3(0f, 0f, -22f), a == 1 ? fletchMat : featherMat);
             }
 
-            // Sculpted Double-Curved Yew Recurve Bow + Bowstring in Left Hand
             var bow = new GameObject("BowObj");
             bow.transform.SetParent(rig.LeftArm, false);
-            bow.transform.localPosition = new Vector3(0f, -0.29f, 0.09f);
+            bow.transform.localPosition = new Vector3(0f, -0.295f, 0.105f);
             MedievalUnitMeshFactory.CreateMeshObject(bow.transform, "RecurveStave", MedievalUnitMeshFactory.CreateRecurveBowMesh(), Vector3.zero, Quaternion.identity, woodMat);
             ToyBuildingFactory.AddPart(bow.transform, PrimitiveType.Cube, "GripWrap", Vector3.zero, new Vector3(0.05f, 0.12f, 0.055f), Vector3.zero, leatherMat);
             ToyBuildingFactory.AddPart(bow.transform, PrimitiveType.Cylinder, "BowString", new Vector3(0f, 0f, -0.15f), new Vector3(0.012f, 0.44f, 0.012f), Vector3.zero, Palette.GetLit("BowString", Palette.PlasterCream, 0.2f, 0f));
@@ -405,33 +450,29 @@ namespace SunnySettlers.Visuals
 
         private static void BuildSoldierKit(ToyUnitRig rig, Color teamColor, Color teamLight, Material steelMat, Material ironMat, Material goldMat, Material leatherMat)
         {
-            Material plumeMat = Palette.GetLit($"Plume_{teamColor}", teamLight, 0.28f, 0f, "cloth");
-            Material shieldMat = Palette.GetLit($"Shield_{teamColor}", teamColor, 0.34f, 0.10f, "cloth");
+            Material plumeMat = Palette.GetLit($"Plume_{teamColor}", teamLight, 0.26f, 0f, "cloth");
+            Material shieldMat = Palette.GetLit($"Shield_{teamColor}", teamColor, 0.32f, 0.10f, "cloth");
 
-            // Steel Breastplate Cuirass & Layered Shoulder Pauldrons
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "Breastplate", MedievalUnitMeshFactory.CreateBreastplateMesh(), Vector3.zero, Quaternion.identity, steelMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.LeftArm, "PauldronL", MedievalUnitMeshFactory.CreateShoulderPauldronMesh(true), Vector3.zero, Quaternion.identity, steelMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.RightArm, "PauldronR", MedievalUnitMeshFactory.CreateShoulderPauldronMesh(false), Vector3.zero, Quaternion.identity, steelMat);
 
-            // Polished Steel Kettle Helmet + Riveted Rim + Sweeping Team Horsehair Plume
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "KettleHelm", MedievalUnitMeshFactory.CreateKettleHelmetMesh(), Vector3.zero, Quaternion.identity, steelMat);
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "HelmPlume", MedievalUnitMeshFactory.CreateSweepingPlumeMesh(0.24f, 0.15f),
                 new Vector3(0f, 0.33f, 0f), Quaternion.identity, plumeMat);
 
-            // Bowed Medieval Heater Shield on Left Arm with Brass Boss
             var shield = new GameObject("ShieldObj");
             shield.transform.SetParent(rig.LeftArm, false);
-            shield.transform.localPosition = new Vector3(-0.085f, -0.18f, 0.07f);
+            shield.transform.localPosition = new Vector3(-0.085f, -0.18f, 0.085f);
             MedievalBuildingMeshFactory.CreateMeshObject(shield.transform, "HeaterShield",
                 MedievalBuildingMeshFactory.CreateHeaterShieldMesh(0.36f, 0.46f, 0.055f),
                 Vector3.zero, Quaternion.Euler(0f, 90f, 0f), shieldMat);
             ToyBuildingFactory.AddPart(shield.transform, PrimitiveType.Sphere, "ShieldBoss", new Vector3(-0.06f, 0.04f, 0f), new Vector3(0.045f, 0.11f, 0.11f), Vector3.zero, goldMat);
             rig.ShieldObj = shield;
 
-            // Diamond-Section Medieval Arming Broadsword in Right Hand
             var sword = new GameObject("SwordObj");
             sword.transform.SetParent(rig.RightArm, false);
-            sword.transform.localPosition = new Vector3(0f, -0.295f, 0.07f);
+            sword.transform.localPosition = new Vector3(0f, -0.295f, 0.085f);
             ToyBuildingFactory.AddPart(sword.transform, PrimitiveType.Cylinder, "LeatherGrip", new Vector3(0f, 0f, -0.02f), new Vector3(0.036f, 0.085f, 0.036f), new Vector3(90f, 0f, 0f), leatherMat);
             ToyBuildingFactory.AddPart(sword.transform, PrimitiveType.Sphere, "WheelPommel", new Vector3(0f, 0f, -0.105f), new Vector3(0.065f, 0.055f, 0.055f), Vector3.zero, goldMat);
             ToyBuildingFactory.AddPart(sword.transform, PrimitiveType.Cube, "Crossguard", new Vector3(0f, 0f, 0.065f), new Vector3(0.20f, 0.032f, 0.038f), Vector3.zero, goldMat);
@@ -443,11 +484,10 @@ namespace SunnySettlers.Visuals
 
         private static void BuildFarmerKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material steelMat)
         {
-            Material strawMat = Palette.GetLit("FarmerStrawHat", Palette.ThatchGolden, 0.20f, 0f, "thatch");
-            Material apronMat = Palette.GetLit("FarmerApron", Palette.LinenUnbleached, 0.22f, 0f, "cloth");
-            Material bandMat = Palette.GetLit("FarmerBand", teamColor, 0.25f, 0f, "cloth");
+            Material strawMat = Palette.GetLit("FarmerStrawHat", Palette.ThatchWarm, 0.20f, 0f, "thatch");
+            Material apronMat = Palette.GetLit("FarmerApron", Palette.WoolCream, 0.22f, 0f, "cloth");
+            Material bandMat = Palette.GetLit("FarmerBand", teamColor, 0.24f, 0f, "cloth");
 
-            // Organic Drooping Straw Harvest Hat + Team Hatband + Linen Apron
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "StrawHat",
                 MedievalUnitMeshFactory.CreateStrawHarvestHatMesh(0.25f, 0.13f),
                 new Vector3(0f, 0.21f, -0.01f), Quaternion.Euler(-6f, 0f, 0f), strawMat);
@@ -455,10 +495,9 @@ namespace SunnySettlers.Visuals
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "FarmerApron", MedievalUnitMeshFactory.CreateApronMesh(),
                 Vector3.zero, Quaternion.identity, apronMat);
 
-            // Long Curved-Snath Harvest Scythe with Sculpted Crescent Steel Blade
             var scythe = new GameObject("ScytheObj");
             scythe.transform.SetParent(rig.RightArm, false);
-            scythe.transform.localPosition = new Vector3(0f, -0.295f, 0.06f);
+            scythe.transform.localPosition = new Vector3(0f, -0.295f, 0.075f);
             MedievalUnitMeshFactory.CreateMeshObject(scythe.transform, "Snath",
                 MedievalUnitMeshFactory.CreateShapedHaftMesh(0.76f, 0.018f),
                 new Vector3(0f, -0.02f, -0.10f), Quaternion.Euler(-10f, 0f, 0f), woodMat);
@@ -471,12 +510,11 @@ namespace SunnySettlers.Visuals
 
         private static void BuildFishermanKit(ToyUnitRig rig, Material woodMat, Material darkWoodMat, Material leatherMat)
         {
-            Material oilskinMat = Palette.GetLit("FishermanOilskin", Palette.FishermanOilskin, 0.34f, 0f, "leather");
+            Material oilskinMat = Palette.GetLit("FishermanOilskin", Palette.FishermanOilskin, 0.32f, 0f, "leather");
             Material wickerMat = Palette.GetLit("CreelWicker", Palette.StrawGold, 0.22f, 0f, "wicker");
             Material stringMat = Palette.GetLit("FishingString", Palette.SailWhite, 0.2f, 0f);
-            Material bobberMat = Palette.GetLit("FishingBobber", Palette.TeamRed, 0.45f, 0f);
+            Material bobberMat = Palette.GetLit("FishingBobber", Palette.HeraldicRed, 0.45f, 0f);
 
-            // Sloped Medieval Oilskin Sou'wester Hat + Wicker Fish Creel Basket on Back
             MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "OilskinHat", MedievalUnitMeshFactory.CreateAnglerOilskinHatMesh(),
                 Vector3.zero, Quaternion.identity, oilskinMat, new Vector3(1.08f, 1.05f, 1.08f));
             MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "FishCreel",
@@ -484,10 +522,9 @@ namespace SunnySettlers.Visuals
                 new Vector3(0f, 0.22f, -0.18f), Quaternion.identity, wickerMat);
             ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "CreelLid", new Vector3(0f, 0.35f, -0.18f), new Vector3(0.24f, 0.04f, 0.22f), Vector3.zero, leatherMat);
 
-            // Tapered Hazelwood Fishing Rod + Line & Cork/Red Bobber
             var rod = new GameObject("FishingRodObj");
             rod.transform.SetParent(rig.RightArm, false);
-            rod.transform.localPosition = new Vector3(0f, -0.295f, 0.06f);
+            rod.transform.localPosition = new Vector3(0f, -0.295f, 0.075f);
             MedievalUnitMeshFactory.CreateMeshObject(rod.transform, "RodShaft",
                 MedievalUnitMeshFactory.CreateFishingRodMesh(),
                 Vector3.zero, Quaternion.identity, woodMat);

@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.15.0 (2026-11-29)
+### Architecture, Material Truth & Character Polish — Ancient Shapes, Door Fix & Charming Medieval Units
+- **Fixed Town Hall & Portal Z-Fighting (`ToyBuildingFactory.cs`)**:
+  - Updated `AddSculptedArchedPortal` and `AddMedievalWindow` with strictly offset depth layers (arch surround, shadow doorway backing, oak plank door, wrought-iron straps, brass ring handle) completely eliminating wood/stone doorway flickering on the Town Hall and all other buildings.
+- **Material-Aligned, Organic Ancient Building Designs (`ToyBuildingFactory.cs`, `MedievalBuildingMeshFactory.cs`, `Palette.cs`)**:
+  - Replaced uniform rectangular grey stone slabs across buildings with organic packed-earth / cobblestone clearings (`CreateOrganicDirtPadMesh`) so structures blend naturally into meadow grass with compact, non-boxy footprints.
+  - **0 Stone Buildings (`Woodcutter` 2W, `StoneQuarry` 2W)**: Built **100% from Wood** with zero stone foundations, walls, or stone chimneys — featuring rough log cabins, wooden ridge smoke louvers, curved woodshed lean-tos, open oak quarry carpenter pavilions (`"rough_boards"`), wooden skids holding raw/cut output stones, spoked crane treadwheels, woven `"wattle_fence"` pens, and wooden `Stage1`/`Stage2` construction models.
+  - **1 Stone Cottages (`HunterLodge` 2W 1S, `FishermanHut` 2W 1S, `Farm` 3W 1S)**: Built primarily of wattle-and-daub plaster, oak framing, thick **organically rounded golden reed-thatch** (`CreateRoundedThatchRoofMesh`), or weathered plank stilt decks (`FishermanHut`), using only modest fieldstone hearths, cobbles, or corner footing rocks.
+  - **2 Stone Keep (`Barracks` 3W 2S)** & **3 Stone Keep (`DefenseTower` 2W 3S)**: Balanced ashlar lower keep + overhanging timber guard loft on `Barracks`, and rebuilt `DefenseTower` as an **authentic round/decagonal battered stone tower** (`CreateRoundTowerShaftMesh`) topped with a **2-Wood overhanging timber hoarding gallery** (`CreateWoodenHoardingGalleryMesh`) and bell-cast conical terracotta spire (`CreateConicalTurretRoofMesh`).
+  - **Asymmetrical Ancient Guildhall (`TownHall`)**: Redesigned with an asymmetrical L-shaped courtyard silhouette pairing the half-timbered guildhall & octagonal belfry with a **round corner stone stair-turret** (`CreateRoundTowerShaftMesh` + `CreateConicalTurretRoofMesh`).
+- **Genuine Cute-Yet-Realistic Medieval Units (`MedievalUnitMeshFactory.cs`, `ToyUnitFactory.cs`, `ToyUnitAnimator.cs`, `Palette.cs`)**:
+  - Replaced boxy footwear and straight cylindrical arms with **smooth Z-lofted rounded medieval turnshoe boots**, **organically curved natural arms** (`CreateArmSleeveMesh`), tailored neck collars/scarves (`CreateNeckCowlCollarMesh`), floppy wool carpenter beret (`CreateCraftsmanBeretMesh`), steel Knight gorget, warm dual-catchlight eyes, and subtle smiles (`CreateSmileMesh`).
+  - Replaced bright plastic paint with natural linen/wool/leather fabrics (`WoolCream`, `WoolBrown`, `LinenUnbleached`, `WoolForest`) paired with royal medieval heraldry (`HeraldicBlue`, `HeraldicRed`).
+
 ## v0.14.0 (2026-11-29)
 ### Art & Models — Complete Medieval Architectural & Character Visual Overhaul
 - **Procedural Architectural Mesh Library (`MedievalBuildingMeshFactory.cs`, `Palette.cs`)**:
