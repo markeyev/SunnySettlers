@@ -348,21 +348,35 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (hoveredBuilding != null && (hoveredStone == null || bestBuildingDist <= bestStoneDist))
+            if (hoveredBuilding != null && (_director.Fog == null || _director.Fog.IsZoneExplored(Faction.Blue, hoveredBuilding.ZoneCoord)) && (hoveredStone == null || bestBuildingDist <= bestStoneDist))
             {
                 PopulateBuildingInspect(hoveredBuilding);
             }
-            else if (hoveredStone != null)
+            else if (hoveredStone != null && (_director.Fog == null || _director.Fog.IsPositionExplored(Faction.Blue, hoveredStone.transform.position)))
             {
                 PopulateStoneInspect(hoveredStone);
             }
-            else if (hoveredField != null)
+            else if (hoveredField != null && (_director.Fog == null || _director.Fog.IsZoneExplored(Faction.Blue, hoveredField.ZoneCoord)))
             {
                 PopulateFieldInspect(hoveredField);
             }
-            else if (hoveredFish != null)
+            else if (hoveredFish != null && (_director.Fog == null || _director.Fog.IsZoneExplored(Faction.Blue, hoveredFish.ZoneCoord)))
             {
                 PopulateFishInspect(hoveredFish);
+            }
+            else if (_director.Fog != null && _groundPlane.Raycast(ray, out float fogEnter))
+            {
+                Vector3 groundPt = ray.GetPoint(fogEnter);
+                if (_director.Territory.IsInsidePlayableZones(groundPt))
+                {
+                    Vector2Int z = _director.Territory.WorldToZone(groundPt);
+                    if (!_director.Fog.IsZoneExplored(Faction.Blue, z))
+                    {
+                        InspectTitle = $"Unexplored Territory — Zone ({z.x},{z.y})";
+                        InspectDetail = "Build [8] Pathfinder's Lodge so your Pathfinder scouts & opens this zone.";
+                        InspectAccent = Palette.FogCloudMid;
+                    }
+                }
             }
         }
 
@@ -423,6 +437,12 @@ namespace SunnySettlers.Gameplay
                     break;
                 case BuildingType.FishermanHut:
                     InspectDetail = $"Unlimited Fish · {GameConfig.FormatFishingModifier(_director.HasBridgeInZone(b.ZoneCoord))}";
+                    break;
+                case BuildingType.PathfinderLodge:
+                    int explored = _director.Fog != null ? _director.Fog.GetExploredCount(b.Owner) : GameConfig.TotalZones;
+                    InspectDetail = explored >= GameConfig.TotalZones
+                        ? $"All {GameConfig.TotalZones} zones explored!"
+                        : $"Explored: {explored}/{GameConfig.TotalZones} Zones · Pathfinder scouting fogged borders";
                     break;
                 case BuildingType.Barracks:
                     if (b.IsTrainingSoldier)
@@ -617,8 +637,8 @@ namespace SunnySettlers.Gameplay
             int fishHere = _director.GetFishShoalCountInZone(zone);
             string fishMod = GameConfig.FormatFishingModifier(_director.HasBridgeInZone(zone));
 
-            if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
-            else if (!validSpot) HoverStatusText = reason;
+            if (!validSpot) HoverStatusText = reason;
+            else if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
             else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({_director.GetAvailableSoldiers(Faction.Blue).Count} ready)";
             else if (bType == BuildingType.DefenseTower)
@@ -639,6 +659,8 @@ namespace SunnySettlers.Gameplay
                 HoverStatusText = $"Click to place Farm in Zone ({zone.x},{zone.y}) — Unlimited Field ({farmBonus})";
             else if (bType == BuildingType.FishermanHut)
                 HoverStatusText = $"Click to place Fisherman's Hut in Zone ({zone.x},{zone.y}) — Unlimited Fish ({fishMod})";
+            else if (bType == BuildingType.PathfinderLodge)
+                HoverStatusText = $"Click to place Pathfinder's Lodge in Zone ({zone.x},{zone.y}) — Sends Pathfinder to explore fog";
             else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);
@@ -686,6 +708,7 @@ namespace SunnySettlers.Gameplay
             else if (kb.digit5Key.wasPressedThisFrame) ToggleBuild(BuildingType.FishermanHut);
             else if (kb.digit6Key.wasPressedThisFrame) ToggleBuild(BuildingType.Barracks);
             else if (kb.digit7Key.wasPressedThisFrame) ToggleBuild(BuildingType.DefenseTower);
+            else if (kb.digit8Key.wasPressedThisFrame) ToggleBuild(BuildingType.PathfinderLodge);
             else if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) ToggleDemolishMode();
         }
 

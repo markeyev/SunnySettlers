@@ -2,6 +2,7 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using SunnySettlers.Core;
+using SunnySettlers.Gameplay;
 
 namespace SunnySettlers.Visuals
 {
@@ -18,6 +19,12 @@ namespace SunnySettlers.Visuals
 
         public static void SpawnText(Vector3 worldPos, string text, Color color, float scale = 1f)
         {
+            var director = SettlementDirector.Instance;
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, worldPos))
+            {
+                return;
+            }
+
             var go = new GameObject($"FloatingText_{text}");
             go.transform.position = worldPos + Vector3.up * 1.4f;
 
@@ -39,6 +46,12 @@ namespace SunnySettlers.Visuals
 
         public static void SpawnBurst(Vector3 worldPos, Color color, int count = 10, float speed = 3.2f, float size = 0.16f)
         {
+            var director = SettlementDirector.Instance;
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, worldPos))
+            {
+                return;
+            }
+
             var go = new GameObject("ToyBurstVFX");
             go.transform.position = worldPos;
 

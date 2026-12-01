@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using SunnySettlers.Audio;
 using SunnySettlers.Core;
+using SunnySettlers.UI;
 using SunnySettlers.Visuals;
 using SunnySettlers.World;
 
@@ -65,6 +66,12 @@ namespace SunnySettlers.Gameplay
         private int _fieldSpotIndex;
         private FishShoalNode _fishTarget;
         private int _fishingStage; // 0=cast, 1=wait, 2=reel
+
+        // Pathfinder scout state
+        private Vector2Int _scoutTargetZone;
+        private Vector2Int _scoutFromZone;
+        private Vector3 _scoutLookTarget;
+        private bool _hasScoutTarget;
 
         // Soldier combat state
         private SettlerUnit _combatEnemy;
@@ -133,6 +140,14 @@ namespace SunnySettlers.Gameplay
 
         public ToyUnitAnimator GetAnimator() => _anim;
 
+        public void SetFogVisible(bool visible)
+        {
+            if (_rig != null && _rig.Root != null && _rig.Root.gameObject.activeSelf != visible)
+            {
+                _rig.Root.gameObject.SetActive(visible);
+            }
+        }
+
         private void Die()
         {
             if (!IsAlive) return;
@@ -170,6 +185,7 @@ namespace SunnySettlers.Gameplay
                 case UnitType.Soldier: UpdateSoldier(dt); break;
                 case UnitType.Farmer: UpdateFarmer(dt); break;
                 case UnitType.Fisherman: UpdateFisherman(dt); break;
+                case UnitType.Pathfinder: UpdatePathfinder(dt); break;
             }
         }
 
@@ -747,6 +763,76 @@ namespace SunnySettlers.Gameplay
                     ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Fisherman);
                     FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.FishSilverBlue, 0.85f);
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
+        private void UpdatePathfinder(float dt)
+        {
+            if (HomeBuilding == null || HomeBuilding.IsDestroyed || HomeBuilding.State != BuildingState.Complete || _director.Fog == null)
+            {
+                _anim.SetAction(UnitActionAnim.Idle);
+                return;
+            }
+
+            if (_phase == SubPhase.Idle)
+            {
+                _hasScoutTarget = false;
+                if (_director.Fog.TryFindNextUnexploredAdjacentZone(Owner, transform.position, out Vector2Int targetZone, out Vector2Int fromZone))
+                {
+                    _scoutTargetZone = targetZone;
+                    _scoutFromZone = fromZone;
+                    _scoutLookTarget = _director.Territory.GetZoneCenter(targetZone);
+                    _moveTarget = _director.Fog.ComputeBorderVantagePoint(fromZone, targetZone);
+                    _hasScoutTarget = true;
+                    _phase = SubPhase.MoveToTarget;
+                    return;
+                }
+
+                WanderNear(HomeBuilding.GetFrontEntryPoint(), 2.6f, dt);
+                return;
+            }
+
+            if (_phase == SubPhase.MoveToTarget)
+            {
+                if (!_hasScoutTarget || _director.Fog.IsZoneExplored(Owner, _scoutTargetZone))
+                {
+                    _hasScoutTarget = false;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                if (MoveTowards(_moveTarget, GameConfig.PathfinderMoveSpeed, dt, UnitActionAnim.Walk))
+                {
+                    _phase = SubPhase.PerformAction;
+                    _jobTimer = 0f;
+                }
+                return;
+            }
+
+            if (_phase == SubPhase.PerformAction)
+            {
+                if (!_hasScoutTarget || _director.Fog.IsZoneExplored(Owner, _scoutTargetZone))
+                {
+                    _hasScoutTarget = false;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                FaceTarget(_scoutLookTarget, dt);
+                _anim.SetAction(UnitActionAnim.ScoutInvestigate);
+                _jobTimer += dt;
+
+                if (_jobTimer >= GameConfig.PathfinderInvestigateDuration)
+                {
+                    if (_director.Fog.RevealZone(Owner, _scoutTargetZone) && Owner == Faction.Blue)
+                    {
+                        ToyAudioManager.Instance?.PlayZoneDiscovered(transform.position);
+                        FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, $"Zone ({_scoutTargetZone.x},{_scoutTargetZone.y}) Explored!", Palette.AccentGold, 0.95f);
+                        GameShellUI.Instance?.ShowToast($"Pathfinder revealed Zone ({_scoutTargetZone.x},{_scoutTargetZone.y})!", false);
+                    }
+                    _hasScoutTarget = false;
                     _phase = SubPhase.Idle;
                 }
             }

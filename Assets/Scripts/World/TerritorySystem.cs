@@ -19,12 +19,25 @@ namespace SunnySettlers.World
 
         private Transform _borderVisualRoot;
         private DioramaWorldBuilder _world;
+        private FogOfWarSystem _fog;
         private readonly List<Mesh> _ownedBorderMeshes = new List<Mesh>();
 
         public int BlueZoneCount { get; private set; }
         public int RedZoneCount { get; private set; }
         public float BluePercent => (BlueZoneCount / (float)GameConfig.TotalZones) * 100f;
         public float RedPercent => (RedZoneCount / (float)GameConfig.TotalZones) * 100f;
+
+        public void SetFogOfWar(FogOfWarSystem fog)
+        {
+            _fog = fog;
+        }
+
+        public int GetOwnedZoneCount(Faction faction)
+        {
+            if (faction == Faction.Blue) return BlueZoneCount;
+            if (faction == Faction.Red) return RedZoneCount;
+            return 0;
+        }
 
         private void OnDestroy()
         {
@@ -242,6 +255,34 @@ namespace SunnySettlers.World
                 return false;
             }
 
+            // Fog of War Gate: cannot build or invade inside unexplored zones
+            if (_fog != null && !_fog.IsZoneExplored(builderFaction, zone))
+            {
+                reason = $"Zone ({zone.x},{zone.y}) is unexplored! Send a Pathfinder to scout it first.";
+                return false;
+            }
+
+            // Global Building Cap Gate: Pathfinder's Lodge = 1 max; all other types <= occupied zones count
+            int ownedZones = Mathf.Max(1, GetOwnedZoneCount(builderFaction));
+            int maxAllowed = GameConfig.GetMaxBuildingsAllowed(type, ownedZones);
+            int existingCount = 0;
+            if (buildings != null)
+            {
+                for (int i = 0; i < buildings.Count; i++)
+                {
+                    BuildingInstance b = buildings[i];
+                    if (b == null || b.IsDestroyed || b.Owner != builderFaction) continue;
+                    if (b.Type == type) existingCount++;
+                }
+            }
+            if (existingCount >= maxAllowed)
+            {
+                reason = type == BuildingType.PathfinderLodge
+                    ? "Limit reached: Only 1 Pathfinder's Lodge allowed!"
+                    : $"Limit reached: {spec.DisplayName} ({existingCount}/{maxAllowed}). Claim more zones!";
+                return false;
+            }
+
             if (_world != null && _world.IsBlockedByLandmark(worldPos, spec.FootprintRadius, out string landmarkReason))
             {
                 reason = landmarkReason;
@@ -406,9 +447,11 @@ namespace SunnySettlers.World
             {
                 for (int z = 0; z < n; z++)
                 {
-                    Vector3 center = GetZoneCenter(new Vector2Int(x, z));
-                    Faction owner = _zoneOwners[x, z];
-                    bool contested = _zoneContested[x, z];
+                    Vector2Int coord = new Vector2Int(x, z);
+                    Vector3 center = GetZoneCenter(coord);
+                    bool blueSeen = _fog == null || _fog.IsZoneExplored(Faction.Blue, coord);
+                    Faction owner = blueSeen ? _zoneOwners[x, z] : Faction.None;
+                    bool contested = blueSeen && _zoneContested[x, z];
 
                     Material bandMat = contested ? contestedBand
                         : owner == Faction.Blue ? blueBand

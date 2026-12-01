@@ -77,6 +77,9 @@ namespace SunnySettlers.Visuals
                 case BuildingType.FishermanHut:
                     BuildFishermanHutComplete(refs, teamColor);
                     break;
+                case BuildingType.PathfinderLodge:
+                    BuildPathfinderLodgeComplete(refs, teamColor);
+                    break;
             }
 
             if (type == BuildingType.DefenseTower)
@@ -1051,6 +1054,100 @@ namespace SunnySettlers.Visuals
                 new Vector3(0f, 3.70f, 0f), Quaternion.identity, roofMat);
 
             refs.PennantPivot = AddFlagpole(p, new Vector3(0f, 5.36f, 0f), 1.62f, bannerMat, goldMat, ironMat);
+        }
+
+        // ---- 9. PATHFINDER'S LODGE (2W, 0S -> 100% Wood Timber Lookout & Cartographer's Outpost) ----
+
+        private static void BuildPathfinderLodgeComplete(BuildingVisualRefs refs, Color teamColor)
+        {
+            Transform p = refs.Stage3Complete.transform;
+            Material dirtMat = Palette.GetLit("ScoutDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
+            Material plankMat = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
+            Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
+            Material logMat = Palette.GetLit("ScoutLogs", Palette.WeatheredLog, 0.22f, 0f, "bark");
+            Material roofMat = Palette.GetLit("ScoutRoof", Palette.RoofCedarWarm, 0.28f, 0f, "cedar_shakes", null, new Vector2(1.2f, 1.2f));
+            Material canopyMat = Palette.GetLit("ScoutCanopy", Palette.ScoutCloakMoss, 0.22f, 0f, "cloth");
+            Material winMat = Palette.GetLit("WindowWarm", Palette.WindowWarm, 0.58f, 0f, null, Palette.WindowWarm * 0.45f);
+            Material shutterMat = Palette.GetLit("ShutterGreen", Palette.ShutterGreen, 0.24f, 0f, "wood");
+            Material parchmentMat = Palette.GetLit("ScoutMap", Palette.ScoutParchment, 0.22f, 0f, "cloth");
+            Material brassMat = Palette.GetLit("BrassGear", Palette.BronzeAged, 0.58f, 0.65f);
+            Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
+            Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
+            Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
+
+            // Organic earth trailhead clearing (100% wood, zero stone!)
+            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "EarthClearing",
+                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(2.04f, 1.78f, 0.04f, 18, 107),
+                Vector3.zero, Quaternion.identity, dirtMat), ShadowCastingMode.Off, true);
+
+            // Main Scout Cabin on Left (-0.42, 0, 0.14)
+            Vector3 cab = new Vector3(-0.42f, 0f, 0.14f);
+            float cw = 1.62f, cd = 1.48f;
+            AddPart(p, PrimitiveType.Cube, "DeckFloor", cab + new Vector3(0.08f, 0.09f, -0.06f), new Vector3(cw + 0.28f, 0.14f, cd + 0.28f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "CabinWalls", cab + new Vector3(0f, 0.68f, 0f), new Vector3(cw, 1.08f, cd), Vector3.zero, plankMat);
+
+            for (int ix = -1; ix <= 1; ix += 2)
+            {
+                for (int iz = -1; iz <= 1; iz += 2)
+                {
+                    AddPart(p, PrimitiveType.Cube, $"CornerPost_{ix}_{iz}", cab + new Vector3(ix * cw * 0.48f, 0.68f, iz * cd * 0.48f), new Vector3(0.13f, 1.12f, 0.13f), Vector3.zero, timberMat);
+                }
+            }
+
+            float frontZ = cab.z - cd * 0.5f;
+            AddSculptedArchedPortal(p, new Vector3(cab.x + 0.18f, 0.16f, frontZ), 0.66f, 0.96f, timberMat, logMat, ironMat, goldMat);
+            AddMedievalWindow(p, new Vector3(cab.x - 0.46f, 0.78f, frontZ), Quaternion.identity, winMat, timberMat, shutterMat, true);
+            AddSculptedGableRoof(p, 1.22f, cw + 0.56f, cd + 0.54f, 0.88f, 0.12f, roofMat, timberMat, plankMat, cab);
+
+            // Wooden ridge chimney louver + subtle campfire smoke
+            AddPart(p, PrimitiveType.Cube, "WoodSmokeHood", cab + new Vector3(-0.34f, 1.98f, 0.24f), new Vector3(0.28f, 0.40f, 0.28f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "HoodCap", cab + new Vector3(-0.34f, 2.22f, 0.24f), new Vector3(0.38f, 0.08f, 0.38f), Vector3.zero, roofMat);
+            refs.ChimneySmoke = CreateChimneySmoke(p, cab + new Vector3(-0.34f, 2.32f, 0.24f));
+
+            // Right-Side Timber Crow's-Nest Lookout Tower (+0.96, 0, 0.24)
+            Vector3 twr = new Vector3(0.96f, 0f, 0.24f);
+            float tw = 1.06f, td = 1.06f;
+            for (int ix = -1; ix <= 1; ix += 2)
+            {
+                for (int iz = -1; iz <= 1; iz += 2)
+                {
+                    AddPart(p, PrimitiveType.Cube, $"LookoutStilt_{ix}_{iz}", twr + new Vector3(ix * 0.44f, 1.38f, iz * 0.44f), new Vector3(0.11f, 2.74f, 0.11f), Vector3.zero, timberMat);
+                }
+            }
+            AddPart(p, PrimitiveType.Cube, "LookoutDeck", twr + new Vector3(0f, 1.66f, 0f), new Vector3(tw + 0.16f, 0.12f, td + 0.16f), Vector3.zero, plankMat);
+            AddPart(p, PrimitiveType.Cube, "RailN", twr + new Vector3(0f, 2.02f, td * 0.5f), new Vector3(tw, 0.08f, 0.08f), Vector3.zero, logMat);
+            AddPart(p, PrimitiveType.Cube, "RailS", twr + new Vector3(0f, 2.02f, -td * 0.5f), new Vector3(tw, 0.08f, 0.08f), Vector3.zero, logMat);
+            AddPart(p, PrimitiveType.Cube, "RailE", twr + new Vector3(tw * 0.5f, 2.02f, 0f), new Vector3(0.08f, 0.08f, td - 0.10f), Vector3.zero, logMat);
+            AddPart(p, PrimitiveType.Cube, "RailW", twr + new Vector3(-tw * 0.5f, 2.02f, 0f), new Vector3(0.08f, 0.08f, td - 0.10f), Vector3.zero, logMat);
+            MedievalBuildingMeshFactory.CreateMeshObject(p, "LookoutRoof",
+                MedievalBuildingMeshFactory.CreatePyramidalSpireMesh(1.42f, 1.42f, 0.72f, 4, 0.12f),
+                twr + new Vector3(0f, 2.72f, 0f), Quaternion.identity, roofMat);
+
+            // Wooden ladder ascending to the crow's nest
+            AddPart(p, PrimitiveType.Cube, "LadderL", twr + new Vector3(-0.18f, 0.86f, -0.68f), new Vector3(0.055f, 1.78f, 0.055f), new Vector3(-16f, 0f, 0f), logMat);
+            AddPart(p, PrimitiveType.Cube, "LadderR", twr + new Vector3(0.18f, 0.86f, -0.68f), new Vector3(0.055f, 1.78f, 0.055f), new Vector3(-16f, 0f, 0f), logMat);
+            for (int rIdx = 0; rIdx < 5; rIdx++)
+            {
+                float frac = (rIdx + 1) / 6f;
+                AddPart(p, PrimitiveType.Cube, $"LadderRung_{rIdx}", twr + new Vector3(0f, frac * 1.62f, -0.90f + frac * 0.42f), new Vector3(0.38f, 0.045f, 0.045f), Vector3.zero, plankMat);
+            }
+
+            // Mounted Brass Spyglass on lookout parapet + Camp Cartography Map Table out front
+            AddPart(p, PrimitiveType.Cylinder, "ParapetSpyglass", twr + new Vector3(-0.22f, 2.16f, -0.58f), new Vector3(0.06f, 0.24f, 0.06f), new Vector3(76f, 18f, 0f), brassMat);
+
+            Vector3 mapTbl = new Vector3(0.84f, 0f, -0.96f);
+            AddPart(p, PrimitiveType.Cube, "MapTableTop", mapTbl + new Vector3(0f, 0.44f, 0f), new Vector3(0.74f, 0.07f, 0.52f), Quaternion.Euler(0f, -16f, 0f).eulerAngles, plankMat);
+            AddPart(p, PrimitiveType.Cube, "MapTableLegs", mapTbl + new Vector3(0f, 0.22f, 0f), new Vector3(0.56f, 0.40f, 0.36f), Quaternion.Euler(0f, -16f, 0f).eulerAngles, timberMat);
+            ProceduralMeshCombiner.SetShadowMode(AddPart(p, PrimitiveType.Cube, "MapSheet", mapTbl + new Vector3(0f, 0.485f, 0f), new Vector3(0.56f, 0.022f, 0.38f), new Vector3(0f, -16f, 0f), parchmentMat), ShadowCastingMode.Off, true);
+            ProceduralMeshCombiner.SetShadowMode(AddPart(p, PrimitiveType.Cylinder, "MapCompass", mapTbl + new Vector3(0.14f, 0.51f, -0.05f), new Vector3(0.11f, 0.025f, 0.11f), Vector3.zero, brassMat), ShadowCastingMode.Off, false);
+
+            // Wooden Directional Waypost & Trail Lantern + Canopy Banner
+            AddPart(p, PrimitiveType.Cylinder, "SignPost", new Vector3(-1.26f, 0.56f, -0.96f), new Vector3(0.09f, 0.56f, 0.09f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "SignBoardA", new Vector3(-1.08f, 0.96f, -0.96f), new Vector3(0.48f, 0.12f, 0.055f), new Vector3(0f, 18f, 0f), plankMat);
+            AddPart(p, PrimitiveType.Cube, "SignBoardB", new Vector3(-1.42f, 0.78f, -0.96f), new Vector3(0.42f, 0.12f, 0.055f), new Vector3(0f, -24f, 0f), canopyMat);
+            AddLanternPost(p, new Vector3(cab.x + 0.62f, 0.16f, frontZ - 0.18f), ironMat, winMat);
+
+            refs.PennantPivot = AddFlagpole(p, twr + new Vector3(0.44f, 2.74f, 0.44f), 1.35f, bannerMat, goldMat, ironMat);
         }
 
         // ---- Assault Contested Site (Crossed Broadswords & War Banner) ----

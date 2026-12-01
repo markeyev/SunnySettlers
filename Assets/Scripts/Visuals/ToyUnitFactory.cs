@@ -28,6 +28,8 @@ namespace SunnySettlers.Visuals
         public GameObject ScytheObj;
         public GameObject FishingRodObj;
         public GameObject FishingLineObj;
+        public GameObject SpyglassObj;
+        public GameObject WalkingStaffObj;
 
         public GameObject WoodcutterHat;
         public GameObject StonemasonHat;
@@ -188,6 +190,9 @@ namespace SunnySettlers.Visuals
                 case UnitType.Fisherman:
                     BuildFishermanKit(rig, woodMat, darkWoodMat, leatherMat);
                     break;
+                case UnitType.Pathfinder:
+                    BuildPathfinderKit(rig, heraldic, woodMat, leatherMat, goldMat);
+                    break;
             }
 
             // Combine static meshes within each animated joint and toggleable tool/cargo container
@@ -209,6 +214,7 @@ namespace SunnySettlers.Visuals
             var leftArmExcluded = new HashSet<Transform>();
             if (rig.BowObj != null) leftArmExcluded.Add(rig.BowObj.transform);
             if (rig.ShieldObj != null) leftArmExcluded.Add(rig.ShieldObj.transform);
+            if (rig.WalkingStaffObj != null) leftArmExcluded.Add(rig.WalkingStaffObj.transform);
             ProceduralMeshCombiner.CombineStaticHierarchy(rig.LeftArm, leftArmExcluded);
 
             var rightArmExcluded = new HashSet<Transform>();
@@ -219,6 +225,7 @@ namespace SunnySettlers.Visuals
             if (rig.SwordObj != null) rightArmExcluded.Add(rig.SwordObj.transform);
             if (rig.ScytheObj != null) rightArmExcluded.Add(rig.ScytheObj.transform);
             if (rig.FishingRodObj != null) rightArmExcluded.Add(rig.FishingRodObj.transform);
+            if (rig.SpyglassObj != null) rightArmExcluded.Add(rig.SpyglassObj.transform);
             ProceduralMeshCombiner.CombineStaticHierarchy(rig.RightArm, rightArmExcluded);
 
             ProceduralMeshCombiner.CombineStaticHierarchy(rig.LeftLeg);
@@ -234,6 +241,8 @@ namespace SunnySettlers.Visuals
             if (rig.AxeObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.AxeObj.transform);
             if (rig.PickaxeObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.PickaxeObj.transform);
             if (rig.ScytheObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.ScytheObj.transform);
+            if (rig.SpyglassObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.SpyglassObj.transform);
+            if (rig.WalkingStaffObj != null) ProceduralMeshCombiner.CombineStaticHierarchy(rig.WalkingStaffObj.transform);
             if (rig.FishingRodObj != null)
             {
                 var rodEx = new HashSet<Transform>();
@@ -253,6 +262,8 @@ namespace SunnySettlers.Visuals
                     return Color.Lerp(Palette.WoolBrown, heraldic, 0.55f); // sturdy dyed medieval wool tunic
                 case UnitType.Hunter:
                     return Color.Lerp(Palette.WoolForest, heraldic, 0.45f);
+                case UnitType.Pathfinder:
+                    return Color.Lerp(Palette.ScoutCloakMoss, heraldic, 0.45f);
                 default:
                     return heraldic;
             }
@@ -265,6 +276,7 @@ namespace SunnySettlers.Visuals
                 case UnitType.Builder:
                 case UnitType.Farmer:
                 case UnitType.Carrier:
+                case UnitType.Pathfinder:
                     return Palette.LinenUnbleached;
                 case UnitType.Hunter:
                     return Color.Lerp(Palette.WoolForest, Palette.LinenUnbleached, 0.25f);
@@ -590,6 +602,43 @@ namespace SunnySettlers.Visuals
             ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(line.transform, PrimitiveType.Sphere, "BobberTop", new Vector3(0f, -0.90f, 0f), Vector3.one * 0.085f, Vector3.zero, bobberMat), ShadowCastingMode.Off, false);
             line.SetActive(false);
             rig.FishingLineObj = line;
+        }
+
+        private static void BuildPathfinderKit(ToyUnitRig rig, Color teamColor, Material woodMat, Material leatherMat, Material brassMat)
+        {
+            Material cloakMat = Palette.GetLit($"ScoutCloak_{teamColor}", Color.Lerp(Palette.ScoutCloakMoss, teamColor, 0.35f), 0.22f, 0f, "cloth");
+            Material plumeMat = Palette.GetLit("ScoutPlume", Palette.AccentGold, 0.28f, 0f);
+            Material scrollMat = Palette.GetLit("ScoutScroll", Palette.ScoutParchment, 0.22f, 0f, "cloth");
+            Material lensMat = Palette.GetLit("SpyglassLens", Palette.WaterShallow, 0.85f, 0.1f);
+
+            MedievalUnitMeshFactory.CreateMeshObject(rig.Torso, "ScoutCloak", MedievalUnitMeshFactory.CreateShoulderCloakMesh(0.42f), Vector3.zero, Quaternion.identity, cloakMat);
+            MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "ScoutHat", MedievalUnitMeshFactory.CreateBycocketHatMesh(), Vector3.zero, Quaternion.identity, cloakMat);
+            MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "ScoutPlume", MedievalUnitMeshFactory.CreateSweepingPlumeMesh(0.18f, 0.10f),
+                new Vector3(0.09f, 0.25f, -0.02f), Quaternion.Euler(14f, 18f, -18f), plumeMat);
+
+            // Leather trail pack & rolled parchment scroll on back
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cube, "TrailSatchel", new Vector3(0f, 0.24f, -0.17f), new Vector3(0.22f, 0.26f, 0.12f), Vector3.zero, leatherMat);
+            ToyBuildingFactory.AddPart(rig.Torso, PrimitiveType.Cylinder, "MapScroll", new Vector3(0f, 0.38f, -0.19f), new Vector3(0.065f, 0.14f, 0.065f), new Vector3(0f, 0f, 75f), scrollMat);
+
+            // Wooden Explorer's Walking Staff in Left Hand
+            var staff = new GameObject("WalkingStaffObj");
+            staff.transform.SetParent(rig.LeftArm, false);
+            staff.transform.localPosition = new Vector3(0f, -0.295f, 0.065f);
+            staff.transform.localRotation = Quaternion.Euler(12f, 0f, 0f);
+            ToyBuildingFactory.AddPart(staff.transform, PrimitiveType.Cylinder, "StaffShaft", new Vector3(0f, 0.18f, 0f), new Vector3(0.036f, 0.56f, 0.036f), Vector3.zero, woodMat);
+            ToyBuildingFactory.AddPart(staff.transform, PrimitiveType.Sphere, "StaffFerrule", new Vector3(0f, 0.74f, 0f), Vector3.one * 0.056f, Vector3.zero, brassMat);
+            rig.WalkingStaffObj = staff;
+
+            // Telescoping Brass Spyglass in Right Hand (angled +116° so -116° arm raise aims straight forward at horizon)
+            var spyglass = new GameObject("SpyglassObj");
+            spyglass.transform.SetParent(rig.RightArm, false);
+            spyglass.transform.localPosition = new Vector3(-0.02f, -0.295f, 0.055f);
+            spyglass.transform.localRotation = Quaternion.Euler(116f, 0f, 0f);
+            ToyBuildingFactory.AddPart(spyglass.transform, PrimitiveType.Cylinder, "SpyTubeGrip", new Vector3(0f, 0f, 0.04f), new Vector3(0.046f, 0.08f, 0.046f), new Vector3(90f, 0f, 0f), leatherMat);
+            ToyBuildingFactory.AddPart(spyglass.transform, PrimitiveType.Cylinder, "SpyBarrelMid", new Vector3(0f, 0f, 0.15f), new Vector3(0.054f, 0.09f, 0.054f), new Vector3(90f, 0f, 0f), brassMat);
+            ToyBuildingFactory.AddPart(spyglass.transform, PrimitiveType.Cylinder, "SpyBarrelFront", new Vector3(0f, 0f, 0.25f), new Vector3(0.066f, 0.06f, 0.066f), new Vector3(90f, 0f, 0f), brassMat);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(spyglass.transform, PrimitiveType.Cylinder, "SpyObjective", new Vector3(0f, 0f, 0.30f), new Vector3(0.056f, 0.014f, 0.056f), new Vector3(90f, 0f, 0f), lensMat), ShadowCastingMode.Off, false);
+            rig.SpyglassObj = spyglass;
         }
 
         private static Transform CreateJoint(Transform parent, string name, Vector3 localPos)

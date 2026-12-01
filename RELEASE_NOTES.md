@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.17.0 (2026-12-01)
+### Fog of War, Pathfinder's Lodge, Frontier Border Scouting & Occupied-Zone Building Caps
+- **Per-Faction Fog of War (`FogOfWarSystem.cs`, `TerritorySystem.cs`, `BuildingInstance.cs`, `SettlerUnit.cs`, `FloatingFeedback.cs`, `ToyAudioManager.cs`, `BuildPlacementController.cs`, `SceneBootstrap.cs`)**:
+  - Both kingdoms begin with only their Heartland zone explored (`1 / 25` zones); all other zones start hidden under undulating, scalloped cumulus cloud blankets (`CreateFogCloudTileMesh`).
+  - Enemy buildings, units, territory border colors, floating popups, bursts, and 3D sounds inside unexplored zones are concealed from Blue until explored, and hover inspection masks unexplored tiles until scouted.
+  - Neither kingdom may place buildings or launch assaults inside unexplored fogged zones; Defense Tower completion also lifts fog on its zone.
+- **Pathfinder's Lodge & Border-Scouting Pathfinder (`GameTypes.cs`, `GameConfig.cs`, `ToyBuildingFactory.cs`, `ToyUnitFactory.cs`, `ToyUnitAnimator.cs`, `ToyIconGenerator.cs`, `SettlerUnit.cs`)**:
+  - Added `[8] Pathfinder's Lodge` (`2W / 0S`, `6s` build time, wooden lookout tower, ladder, cartographer map table, waypost, lantern) — 100% timber structure capped strictly at `1` per kingdom.
+  - Completing the Lodge deploys an autonomous **Pathfinder** scout (moss cloak, feathered bycocket hat, parchment pack, walking staff, brass spyglass) who hikes to explored border edges (`3.4m` inside clear meadow), performs the border-investigation spyglass animation (`UnitActionAnim.ScoutInvestigate`, `6.5s`), and lifts Fog of War zone by zone (`PlayZoneDiscovered` chime + reveal dissipation).
+- **Per-Building-Type Global Cap & AI Parity (`GameConfig.cs`, `TerritorySystem.cs`, `SettlementDirector.cs`, `GameShellUI.cs`, `EnemyAIController.cs`, `MAP_GENERATION_BALANCE.md`)**:
+  - `Pathfinder's Lodge` is capped globally at `1` regardless of expansion; every other buildable building type (`Woodcutter`, `StoneQuarry`, `HunterLodge`, `Farm`, `FishermanHut`, `Barracks`, `DefenseTower`) is capped per kingdom at its current occupied zone count (`Heartland + controlled Defense Tower zones`).
+  - Widened the Build Dock to 9 cards with live `built/cap` counters and dimming when capped, and upgraded `EnemyAIController` to obey exact Fog of War and building-cap parity while building a Pathfinder's Lodge early.
+
 ## v0.16.0 (2026-11-29)
 ### Performance Optimization, Prop Fix, Resource Scarcity Formula, Rare Bridge Fish & Fair Competitive AI
 - **Major Rendering & CPU Optimization (`ProceduralMeshCombiner.cs`, `ToyBuildingFactory.cs`, `ToyUnitFactory.cs`, `DioramaWorldBuilder.cs`, `ResourceNode.cs`, `WildlifeAgent.cs`, `TerritorySystem.cs`, `FertileFieldNode.cs`, `PC_RPAsset.asset`, `GameShellUI.cs`, `BuildPlacementController.cs`)**:

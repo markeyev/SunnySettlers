@@ -107,6 +107,14 @@ namespace SunnySettlers.UI
                 DrawRect(tex, 27, 12, 10, 16, Palette.TimberDark);
                 DrawRect(tex, 46, 38, 4, 20, Palette.SteelBright);
             }
+            else if (type == BuildingType.PathfinderLodge)
+            {
+                DrawRect(tex, 12, 12, 30, 22, Palette.TimberLight);
+                DrawTriangleRoof(tex, 9, 34, 45, 52, Palette.RoofCedar);
+                DrawRect(tex, 44, 12, 10, 34, Palette.TimberDark);
+                DrawCircle(tex, 49, 48, 8, Palette.AccentGold);
+                DrawCircle(tex, 49, 48, 4, Palette.WaterShallow);
+            }
             else // DefenseTower
             {
                 DrawRect(tex, 20, 10, 24, 30, Palette.StoneLight);

@@ -61,3 +61,9 @@ Computed cleanly in `GameConfig.ComputeMapResourceBudget(int gridCount = ZoneGri
 
 ### B7. Equal Armies & Fair AI Competition
 - Blue and Red share identical military limits & training speeds (`MaxSoldiers = 8`, `TrainDuration = 20s`, full up-to-`8` assault squads), with zero artificial AI handicaps.
+
+### B8. Fog of War, Pathfinder Exploration & Per-Building-Type Caps
+- **Initial Exploration Parity (`1 / 25` zones)**: Both Blue `(0,0)` and Red `(4,4)` begin with **only their Heartland explored** (`IsZoneExplored == true`); the remaining `24` zones are hidden under cloud fog until scouted.
+- **Pathfinder's Lodge (`Max 1` per faction, `2W / 0S`, `6s`)**: Strictly capped at `1` lodge per kingdom regardless of territory size. Completing a lodge spawns an autonomous **Pathfinder** scout who stands on explored frontier borders investigating outward (`6.5s` per zone) to lift fog zone by zone.
+- **Zero-Fog Construction & Invasion**: Neither player nor the Red AI may place structures or launch assaults inside unexplored fogged zones; Red uses the exact same Fog of War gates as Blue.
+- **Occupied-Zone Building Cap**: Every other buildable building type (`Woodcutter`, `StoneQuarry`, `HunterLodge`, `Farm`, `FishermanHut`, `Barracks`, `DefenseTower`) is capped per faction at that faction's **occupied zone count** (Heartland + owned Defense Tower zones, e.g., `4` occupied zones -> up to `4` of each building type).

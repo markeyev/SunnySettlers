@@ -55,6 +55,7 @@ namespace SunnySettlers.Gameplay
         private GameObject _alertBadgeRoot;
         private float _alertBaseY;
         private Camera _mainCam;
+        private bool _isFogVisible = true;
 
         public bool NeedsWoodDelivery =>
             (State == BuildingState.Blueprint || State == BuildingState.UnderConstruction)
@@ -196,6 +197,10 @@ namespace SunnySettlers.Gameplay
             {
                 _hpBarFill.localScale = new Vector3(Mathf.Max(0.02f, 2.08f * ratio), 0.16f, 0.10f);
                 _hpBarFill.localPosition = new Vector3(-(1f - ratio) * 1.04f, 0f, -0.02f);
+            }
+            if (_hpBarRoot != null)
+            {
+                _hpBarRoot.SetActive(_isFogVisible && ratio < 1f && State != BuildingState.Complete);
             }
         }
 
@@ -349,7 +354,26 @@ namespace SunnySettlers.Gameplay
                 ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamDot", new Vector3(0f, -0.24f, -0.07f), new Vector3(0.18f, 0.18f, 0.06f), Vector3.zero, exclamMat);
             }
 
-            _alertBadgeRoot.SetActive(true);
+            _alertBadgeRoot.SetActive(_isFogVisible);
+        }
+
+        public void SetFogVisible(bool visible)
+        {
+            _isFogVisible = visible;
+            if (_visuals != null && _visuals.Root != null && _visuals.Root.activeSelf != visible)
+            {
+                _visuals.Root.SetActive(visible);
+            }
+            if (!visible)
+            {
+                if (_hpBarRoot != null) _hpBarRoot.SetActive(false);
+                if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(false);
+            }
+            else
+            {
+                if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(HasResourceAlert);
+                if (_hpBarRoot != null) _hpBarRoot.SetActive(CurrentHp < MaxHp && State == BuildingState.UnderDemolition);
+            }
         }
 
         public void DestroyBuilding(bool playBurst = true)

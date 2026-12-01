@@ -484,6 +484,7 @@ namespace SunnySettlers.Audio
         public static AudioClip CreateBlueprintPlace() => CreateToneSweep("SFX_Blueprint", 420f, 640f, 0.11f, 0.32f);
         public static AudioClip CreateWarHorn() => CreateTriad("SFX_WarHorn", new[] { 220f, 277.18f, 329.63f }, 0.22f, 0.34f);
         public static AudioClip CreateBuildComplete() => CreateTriad("SFX_BuildComplete", new[] { 523.25f, 659.25f, 783.99f }, 0.13f, 0.36f);
+        public static AudioClip CreateZoneDiscovered() => CreateTriad("SFX_ZoneDiscovered", new[] { 440f, 554.37f, 659.25f, 880f }, 0.11f, 0.32f);
         public static AudioClip CreateRefundChime() => CreateTriad("SFX_Refund", new[] { 659.25f, 523.25f, 783.99f }, 0.14f, 0.32f);
         public static AudioClip CreateVictoryFanfare() => CreateTriad("SFX_Victory", new[] { 523.25f, 659.25f, 783.99f, 1046.5f }, 0.16f, 0.42f);
         public static AudioClip CreateDefeatHorn() => CreateTriad("SFX_Defeat", new[] { 349.23f, 311.13f, 261.63f }, 0.22f, 0.40f);

@@ -194,9 +194,20 @@ namespace SunnySettlers.Core
 
         public const float WorkerMoveSpeed = 4.0f;
         public const float CarrierMoveSpeed = 6.0f;
+        public const float PathfinderMoveSpeed = 5.2f;
+        public const float PathfinderInvestigateDuration = 6.5f;
         public const float HunterStalkRange = 8.0f;
         public const float StoneGatherMaxRange = 30.0f;
         public const float WoodGatherMaxRange = 28.0f;
+
+        /// <summary>
+        /// Pathfinder's Lodge is capped at 1 per faction; every other buildable type is capped at the faction's occupied zone count.
+        /// </summary>
+        public static int GetMaxBuildingsAllowed(BuildingType type, int occupiedZones)
+        {
+            if (type == BuildingType.TownHall || type == BuildingType.PathfinderLodge) return 1;
+            return Mathf.Max(1, occupiedZones);
+        }
 
         public static readonly BuildingType[] BuildableOrder =
         {
@@ -206,7 +217,8 @@ namespace SunnySettlers.Core
             BuildingType.Farm,
             BuildingType.FishermanHut,
             BuildingType.Barracks,
-            BuildingType.DefenseTower
+            BuildingType.DefenseTower,
+            BuildingType.PathfinderLodge
         };
 
         private static readonly Dictionary<BuildingType, BuildingSpec> Specs = new Dictionary<BuildingType, BuildingSpec>
@@ -353,6 +365,24 @@ namespace SunnySettlers.Core
                     MaxHp = 145f,
                     CanPlaceOnEnemyLand = false,
                     ShortSummary = "Catches unlimited river fish in its home zone for Food. Bridges reduce catch speed."
+                }
+            },
+            {
+                BuildingType.PathfinderLodge,
+                new BuildingSpec
+                {
+                    Type = BuildingType.PathfinderLodge,
+                    DisplayName = "Pathfinder's Lodge",
+                    Hotkey = "8",
+                    WoodCost = 2,
+                    StoneCost = 0,
+                    FoodCost = 0,
+                    FootprintRadius = 2.4f,
+                    TerritoryRadius = 0f,
+                    BuildWorkSeconds = 6.0f,
+                    MaxHp = 140f,
+                    CanPlaceOnEnemyLand = false,
+                    ShortSummary = "Max 1. Sends a Pathfinder to scout & reveal unexplored fogged zones one by one."
                 }
             }
         };

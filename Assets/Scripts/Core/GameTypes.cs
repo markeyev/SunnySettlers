@@ -28,11 +28,12 @@ namespace SunnySettlers.Core
         Barracks = 4,
         DefenseTower = 5,
         Farm = 6,
-        FishermanHut = 7
+        FishermanHut = 7,
+        PathfinderLodge = 8
     }
 
     /// <summary>
-    /// 7 distinct autonomous unit types.
+    /// 8 distinct autonomous unit types.
     /// </summary>
     public enum UnitType
     {
@@ -42,7 +43,8 @@ namespace SunnySettlers.Core
         Hunter = 3,
         Soldier = 4,
         Farmer = 5,
-        Fisherman = 6
+        Fisherman = 6,
+        Pathfinder = 7
     }
 
     public enum GathererRole
@@ -79,7 +81,8 @@ namespace SunnySettlers.Core
         FarmWork = 14,
         FishCast = 15,
         FishWait = 16,
-        FishReel = 17
+        FishReel = 17,
+        ScoutInvestigate = 18
     }
 
     public enum GameState

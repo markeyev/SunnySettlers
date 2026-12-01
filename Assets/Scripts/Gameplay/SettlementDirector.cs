@@ -18,6 +18,7 @@ namespace SunnySettlers.Gameplay
 
         public DioramaWorldBuilder World { get; private set; }
         public TerritorySystem Territory { get; private set; }
+        public FogOfWarSystem Fog { get; private set; }
 
         public FactionEconomy BlueEconomy { get; private set; }
         public FactionEconomy RedEconomy { get; private set; }
@@ -39,6 +40,7 @@ namespace SunnySettlers.Gameplay
         private Transform _unitsRoot;
         private float _replenishTimer;
         private float _alertCheckTimer;
+        private float _fogVisTimer;
         private float _lastCombatTime = -99f;
         private Vector3 _lastCombatPos;
         private bool _matchEnded;
@@ -48,10 +50,15 @@ namespace SunnySettlers.Gameplay
             Instance = this;
         }
 
-        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory)
+        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, FogOfWarSystem fog = null)
         {
             World = world;
             Territory = territory;
+            Fog = fog;
+            if (Fog != null)
+            {
+                Fog.OnZoneRevealed += HandleZoneRevealed;
+            }
 
             _buildingsRoot = new GameObject("Buildings").transform;
             _buildingsRoot.SetParent(transform, false);
@@ -65,6 +72,49 @@ namespace SunnySettlers.Gameplay
             SetupStarterKingdom(Faction.Red, GameConfig.RedTownHallPos);
 
             Territory.Recalculate(Buildings, ActiveAssaults);
+            RefreshFogVisibility();
+        }
+
+        private void OnDestroy()
+        {
+            if (Fog != null)
+            {
+                Fog.OnZoneRevealed -= HandleZoneRevealed;
+            }
+        }
+
+        private void HandleZoneRevealed(Faction faction, Vector2Int zone)
+        {
+            if (faction == Faction.Blue)
+            {
+                Territory?.Recalculate(Buildings, ActiveAssaults);
+                RefreshFogVisibility();
+            }
+        }
+
+        public void RefreshFogVisibility()
+        {
+            if (Fog == null) return;
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b == null || b.IsDestroyed) continue;
+                bool visible = b.Owner == Faction.Blue || Fog.IsZoneExplored(Faction.Blue, b.ZoneCoord);
+                b.SetFogVisible(visible);
+            }
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u == null || !u.IsAlive) continue;
+                bool visible = u.Owner == Faction.Blue || Fog.IsPositionExplored(Faction.Blue, u.transform.position);
+                u.SetFogVisible(visible);
+            }
+        }
+
+        public int GetBuildingCap(Faction faction, BuildingType type)
+        {
+            int ownedZones = Territory != null ? Mathf.Max(1, Territory.GetOwnedZoneCount(faction)) : 1;
+            return GameConfig.GetMaxBuildingsAllowed(type, ownedZones);
         }
 
         public FactionEconomy GetEconomy(Faction faction) => faction == Faction.Blue ? BlueEconomy : RedEconomy;
@@ -168,6 +218,10 @@ namespace SunnySettlers.Gameplay
             var inst = go.AddComponent<BuildingInstance>();
             inst.Initialize(type, owner, state, pos);
             inst.ZoneCoord = Territory.WorldToZone(pos);
+            if (Fog != null)
+            {
+                inst.SetFogVisible(owner == Faction.Blue || Fog.IsZoneExplored(Faction.Blue, inst.ZoneCoord));
+            }
             Buildings.Add(inst);
             return inst;
         }
@@ -178,6 +232,10 @@ namespace SunnySettlers.Gameplay
             go.transform.SetParent(_unitsRoot, false);
             var unit = go.AddComponent<SettlerUnit>();
             unit.Initialize(type, owner, pos, home, this, gatherRole);
+            if (Fog != null)
+            {
+                unit.SetFogVisible(owner == Faction.Blue || Fog.IsPositionExplored(Faction.Blue, pos));
+            }
             Units.Add(unit);
             return unit;
         }
@@ -216,10 +274,16 @@ namespace SunnySettlers.Gameplay
                     b.HasAssignedProducer = true;
                     SpawnUnit(UnitType.Fisherman, b.Owner, b.GetFrontEntryPoint(), b);
                 }
+                else if (b.Type == BuildingType.PathfinderLodge)
+                {
+                    b.HasAssignedProducer = true;
+                    SpawnUnit(UnitType.Pathfinder, b.Owner, b.GetFrontEntryPoint(), b);
+                }
             }
 
             if (b.Type == BuildingType.DefenseTower)
             {
+                Fog?.RevealZone(b.Owner, b.ZoneCoord);
                 Territory.Recalculate(Buildings, ActiveAssaults);
                 CheckTerritoryCaptureAfterTower(b);
             }
@@ -298,7 +362,7 @@ namespace SunnySettlers.Gameplay
             {
                 SettlerUnit u = Units[i];
                 if (u != null && u.HomeBuilding == building &&
-                    (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter || u.Type == UnitType.Farmer || u.Type == UnitType.Fisherman))
+                    (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter || u.Type == UnitType.Farmer || u.Type == UnitType.Fisherman || u.Type == UnitType.Pathfinder))
                 {
                     Destroy(u.gameObject);
                     Units.RemoveAt(i);
@@ -530,6 +594,13 @@ namespace SunnySettlers.Gameplay
                 RefreshBuildingResourceAlerts();
             }
 
+            _fogVisTimer += dt;
+            if (_fogVisTimer >= 0.2f)
+            {
+                _fogVisTimer = 0f;
+                RefreshFogVisibility();
+            }
+
             UpdateCombatState();
         }
 
@@ -637,6 +708,13 @@ namespace SunnySettlers.Gameplay
                             b.SetResourceAlert(true, "Zone lost! Fisherman cannot fish without zone control.");
                         else if (GetFishShoalCountInZone(b.ZoneCoord) <= 0)
                             b.SetResourceAlert(true, "No Fish Shoal in this zone!");
+                        else
+                            b.SetResourceAlert(false);
+                        break;
+
+                    case BuildingType.PathfinderLodge:
+                        if (!ownsZone)
+                            b.SetResourceAlert(true, "Zone lost! Pathfinder's Lodge needs zone control.");
                         else
                             b.SetResourceAlert(false);
                         break;

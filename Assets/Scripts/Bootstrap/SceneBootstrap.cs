@@ -44,9 +44,14 @@ namespace SunnySettlers.Bootstrap
             var terr = terrObj.AddComponent<TerritorySystem>();
             terr.Initialize(world);
 
+            var fogObj = new GameObject("FogOfWarSystem");
+            var fog = fogObj.AddComponent<FogOfWarSystem>();
+            fog.Initialize(world, terr);
+            terr.SetFogOfWar(fog);
+
             var dirObj = new GameObject("SettlementDirector");
             var director = dirObj.AddComponent<SettlementDirector>();
-            director.Initialize(world, terr);
+            director.Initialize(world, terr, fog);
 
             var aiObj = new GameObject("EnemyAIController");
             var enemyAi = aiObj.AddComponent<EnemyAIController>();

@@ -189,6 +189,13 @@ namespace SunnySettlers.Core
         public static readonly Color ValidMint = Hex("#4CAF50");
         public static readonly Color PureWhitePreserve = Hex("#FFFFFF");
 
+        // Fog of War & Pathfinder Scout Palette
+        public static readonly Color FogCloudLight = Hex("#DCE6EE");
+        public static readonly Color FogCloudMid = Hex("#BCCCD8");
+        public static readonly Color FogMistVeil = Hex("#CFDCE6");
+        public static readonly Color ScoutCloakMoss = Hex("#4B6342");
+        public static readonly Color ScoutParchment = Hex("#F0DFB8");
+
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>();
         private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>();
 

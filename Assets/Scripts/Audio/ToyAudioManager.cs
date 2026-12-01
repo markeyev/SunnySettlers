@@ -77,6 +77,7 @@ namespace SunnySettlers.Audio
         private AudioClip _clipBlueprint;
         private AudioClip _clipHorn;
         private AudioClip _clipBuildDone;
+        private AudioClip _clipZoneDiscovered;
         private AudioClip _clipRefund;
         private AudioClip _clipVictory;
         private AudioClip _clipDefeat;
@@ -206,6 +207,7 @@ namespace SunnySettlers.Audio
             _clipBlueprint = Register(ProceduralSfxSynthesizer.CreateBlueprintPlace());
             _clipHorn = Register(ProceduralSfxSynthesizer.CreateWarHorn());
             _clipBuildDone = Register(ProceduralSfxSynthesizer.CreateBuildComplete());
+            _clipZoneDiscovered = Register(ProceduralSfxSynthesizer.CreateZoneDiscovered());
             _clipRefund = Register(ProceduralSfxSynthesizer.CreateRefundChime());
             _clipVictory = Register(ProceduralSfxSynthesizer.CreateVictoryFanfare());
             _clipDefeat = Register(ProceduralSfxSynthesizer.CreateDefeatHorn());
@@ -435,8 +437,14 @@ namespace SunnySettlers.Audio
         public void PlaySiegeImpact(Vector3 pos) => Play3D(_clipSiegeImpact, pos, 0.62f, Random.Range(0.92f, 1.08f));
         public void PlayBuildingCollapse(Vector3 pos) => Play3D(_clipBuildingCollapse, pos, 0.72f, Random.Range(0.95f, 1.05f));
 
-        public void PlayWarHorn(Vector3 pos) => Play2D(_clipHorn, 0.66f);
+        public void PlayWarHorn(Vector3 pos)
+        {
+            var director = SettlementDirector.Instance;
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, pos)) return;
+            Play2D(_clipHorn, 0.66f);
+        }
         public void PlayBuildComplete(Vector3 pos) => Play2D(_clipBuildDone, 0.58f);
+        public void PlayZoneDiscovered(Vector3 pos) => Play2D(_clipZoneDiscovered, 0.55f);
         public void PlayRefundChime(Vector3 pos) => Play2D(_clipRefund, 0.60f);
         public void PlayVictoryFanfare() => Play2D(_clipVictory, 0.76f);
         public void PlayDefeatHorn() => Play2D(_clipDefeat, 0.74f);
@@ -457,6 +465,12 @@ namespace SunnySettlers.Audio
         private void Play3D(AudioClip clip, Vector3 pos, float gain, float pitch)
         {
             if (clip == null || _sfxPool == null || SfxVolume <= 0.001f) return;
+
+            var director = SettlementDirector.Instance;
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, pos))
+            {
+                return;
+            }
 
             if (_mainCam == null) _mainCam = Camera.main;
             if (_mainCam != null && Vector3.Distance(_mainCam.transform.position, pos) > AudioMaxDistance)

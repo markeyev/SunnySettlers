@@ -58,7 +58,7 @@ namespace SunnySettlers.Core
             State = GameState.Playing;
             ToyAudioManager.Instance?.SetPausedDuck(false);
             GameShellUI.Instance?.SyncState(GameState.Playing);
-            GameShellUI.Instance?.ShowToast("Zones: [7] Defense Tower claims adjacent Neutral zones or invades Enemy zones (1 tower/zone). [6] Barracks turns 3F+1W into Soldiers.", false);
+            GameShellUI.Instance?.ShowToast("Build [8] Pathfinder's Lodge (max 1) to scout Fog of War! Each building type caps at occupied zones.", false);
         }
 
         public void TogglePause()

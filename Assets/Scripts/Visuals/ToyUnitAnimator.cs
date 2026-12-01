@@ -118,6 +118,9 @@ namespace SunnySettlers.Visuals
                 case UnitActionAnim.FishReel:
                     AnimateFishReel(dt);
                     break;
+                case UnitActionAnim.ScoutInvestigate:
+                    AnimateScoutInvestigate(dt);
+                    break;
             }
         }
 
@@ -460,6 +463,25 @@ namespace SunnySettlers.Visuals
             _rig.RightLeg.localRotation = Quaternion.Euler(18f, 0f, -8f);
             _rig.LeftArm.localRotation = Quaternion.Euler(-85f + tug, 24f, 0f);
             _rig.RightArm.localRotation = Quaternion.Euler(-106f + tug, -12f, 0f);
+        }
+
+        private void AnimateScoutInvestigate(float dt)
+        {
+            // Careful frontier scouting stance: planted walking staff, slow wide horizon scan with brass spyglass held to eye
+            float scan = Mathf.Sin(_phase * 1.45f);
+            float headYaw = scan * 32f;
+            float torsoYaw = scan * 14f;
+            float breathe = Mathf.Sin(_phase * 2.1f);
+            float inspectTilt = Mathf.Sin(_phase * 0.9f) * 4f;
+
+            _rig.BodyPivot.localPosition = Vector3.Lerp(_rig.BodyPivot.localPosition, new Vector3(0f, -0.04f + breathe * 0.012f, 0f), dt * 8f);
+            _rig.BodyPivot.localRotation = Quaternion.Slerp(_rig.BodyPivot.localRotation, Quaternion.Euler(8f, 0f, 0f), dt * 8f);
+            _rig.Torso.localRotation = Quaternion.Slerp(_rig.Torso.localRotation, Quaternion.Euler(4f, torsoYaw, 0f), dt * 8f);
+            _rig.Head.localRotation = Quaternion.Slerp(_rig.Head.localRotation, Quaternion.Euler(-4f + inspectTilt, headYaw, 0f), dt * 8f);
+            _rig.LeftLeg.localRotation = Quaternion.Slerp(_rig.LeftLeg.localRotation, Quaternion.Euler(-16f, 0f, 6f), dt * 10f);
+            _rig.RightLeg.localRotation = Quaternion.Slerp(_rig.RightLeg.localRotation, Quaternion.Euler(16f, 0f, -6f), dt * 10f);
+            _rig.LeftArm.localRotation = Quaternion.Slerp(_rig.LeftArm.localRotation, Quaternion.Euler(-42f, 16f, 8f), dt * 10f);
+            _rig.RightArm.localRotation = Quaternion.Slerp(_rig.RightArm.localRotation, Quaternion.Euler(-118f + inspectTilt, -12f + scan * 10f, 12f), dt * 12f);
         }
 
         private void AnimateDie(float dt)
