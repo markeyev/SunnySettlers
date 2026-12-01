@@ -175,7 +175,7 @@ namespace SunnySettlers.World
             HasMeatPickup = true;
             ToyAudioManager.Instance?.PlayArrowHit(transform.position);
             int zoneTrees = _world != null ? _world.CountTotalTreesInZone(HomeZone) : 6;
-            _respawnTimer = 34f / GameConfig.GetForestDensityMultiplier(zoneTrees);
+            _respawnTimer = 46f / GameConfig.GetForestDensityMultiplier(zoneTrees);
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.7f, Palette.MeatCoral, 10, 3.0f, 0.14f);
             StartCoroutine(FallRoutine());
         }

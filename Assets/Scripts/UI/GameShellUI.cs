@@ -63,7 +63,7 @@ namespace SunnySettlers.UI
         private float _titlePulsePhase;
 
         private float _dispWood, _dispStone, _dispFood;
-        private int _lastWoodInt = -1, _lastStoneInt = -1, _lastFoodInt = -1;
+        private int _lastWoodInt = -1, _lastStoneInt = -1, _lastFoodInt = -1, _lastStorageCap = -1;
         private int _lastBlueSoldiers = -1, _lastBlueFolk = -1;
         private int _lastBlueZones = -1, _lastRedZones = -1, _lastRedSoldiers = -1;
         private string _lastArmyGrowthStr, _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
@@ -330,7 +330,7 @@ namespace SunnySettlers.UI
 
             string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adj"
                 : bType == BuildingType.PathfinderLodge ? "Max 1 · Fog"
-                : bType == BuildingType.Barracks ? "3F+1W -> Arm"
+                : bType == BuildingType.Barracks ? $"{GameConfig.SoldierTrainFoodCost}F+{GameConfig.SoldierTrainWoodCost}W -> Arm"
                 : bType == BuildingType.HunterLodge ? "Deer · Trees+"
                 : bType == BuildingType.Farm ? "Field · Trees-"
                 : bType == BuildingType.FishermanHut ? "Fish · NoBdg"
@@ -371,8 +371,8 @@ namespace SunnySettlers.UI
             img.color = Palette.PureWhitePreserve;
             img.raycastTarget = false;
 
-            CreateText(chip.transform, "Lbl", label, 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(14f, 11f), new Vector2(68f, 18f));
-            return CreateText(chip.transform, "Val", "0", 19, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(14f, -8f), new Vector2(68f, 24f));
+            CreateText(chip.transform, "Lbl", label, 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(18f, 11f), new Vector2(76f, 18f));
+            return CreateText(chip.transform, "Val", "0/25", 16, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(18f, -8f), new Vector2(76f, 24f));
         }
 
         private void BuildPauseOverlay()
@@ -515,12 +515,31 @@ namespace SunnySettlers.UI
             _dispStone = Mathf.MoveTowards(_dispStone, econ.Stone, udt * 18f);
             _dispFood = Mathf.MoveTowards(_dispFood, econ.Food, udt * 18f);
 
+            int storageCap = _director.GetStorageCap(Faction.Blue);
+            bool capChanged = storageCap != _lastStorageCap;
+            _lastStorageCap = storageCap;
+
             int woodInt = Mathf.RoundToInt(_dispWood);
-            if (woodInt != _lastWoodInt) { _lastWoodInt = woodInt; _woodText.text = woodInt.ToString(); }
+            if (woodInt != _lastWoodInt || capChanged)
+            {
+                _lastWoodInt = woodInt;
+                _woodText.text = $"{woodInt}/{storageCap}";
+                _woodText.color = woodInt >= storageCap ? Palette.AccentGold : Palette.UiTextLight;
+            }
             int stoneInt = Mathf.RoundToInt(_dispStone);
-            if (stoneInt != _lastStoneInt) { _lastStoneInt = stoneInt; _stoneText.text = stoneInt.ToString(); }
+            if (stoneInt != _lastStoneInt || capChanged)
+            {
+                _lastStoneInt = stoneInt;
+                _stoneText.text = $"{stoneInt}/{storageCap}";
+                _stoneText.color = stoneInt >= storageCap ? Palette.AccentGold : Palette.UiTextLight;
+            }
             int foodInt = Mathf.RoundToInt(_dispFood);
-            if (foodInt != _lastFoodInt) { _lastFoodInt = foodInt; _foodText.text = foodInt.ToString(); }
+            if (foodInt != _lastFoodInt || capChanged)
+            {
+                _lastFoodInt = foodInt;
+                _foodText.text = $"{foodInt}/{storageCap}";
+                _foodText.color = foodInt >= storageCap ? Palette.AccentGold : Palette.UiTextLight;
+            }
 
             int soldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
             int totalFolk = _director.CountUnits(Faction.Blue);

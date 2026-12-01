@@ -81,7 +81,6 @@ namespace SunnySettlers.Gameplay
         }
 
         public void Evaluate(
-            IReadOnlyList<SettlerUnit> allUnits,
             FactionEconomy attackerEconomy,
             Func<Vector3, Vector2Int> worldToZone,
             out bool didEnemyTowerFall,
@@ -124,18 +123,7 @@ namespace SunnySettlers.Gameplay
 
             _marchTimer += Time.deltaTime;
 
-            // Rally all idle defender soldiers across the kingdom to protect any invaded zone
-            for (int i = 0; i < allUnits.Count; i++)
-            {
-                SettlerUnit u = allUnits[i];
-                if (u == null || !u.IsAlive || u.Type != UnitType.Soldier || u.Owner != Defender) continue;
-                if (u.AssignedAssault == null)
-                {
-                    u.AssignToAssault(this, false);
-                    if (!Defenders.Contains(u)) Defenders.Add(u);
-                }
-            }
-
+            // Defender roster is locked to the defenders present when the assault started; no mid-siege Barracks refills.
             int aliveAtk = AliveAttackerCount;
             int aliveDef = AliveDefenderCount;
 
@@ -169,7 +157,7 @@ namespace SunnySettlers.Gameplay
                     }
                 }
 
-                if (State == AssaultState.Fighting && _marchTimer > 1.0f && aliveDef == 0)
+                if (State == AssaultState.Fighting && aliveDef == 0)
                 {
                     if (EnemyControllingTower != null && !EnemyControllingTower.IsDestroyed)
                     {
@@ -192,11 +180,6 @@ namespace SunnySettlers.Gameplay
                     if (EnemyControllingTower == null || EnemyControllingTower.IsDestroyed)
                     {
                         UnlockOurTowerBuild(out didEnemyTowerFall);
-                    }
-                    else if (aliveDef > 0)
-                    {
-                        // Enemy reinforcements arrived while sieging their tower
-                        State = AssaultState.Fighting;
                     }
                 }
                 return;

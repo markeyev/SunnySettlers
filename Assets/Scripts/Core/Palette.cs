@@ -196,6 +196,10 @@ namespace SunnySettlers.Core
         public static readonly Color ScoutCloakMoss = Hex("#4B6342");
         public static readonly Color ScoutParchment = Hex("#F0DFB8");
 
+        // Waiting-for-Respawn Hourglass Badge Palette
+        public static readonly Color AlertWaitBg = Hex("#2B6A88");
+        public static readonly Color AlertWaitSand = Hex("#FFF2B2");
+
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>();
         private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>();
 

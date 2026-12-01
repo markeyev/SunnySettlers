@@ -14,23 +14,23 @@ Computed cleanly in `GameConfig.ComputeMapResourceBudget(int gridCount = ZoneGri
 
 | Resource | Formula (`Z = gridCount²`) | Value on `5 × 5` (`Z = 25`) | Strategic Purpose |
 |---|---|---|---|
-| **Starting Treasury** | Fixed symmetrical start | `10W / 6S / 6F` each | Supports initial builders without bypassing Stone expansion |
+| **Starting Treasury** | Fixed symmetrical start | `12W / 6S / 8F` each | Supports initial builders & upkeep without bypassing Stone expansion |
 | **Heartland Stone** | `10` per Heartland (`{5, 5}`) | `10` Blue / `10` Red (`20` total) | Covers ~3–4 early structures, forcing early quarry expansion |
 | **Neutral Rocky Pairs** | `clamp(round((Z * 0.28 - 3) / 2), 1, 4)` | `2` mirrored pairs + Center Peak `(2,2)` (`7` stone zones total) | Concentrates finite Stone into contested frontier & center highlands |
 | **Total Island Stone** | `2*Heartland + 2*Flank(14..16) + 2*Frontier(18..20) + Center(24..26)` | **`108 – 118` Stone** (symmetric halves + `(2,2)`) | Cut by ~57% vs `v0.15`; every Stone node is strategic |
 | **Heartland Trees** | `4` mirrored trees per Heartland | `4` Blue / `4` Red (`-15% Light`) | Gives early Wood while rewarding lush frontier forests (`+20% / +40%`) |
-| **Target Total Trees** | `clamp(round(Z * 2.4), 24, 160)` (`~6` grove pairs) | **`~44 – 72` Trees** (`|Blue - Red| <= 6`) | Mix of tight dense groves and sunlit clearings (`65s` regrow) |
-| **Heartland Deer** | `2` dry-land deer per Heartland | `2` Blue / `2` Red (`34s` base respawn) | Steady starter Food without making Farms/Fish redundant |
+| **Target Total Trees** | `clamp(round(Z * 2.4), 24, 160)` (`~6` grove pairs) | **`~44 – 72` Trees** (`|Blue - Red| <= 6`, `2` logs/tree) | Tighter woods (`95s` regrow) create genuine Woodcutter idle windows |
+| **Heartland Deer** | `2` dry-land deer per Heartland | `2` Blue / `2` Red (`46s` base respawn) | Steady starter Food (`1` Food/hunt) without flooding late game |
 | **Neutral Deer Zones** | `clamp(round(Z * 0.08), 2, 4)` | `2` mirrored zones (`4` wild deer) | Bonus hunting grounds |
-| **River Fish Shoals** | `clamp(round(Z * 0.08), 2, 3)` | `2–3` zones (quiet river first; bridge fish **`~15%`** rare) | Prized unlimited Food; bridge-debuffed shoals stay rare |
-| **Fertile Wheat Fields** | `clamp(round(Z / 25), 1, 2)` mirrored pairs | **`1` pair (`2` open-field zones)** | High-value unlimited Food reward (`+25% / +40%` in open sun) |
+| **River Fish Shoals** | `clamp(round(Z * 0.08), 2, max(2, Z / 12))` | `2` zones (quiet river first; bridge fish **`~15%`** rare) | Prized unlimited Food (`1` Food/catch); bridge-debuffed shoals stay rare |
+| **Fertile Wheat Fields** | `clamp(round(Z / 25), 1, 2)` mirrored pairs | **`1` pair (`2` open-field zones)** | High-value unlimited Food reward (`1` Food/harvest, `+25% / +40%` open sun) |
 
 ---
 
-## Mandatory Balance Invariants (`B1` – `B7`)
+## Mandatory Balance Invariants (`B1` – `B9`)
 
 ### B1. Heartland Economy & Territory Parity
-- **Equal Scarce Stone & Starter Resources**: Blue Heartland `(0,0)` and Red Heartland `(4,4)` start with **`10` finite Stone (`{5, 5}`)**, **`10W / 6S / 6F`** stockpile, **`4` guaranteed starter trees**, and **`2` dry-land deer**.
+- **Equal Scarce Stone & Starter Resources**: Blue Heartland `(0,0)` and Red Heartland `(4,4)` start with **`10` finite Stone (`{5, 5}`)**, **`12W / 6S / 8F`** stockpile, **`4` guaranteed starter trees**, and **`2` dry-land deer**.
 - **Town Hall Clearance**: All resource nodes, cliffs, and river channels remain clear of Town Hall footprints (`>= 7.8m` clearance around `(-52, -52)` and `(+52, +52)`).
 
 ### B2. 180° Mirrored Neutral Highland & Stone Parity
@@ -52,7 +52,7 @@ Computed cleanly in `GameConfig.ComputeMapResourceBudget(int gridCount = ZoneGri
 
 ### B5. Balanced Forests (Wood) & Diverse Food Ecology (Deer, Rare Bridge Fish & Fields)
 - **Mirrored Forest Groves**: `6` mirrored grove pairs (`4–6` dense pairs + `3–5` sparser pairs), keeping `|BlueSideTrees - RedSideTrees| <= 6`.
-- **Scarce Mirrored Deer**: Both Heartlands keep `2` starter deer (`34s` base respawn), plus `2` mirrored neutral zones (`4` deer, `BlueSideDeer == RedSideDeer`).
+- **Scarce Mirrored Deer**: Both Heartlands keep `2` starter deer (`46s` base respawn), plus `2` mirrored neutral zones (`4` deer, `BlueSideDeer == RedSideDeer`).
 - **Rare Bridge Fish Rule (`GameConfig.BridgeFishRareChance = 0.15`)**: Fish Shoal selection prioritizes calm unbridged river zones (`halfInner = ZoneSize * 0.5f - 2.2f`); at most `1` bridge-debuffed (`-30%`) fish zone appears on rare (`~15%`) seeds unless fallback is required.
 - **Symmetric Fertile Wheat Fields**: `1` mirrored pair (`2` zones) inside riverless, stoneless zones (`BlueSideFields == RedSideFields`).
 
@@ -67,3 +67,11 @@ Computed cleanly in `GameConfig.ComputeMapResourceBudget(int gridCount = ZoneGri
 - **Pathfinder's Lodge (`Max 1` per faction, `2W / 0S`, `6s`)**: Strictly capped at `1` lodge per kingdom regardless of territory size. Completing a lodge spawns an autonomous **Pathfinder** scout who stands on explored frontier borders investigating outward (`6.5s` per zone) to lift fog zone by zone.
 - **Zero-Fog Construction & Invasion**: Neither player nor the Red AI may place structures or launch assaults inside unexplored fogged zones; Red uses the exact same Fog of War gates as Blue.
 - **Occupied-Zone Building Cap**: Every other buildable building type (`Woodcutter`, `StoneQuarry`, `HunterLodge`, `Farm`, `FishermanHut`, `Barracks`, `DefenseTower`) is capped per faction at that faction's **occupied zone count** (Heartland + owned Defense Tower zones, e.g., `4` occupied zones -> up to `4` of each building type).
+
+### B9. Late-Game Economy Balance & Locked Assault Defenders (`v0.18.0`)
+- **Rebalanced Food & Wood Flow**:
+  - Woodcutters carry `2` logs/tree at `5.2s` chop duration and `95s` tree regrow; Hunters, Farmers, and Fishermen yield `1 Food` per trip (`46s` base deer respawn, `10.5s` farm cycle, `9.5s` fish wait).
+  - Higher-tier Wood sinks (`StoneQuarry 3W`, `HunterLodge 3W`, `FishermanHut 3W`, `Farm 4W`, `Barracks 4W/2S`, `DefenseTower 4W/3S`, Soldiers `4F + 2W`) prevent late-game resource flooding.
+  - **Standing Army Food Upkeep (`30s`)**: Each kingdom pays `ceil(soldiers * 0.5)` Food every `30s` (`1F`–`4F`); unfed armies lose passive friendly-zone HP regeneration (`Low Food!`).
+  - **Kingdom Storage Cap**: Per-resource capacity scales with territory via `min(80, 20 + 5 * occupiedZones)` (`25` at start -> max `80`).
+- **Locked Siege Defender Roster**: When an assault begins on an enemy zone, the defending roster is strictly snapshotted from soldiers already in service at launch—freshly trained Barracks recruits never reinforce active sieges.

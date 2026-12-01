@@ -41,9 +41,14 @@ namespace SunnySettlers.Gameplay
         private float _replenishTimer;
         private float _alertCheckTimer;
         private float _fogVisTimer;
+        private float _upkeepTimer;
+        private bool _blueArmyFed = true;
+        private bool _redArmyFed = true;
         private float _lastCombatTime = -99f;
         private Vector3 _lastCombatPos;
         private bool _matchEnded;
+
+        public bool IsFactionArmyFed(Faction faction) => faction == Faction.Red ? _redArmyFed : _blueArmyFed;
 
         private void Awake()
         {
@@ -117,6 +122,12 @@ namespace SunnySettlers.Gameplay
             return GameConfig.GetMaxBuildingsAllowed(type, ownedZones);
         }
 
+        public int GetStorageCap(Faction faction)
+        {
+            int ownedZones = Territory != null ? Mathf.Max(1, Territory.GetOwnedZoneCount(faction)) : 1;
+            return GameConfig.GetStorageCap(ownedZones);
+        }
+
         public FactionEconomy GetEconomy(Faction faction) => faction == Faction.Blue ? BlueEconomy : RedEconomy;
 
         private void SetupStarterKingdom(Faction faction, Vector3 hallPos)
@@ -182,6 +193,14 @@ namespace SunnySettlers.Gameplay
                 {
                     availableSoldiers[i].AssignToAssault(assault, true);
                     assault.Attackers.Add(availableSoldiers[i]);
+                }
+
+                // Lock defending army roster to soldiers existing at attack launch (no mid-siege refills)
+                List<SettlerUnit> initialDefenders = GetAvailableSoldiers(defender);
+                for (int i = 0; i < initialDefenders.Count; i++)
+                {
+                    initialDefenders[i].AssignToAssault(assault, false);
+                    assault.Defenders.Add(initialDefenders[i]);
                 }
 
                 ActiveAssaults.Add(assault);
@@ -446,9 +465,63 @@ namespace SunnySettlers.Gameplay
             _lastCombatPos = worldPos;
         }
 
-        public void DepositToKingdom(Faction faction, ResourceType res, int amount)
+        public int DepositToKingdom(Faction faction, ResourceType res, int amount)
         {
-            GetEconomy(faction).AddResource(res, amount);
+            if (amount <= 0) return 0;
+            FactionEconomy econ = GetEconomy(faction);
+            int cap = GetStorageCap(faction);
+            int current = res == ResourceType.Wood ? econ.Wood : (res == ResourceType.Stone ? econ.Stone : econ.Food);
+            int added = Mathf.Min(amount, Mathf.Max(0, cap - current));
+            if (added > 0)
+            {
+                econ.AddResource(res, added);
+                if (res == ResourceType.Food)
+                {
+                    if (faction == Faction.Blue) _blueArmyFed = true;
+                    else _redArmyFed = true;
+                }
+            }
+            return added;
+        }
+
+        private void TickArmyFoodUpkeep(Faction faction)
+        {
+            int soldiers = CountUnits(faction, UnitType.Soldier);
+            int upkeep = GameConfig.GetArmyFoodUpkeep(soldiers);
+            if (upkeep <= 0)
+            {
+                if (faction == Faction.Blue) _blueArmyFed = true;
+                else _redArmyFed = true;
+                return;
+            }
+
+            FactionEconomy econ = GetEconomy(faction);
+            bool fed;
+            if (econ.Food >= upkeep)
+            {
+                econ.TryConsumeImmediate(0, 0, upkeep);
+                fed = true;
+                if (faction == Faction.Blue)
+                {
+                    BuildingInstance hall = GetTownHall(Faction.Blue);
+                    if (hall != null)
+                    {
+                        FloatingFeedback.SpawnText(hall.transform.position + Vector3.up * 2.3f, $"-{upkeep}F Rations", Palette.UiParchment, 0.85f);
+                    }
+                }
+            }
+            else
+            {
+                if (econ.Food > 0) econ.TryConsumeImmediate(0, 0, econ.Food);
+                fed = false;
+                if (faction == Faction.Blue)
+                {
+                    OnStatusToast?.Invoke("Army short on Food rations! Build more Food houses.", true);
+                }
+            }
+
+            if (faction == Faction.Blue) _blueArmyFed = fed;
+            else _redArmyFed = fed;
         }
 
         private void Update()
@@ -470,7 +543,6 @@ namespace SunnySettlers.Gameplay
             {
                 AssaultOperation op = ActiveAssaults[i];
                 op.Evaluate(
-                    Units,
                     GetEconomy(op.Attacker),
                     pos => Territory.WorldToZone(pos),
                     out bool enemyTowerFell,
@@ -601,6 +673,14 @@ namespace SunnySettlers.Gameplay
                 RefreshFogVisibility();
             }
 
+            _upkeepTimer += dt;
+            if (_upkeepTimer >= GameConfig.ArmyUpkeepIntervalSeconds)
+            {
+                _upkeepTimer = 0f;
+                TickArmyFoodUpkeep(Faction.Blue);
+                TickArmyFoodUpkeep(Faction.Red);
+            }
+
             UpdateCombatState();
         }
 
@@ -658,7 +738,7 @@ namespace SunnySettlers.Gameplay
 
                 if (b.State != BuildingState.Complete)
                 {
-                    b.SetResourceAlert(false);
+                    b.SetResourceAlert(BuildingAlertKind.None);
                     continue;
                 }
 
@@ -669,58 +749,64 @@ namespace SunnySettlers.Gameplay
                 {
                     case BuildingType.StoneQuarry:
                         if (!ownsZone)
-                            b.SetResourceAlert(true, "Zone lost! Stone Quarry cannot gather without zone control.");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Stone Quarry cannot gather without zone control.");
                         else if (GetRemainingStoneInZone(b.ZoneCoord) <= 0)
-                            b.SetResourceAlert(true, "Stone deposits depleted in this zone! Consider [X] Removing.");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Stone deposits depleted in this zone! Consider [X] Removing.");
                         else
-                            b.SetResourceAlert(false);
+                            b.SetResourceAlert(BuildingAlertKind.None);
                         break;
 
                     case BuildingType.Woodcutter:
                         if (!ownsZone)
-                            b.SetResourceAlert(true, "Zone lost! Woodcutter cannot chop without zone control.");
-                        else if (GetTreeCountInZone(b.ZoneCoord) <= 0)
-                            b.SetResourceAlert(true, "No reachable standing Trees in this zone right now!");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Woodcutter cannot chop without zone control.");
+                        else if (GetTotalTreeCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "No woodland trees exist in this zone!");
+                        else if (GetStandingTreeCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(BuildingAlertKind.WaitingRespawn, $"Waiting for chopped trees to regrow in Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})...");
                         else
-                            b.SetResourceAlert(false);
+                            b.SetResourceAlert(BuildingAlertKind.None);
                         break;
 
                     case BuildingType.HunterLodge:
                         if (!ownsZone)
-                            b.SetResourceAlert(true, "Zone lost! Hunter's Lodge cannot hunt here.");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Hunter's Lodge cannot hunt here.");
                         else if (GetTotalDeerCountInZone(b.ZoneCoord) <= 0)
-                            b.SetResourceAlert(true, "No Deer habitat in this zone!");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "No Deer habitat in this zone!");
+                        else if (GetAliveDeerCountInZone(b.ZoneCoord) <= 0)
+                            b.SetResourceAlert(BuildingAlertKind.WaitingRespawn, $"Waiting for deer to respawn in Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})...");
                         else
-                            b.SetResourceAlert(false);
+                            b.SetResourceAlert(BuildingAlertKind.None);
                         break;
 
                     case BuildingType.Farm:
                         if (!ownsZone)
-                            b.SetResourceAlert(true, "Zone lost! Farm cannot tend fields here.");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Farm cannot tend fields here.");
                         else if (GetFertileFieldCountInZone(b.ZoneCoord) <= 0)
-                            b.SetResourceAlert(true, "No Fertile Field in this zone!");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "No Fertile Field in this zone!");
                         else
-                            b.SetResourceAlert(false);
+                            b.SetResourceAlert(BuildingAlertKind.None);
                         break;
 
                     case BuildingType.FishermanHut:
                         if (!ownsZone)
-                            b.SetResourceAlert(true, "Zone lost! Fisherman cannot fish without zone control.");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Fisherman cannot fish without zone control.");
                         else if (GetFishShoalCountInZone(b.ZoneCoord) <= 0)
-                            b.SetResourceAlert(true, "No Fish Shoal in this zone!");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "No Fish Shoal in this zone!");
                         else
-                            b.SetResourceAlert(false);
+                            b.SetResourceAlert(BuildingAlertKind.None);
                         break;
 
                     case BuildingType.PathfinderLodge:
                         if (!ownsZone)
-                            b.SetResourceAlert(true, "Zone lost! Pathfinder's Lodge needs zone control.");
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Pathfinder's Lodge needs zone control.");
+                        else if (Fog != null && Fog.GetExploredCount(b.Owner) >= GameConfig.TotalZones)
+                            b.SetResourceAlert(BuildingAlertKind.Exhausted, $"All {GameConfig.TotalZones} zones explored! Pathfinder is finished — consider [X] Removing.");
                         else
-                            b.SetResourceAlert(false);
+                            b.SetResourceAlert(BuildingAlertKind.None);
                         break;
 
                     default:
-                        b.SetResourceAlert(false);
+                        b.SetResourceAlert(BuildingAlertKind.None);
                         break;
                 }
             }
@@ -826,8 +912,10 @@ namespace SunnySettlers.Gameplay
 
         public int GetRemainingStoneInZone(Vector2Int zone) => Territory != null ? Territory.CountRemainingStoneInZone(zone) : 0;
         public int GetTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountAvailableTreesInZone(zone) : 0;
+        public int GetStandingTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountStandingTreesInZone(zone) : 0;
         public int GetTotalTreeCountInZone(Vector2Int zone) => Territory != null ? Territory.CountTotalTreesInZone(zone) : 0;
         public int GetDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
+        public int GetAliveDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountAliveWildlifeInZone(zone) : 0;
         public int GetTotalDeerCountInZone(Vector2Int zone) => Territory != null ? Territory.CountWildlifeInZone(zone) : 0;
         public int GetFishShoalCountInZone(Vector2Int zone) => Territory != null ? Territory.CountFishShoalsInZone(zone) : 0;
         public int GetFertileFieldCountInZone(Vector2Int zone) => Territory != null ? Territory.CountFertileFieldsInZone(zone) : 0;
@@ -901,6 +989,7 @@ namespace SunnySettlers.Gameplay
         public string GetArmyGrowthStatusText(Faction faction)
         {
             int soldiers = CountUnits(faction, UnitType.Soldier);
+            if (!IsFactionArmyFed(faction) && soldiers > 0) return "Low Food! (No Regen)";
             if (soldiers >= GameConfig.GetMaxSoldiers(faction)) return "Army Full";
 
             BuildingInstance activeBarracks = null;
@@ -926,7 +1015,7 @@ namespace SunnySettlers.Gameplay
             return $"Need {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W";
         }
 
-        public SettlerUnit FindNearestEnemySoldier(Faction myFaction, Vector3 pos, float maxRadius)
+        public SettlerUnit FindNearestEnemySoldier(Faction myFaction, Vector3 pos, float maxRadius, bool ignoreAssaultParticipants = false)
         {
             SettlerUnit best = null;
             float bestDist = maxRadius;
@@ -934,7 +1023,30 @@ namespace SunnySettlers.Gameplay
             {
                 SettlerUnit u = Units[i];
                 if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
+                if (ignoreAssaultParticipants && u.AssignedAssault != null) continue;
                 float d = Vector3.Distance(pos, u.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = u;
+                }
+            }
+            return best;
+        }
+
+        public SettlerUnit FindNearestAssaultOpponent(SettlerUnit self, float maxRadius)
+        {
+            if (self == null || self.AssignedAssault == null) return null;
+            AssaultOperation op = self.AssignedAssault;
+            IReadOnlyList<SettlerUnit> foes = self.IsAssaultAttacker ? op.Defenders : op.Attackers;
+            SettlerUnit best = null;
+            float bestDist = maxRadius;
+            Vector3 myPos = self.transform.position;
+            for (int i = 0; i < foes.Count; i++)
+            {
+                SettlerUnit u = foes[i];
+                if (u == null || !u.IsAlive || u.AssignedAssault != op) continue;
+                float d = Vector3.Distance(myPos, u.transform.position);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -963,37 +1075,56 @@ namespace SunnySettlers.Gameplay
             return best;
         }
 
+        private bool HasActiveAssaultInZone(Vector2Int zone)
+        {
+            for (int i = 0; i < ActiveAssaults.Count; i++)
+            {
+                AssaultOperation op = ActiveAssaults[i];
+                if (op != null && op.State != AssaultState.Completed && op.State != AssaultState.FailedCanceled && op.TargetZone == zone)
+                    return true;
+            }
+            return false;
+        }
+
         public BuildingInstance FindGuardPostForSoldier(Faction faction, int seed)
         {
             Vector3 enemyHallPos = faction == Faction.Blue ? GameConfig.RedTownHallPos : GameConfig.BlueTownHallPos;
             BuildingInstance frontierTower = null;
             float bestDist = float.MaxValue;
-            var fallback = new List<BuildingInstance>();
+            var peacefulFallback = new List<BuildingInstance>();
+            var anyFallback = new List<BuildingInstance>();
 
             for (int i = 0; i < Buildings.Count; i++)
             {
                 BuildingInstance b = Buildings[i];
                 if (b == null || b.IsDestroyed || b.Owner != faction || b.State != BuildingState.Complete) continue;
 
+                bool besiegedZone = HasActiveAssaultInZone(b.ZoneCoord);
                 if (b.Type == BuildingType.DefenseTower)
                 {
-                    float d = Vector3.Distance(b.transform.position, enemyHallPos);
-                    if (d < bestDist)
+                    if (!besiegedZone)
                     {
-                        bestDist = d;
-                        frontierTower = b;
+                        float d = Vector3.Distance(b.transform.position, enemyHallPos);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            frontierTower = b;
+                        }
+                        peacefulFallback.Add(b);
                     }
-                    fallback.Add(b);
+                    anyFallback.Add(b);
                 }
                 else if (b.Type == BuildingType.TownHall || b.Type == BuildingType.Barracks)
                 {
-                    fallback.Add(b);
+                    if (!besiegedZone) peacefulFallback.Add(b);
+                    anyFallback.Add(b);
                 }
             }
 
             if (frontierTower != null) return frontierTower;
-            if (fallback.Count == 0) return null;
-            return fallback[Mathf.Abs(seed) % fallback.Count];
+            if (peacefulFallback.Count > 0) return peacefulFallback[Mathf.Abs(seed) % peacefulFallback.Count];
+            if (anyFallback.Count == 0) return null;
+            return anyFallback[Mathf.Abs(seed) % anyFallback.Count];
         }
 
         public List<SettlerUnit> GetAvailableSoldiers(Faction faction)

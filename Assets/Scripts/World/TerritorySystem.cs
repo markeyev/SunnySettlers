@@ -85,6 +85,23 @@ namespace SunnySettlers.World
             return total;
         }
 
+        public int CountStandingTreesInZone(Vector2Int zone)
+        {
+            if (_world == null) return 0;
+            int total = 0;
+            var nodes = _world.ResourceNodes;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                ResourceNode node = nodes[i];
+                if (node == null || node.Type != ResourceType.Wood || !node.IsAvailable) continue;
+                if (WorldToZone(node.transform.position) == zone)
+                {
+                    total++;
+                }
+            }
+            return total;
+        }
+
         public int CountTotalTreesInZone(Vector2Int zone)
         {
             return _world != null ? _world.CountTotalTreesInZone(zone) : 0;
@@ -99,6 +116,19 @@ namespace SunnySettlers.World
             {
                 WildlifeAgent deer = deerList[i];
                 if (deer != null && deer.HomeZone == zone) total++;
+            }
+            return total;
+        }
+
+        public int CountAliveWildlifeInZone(Vector2Int zone)
+        {
+            if (_world == null) return 0;
+            int total = 0;
+            var deerList = _world.Wildlife;
+            for (int i = 0; i < deerList.Count; i++)
+            {
+                WildlifeAgent deer = deerList[i];
+                if (deer != null && deer.HomeZone == zone && (deer.IsAlive || deer.HasMeatPickup)) total++;
             }
             return total;
         }
@@ -321,7 +351,7 @@ namespace SunnySettlers.World
                             reason = $"No Stone in Zone ({zone.x},{zone.y})! Build in a rocky highland zone.";
                             return false;
                         }
-                        if (type == BuildingType.Woodcutter && CountAvailableTreesInZone(zone) <= 0)
+                        if (type == BuildingType.Woodcutter && CountTotalTreesInZone(zone) <= 0)
                         {
                             reason = $"No Trees in Zone ({zone.x},{zone.y})! Build in a forested zone.";
                             return false;

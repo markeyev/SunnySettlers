@@ -28,7 +28,7 @@ namespace SunnySettlers.World
         public void InitializeTree(bool isPine, float scale, bool isAutumn = false)
         {
             Type = ResourceType.Wood;
-            _maxAmount = 3;
+            _maxAmount = 2;
             RemainingAmount = _maxAmount;
 
             _visualRoot = new GameObject("TreeVisual").transform;
@@ -302,7 +302,7 @@ namespace SunnySettlers.World
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.4f, Palette.FoliageBright, 10, 3.0f, 0.16f);
             if (_visualRoot != null) _visualRoot.gameObject.SetActive(false);
             _isFelling = false;
-            _regrowTimer = 65f;
+            _regrowTimer = 95f;
         }
     }
 }

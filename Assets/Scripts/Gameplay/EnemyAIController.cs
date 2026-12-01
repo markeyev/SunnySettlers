@@ -57,9 +57,11 @@ namespace SunnySettlers.Gameplay
             int blueSoldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
             bool adjacentToBlue = IsAdjacentToBlue();
 
+            BuildingSpec towerSpec = GameConfig.GetSpec(BuildingType.DefenseTower);
+
             // 1. Tactical Assault: launch when Red has full parity/advantage and no Red assault is already active
             if (_matchElapsed >= 75f && _assaultCooldown <= 0f && adjacentToBlue && !HasActiveRedAssault()
-                && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(2, 3))
+                && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(towerSpec.WoodCost, towerSpec.StoneCost))
             {
                 bool strongSquad = (idleSoldiers >= 6 && idleSoldiers >= blueSoldiers)
                     || idleSoldiers >= GameConfig.GetMaxSoldiers(Faction.Red)
@@ -95,7 +97,7 @@ namespace SunnySettlers.Gameplay
             // 3. Aggressive Territory Expansion for explored Stone, Unlimited Food, and Center control
             bool lowStoneNeedExpansion = ownedStoneLeft < 10 && econ.Stone < 6;
             if ((lowStoneNeedExpansion || !adjacentToBlue) && _expandCooldown <= 0f
-                && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(2, 3))
+                && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(towerSpec.WoodCost, towerSpec.StoneCost))
             {
                 if (TryClaimAdjacentNeutralZone())
                 {
@@ -116,11 +118,11 @@ namespace SunnySettlers.Gameplay
             {
                 return;
             }
-            if (totalFoodHouses < 3 && CountFoodZonesWithoutHouse() > 0 && econ.Food < 12 && TryBuildBestFoodHouse()) return;
+            if (totalFoodHouses < 3 && CountFoodZonesWithoutHouse() > 0 && econ.Food < 14 && TryBuildBestFoodHouse()) return;
 
             // 5. Continued Frontier Expansion across remaining valuable explored neutral zones
             if (_expandCooldown <= 0f && _director.Territory.RedZoneCount < GameConfig.TotalZones
-                && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(2, 3))
+                && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(towerSpec.WoodCost, towerSpec.StoneCost))
             {
                 if (TryClaimAdjacentNeutralZone())
                 {

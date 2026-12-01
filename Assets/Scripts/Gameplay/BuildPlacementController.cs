@@ -411,10 +411,16 @@ namespace SunnySettlers.Gameplay
             }
 
             InspectTitle = $"{sideLabel} {b.Spec.DisplayName}";
-            if (b.HasResourceAlert)
+            if (b.AlertKind == BuildingAlertKind.Exhausted)
             {
                 InspectDetail = $"! {b.ResourceAlertReason}";
                 InspectAccent = Palette.TeamRedLight;
+                return;
+            }
+            if (b.AlertKind == BuildingAlertKind.WaitingRespawn)
+            {
+                InspectDetail = $"[Waiting] {b.ResourceAlertReason}";
+                InspectAccent = Palette.AccentGold;
                 return;
             }
 
@@ -427,10 +433,10 @@ namespace SunnySettlers.Gameplay
                     InspectDetail = $"Zone ({b.ZoneCoord.x},{b.ZoneCoord.y}) Stone left: {_director.GetRemainingStoneInZone(b.ZoneCoord)} Stone";
                     break;
                 case BuildingType.Woodcutter:
-                    InspectDetail = $"Zone Trees: {_director.GetTreeCountInZone(b.ZoneCoord)} ({forestTag} speed)";
+                    InspectDetail = $"Standing Trees: {_director.GetStandingTreeCountInZone(b.ZoneCoord)}/{zoneTrees} ({forestTag} speed)";
                     break;
                 case BuildingType.HunterLodge:
-                    InspectDetail = $"Deer: {_director.GetTotalDeerCountInZone(b.ZoneCoord)} · Trees: {zoneTrees} ({forestTag} hunt speed)";
+                    InspectDetail = $"Deer: {_director.GetAliveDeerCountInZone(b.ZoneCoord)}/{_director.GetTotalDeerCountInZone(b.ZoneCoord)} · Trees: {zoneTrees} ({forestTag} speed)";
                     break;
                 case BuildingType.Farm:
                     InspectDetail = $"Unlimited Crops · Trees: {zoneTrees} ({GameConfig.FormatFarmTreeBonus(zoneTrees)})";
@@ -448,11 +454,11 @@ namespace SunnySettlers.Gameplay
                     if (b.IsTrainingSoldier)
                     {
                         int tPct = Mathf.Clamp(Mathf.RoundToInt(b.TrainTimer / GameConfig.GetSoldierTrainDuration(b.Owner) * 100f), 0, 100);
-                        InspectDetail = $"Training Soldier: {tPct}% (3F + 1W)";
+                        InspectDetail = $"Training Soldier: {tPct}% ({GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W)";
                     }
                     else
                     {
-                        InspectDetail = $"Waiting for 3F + 1W · {_director.CountUnits(b.Owner, UnitType.Soldier)}/{GameConfig.GetMaxSoldiers(b.Owner)} Soldiers";
+                        InspectDetail = $"Waiting for {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W · {_director.CountUnits(b.Owner, UnitType.Soldier)}/{GameConfig.GetMaxSoldiers(b.Owner)} Soldiers";
                     }
                     break;
                 default:

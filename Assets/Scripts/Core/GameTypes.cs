@@ -105,6 +105,13 @@ namespace SunnySettlers.Core
         FailedCanceled = 6
     }
 
+    public enum BuildingAlertKind
+    {
+        None = 0,
+        Exhausted = 1,
+        WaitingRespawn = 2
+    }
+
     [Serializable]
     public struct BuildingSpec
     {

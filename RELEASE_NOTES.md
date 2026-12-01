@@ -1,5 +1,17 @@
 # Sunny Settlers — Release Notes
 
+## v0.18.0 (2026-12-01)
+### Siege Defender Lock, Two-Tier Building Alerts & Late-Game Economy Balance
+- **Locked Assault Defender Rosters (`AssaultOperation.cs`, `SettlementDirector.cs`, `SettlerUnit.cs`)**:
+  - Snapshotted the defending kingdom's garrison strictly at the moment an `AssaultOperation` launches; newly trained Barracks soldiers no longer reinforce active sieges mid-fight or pull attackers off Enemy Tower demolition.
+  - Updated idle/post-assault soldier targeting and guard-post selection (`HasActiveAssaultInZone`) so fresh recruits rally at peaceful posts rather than wandering into besieged zones.
+- **Two-Tier Building Status Badges (`GameTypes.cs`, `Palette.cs`, `TerritorySystem.cs`, `BuildingInstance.cs`, `SettlementDirector.cs`, `BuildPlacementController.cs`)**:
+  - Added `BuildingAlertKind` (`None`, `Exhausted`, `WaitingRespawn`): **Pathfinder's Lodge** displays the red-gold **`!`** alert badge once all `25 / 25` map zones are explored (`Consider [X] Removing`).
+  - Added a cerulean-blue & golden-sand **Hourglass medallion (`WaitingRespawn`)** floating gently above **Woodcutters** waiting for chopped trees to regrow and **Hunter's Lodges** waiting for deer to respawn, with matching `[Waiting]` hover inspection text and `CountStandingTreesInZone` / `CountAliveWildlifeInZone` helpers.
+- **Food & Wood Economy Rebalance, Upkeep & Storage Cap (`GameConfig.cs`, `ResourceNode.cs`, `WildlifeAgent.cs`, `SettlerUnit.cs`, `SettlementDirector.cs`, `GameShellUI.cs`, `EnemyAIController.cs`, `MAP_GENERATION_BALANCE.md`)**:
+  - Balanced resource yields and regeneration: `2` logs per tree (`95s` regrow, `5.2s` chop), `1 Food` per trip from Hunters (`46s` base deer respawn), Farmers (`10.5s` harvest), and Fishermen (`9.5s` wait), plus capped `5×5` river fish zones at `2`.
+  - Tuned Wood sinks (`StoneQuarry 3W`, `HunterLodge 3W`, `FishermanHut 3W`, `Farm 4W`, `Barracks 4W/2S`, `DefenseTower 4W/3S`, Soldiers `4F + 2W`), added `30s` standing-army Food upkeep (`ceil(soldiers * 0.5)`, pausing passive healing when unfed), added a territory-scaled storage cap (`min(80, 20 + 5 * occupiedZones)`), and updated top-bar HUD chips to show `stored/cap`.
+
 ## v0.17.0 (2026-12-01)
 ### Fog of War, Pathfinder's Lodge, Frontier Border Scouting & Occupied-Zone Building Caps
 - **Per-Faction Fog of War (`FogOfWarSystem.cs`, `TerritorySystem.cs`, `BuildingInstance.cs`, `SettlerUnit.cs`, `FloatingFeedback.cs`, `ToyAudioManager.cs`, `BuildPlacementController.cs`, `SceneBootstrap.cs`)**:

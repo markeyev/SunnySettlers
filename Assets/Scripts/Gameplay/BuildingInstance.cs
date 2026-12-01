@@ -43,7 +43,8 @@ namespace SunnySettlers.Gameplay
         // Attached worker / assault tracking
         public bool HasAssignedProducer { get; set; }
         public AssaultOperation ActiveAssault { get; set; }
-        public bool HasResourceAlert { get; private set; }
+        public BuildingAlertKind AlertKind { get; private set; } = BuildingAlertKind.None;
+        public bool HasResourceAlert => AlertKind != BuildingAlertKind.None;
         public string ResourceAlertReason { get; private set; } = "";
 
         private BuildingVisualRefs _visuals;
@@ -53,6 +54,7 @@ namespace SunnySettlers.Gameplay
         private GameObject _hpBarRoot;
         private Transform _hpBarFill;
         private GameObject _alertBadgeRoot;
+        private GameObject _waitBadgeRoot;
         private float _alertBaseY;
         private Camera _mainCam;
         private bool _isFogVisible = true;
@@ -329,32 +331,74 @@ namespace SunnySettlers.Gameplay
 
         public void SetResourceAlert(bool active, string reason = "")
         {
-            HasResourceAlert = active;
-            ResourceAlertReason = active ? reason : "";
-            if (!active)
+            SetResourceAlert(active ? BuildingAlertKind.Exhausted : BuildingAlertKind.None, reason);
+        }
+
+        public void SetResourceAlert(BuildingAlertKind kind, string reason = "")
+        {
+            AlertKind = kind;
+            ResourceAlertReason = kind != BuildingAlertKind.None ? reason : "";
+            _alertBaseY = (Type == BuildingType.StoneQuarry || Type == BuildingType.PathfinderLodge) ? 4.85f : 3.95f;
+
+            if (kind == BuildingAlertKind.None)
             {
                 if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(false);
+                if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(false);
                 return;
             }
 
-            if (_alertBadgeRoot == null)
+            if (kind == BuildingAlertKind.Exhausted)
             {
-                _alertBaseY = Type == BuildingType.StoneQuarry ? 4.35f : 3.95f;
-                _alertBadgeRoot = new GameObject("ResourceAlertBadge");
-                _alertBadgeRoot.transform.SetParent(transform, false);
-                _alertBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY, 0f);
+                if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(false);
+                if (_alertBadgeRoot == null)
+                {
+                    _alertBadgeRoot = new GameObject("ResourceAlertBadge");
+                    _alertBadgeRoot.transform.SetParent(transform, false);
+                    _alertBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY, 0f);
 
-                Material rimMat = Palette.GetUnlit("AlertBadgeRim", Palette.AccentGold);
-                Material bgMat = Palette.GetUnlit("AlertBadgeBg", Palette.AlertCoral);
-                Material exclamMat = Palette.GetUnlit("AlertExclam", Palette.PureWhitePreserve);
+                    Material rimMat = Palette.GetUnlit("AlertBadgeRim", Palette.AccentGold);
+                    Material bgMat = Palette.GetUnlit("AlertBadgeBg", Palette.AlertCoral);
+                    Material exclamMat = Palette.GetUnlit("AlertExclam", Palette.PureWhitePreserve);
 
-                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "DiamondRim", Vector3.zero, new Vector3(1.04f, 1.04f, 0.08f), new Vector3(0f, 0f, 45f), rimMat);
-                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "DiamondBg", Vector3.zero, new Vector3(0.90f, 0.90f, 0.10f), new Vector3(0f, 0f, 45f), bgMat);
-                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamStem", new Vector3(0f, 0.14f, -0.07f), new Vector3(0.18f, 0.44f, 0.06f), Vector3.zero, exclamMat);
-                ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamDot", new Vector3(0f, -0.24f, -0.07f), new Vector3(0.18f, 0.18f, 0.06f), Vector3.zero, exclamMat);
+                    ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "DiamondRim", Vector3.zero, new Vector3(1.04f, 1.04f, 0.08f), new Vector3(0f, 0f, 45f), rimMat);
+                    ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "DiamondBg", Vector3.zero, new Vector3(0.90f, 0.90f, 0.10f), new Vector3(0f, 0f, 45f), bgMat);
+                    ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamStem", new Vector3(0f, 0.14f, -0.07f), new Vector3(0.18f, 0.44f, 0.06f), Vector3.zero, exclamMat);
+                    ToyBuildingFactory.AddPart(_alertBadgeRoot.transform, PrimitiveType.Cube, "ExclamDot", new Vector3(0f, -0.24f, -0.07f), new Vector3(0.18f, 0.18f, 0.06f), Vector3.zero, exclamMat);
+                }
+                _alertBadgeRoot.SetActive(_isFogVisible);
+                return;
             }
 
-            _alertBadgeRoot.SetActive(_isFogVisible);
+            // BuildingAlertKind.WaitingRespawn — calm cerulean-blue hourglass medallion
+            if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(false);
+            if (_waitBadgeRoot == null)
+            {
+                _waitBadgeRoot = new GameObject("ResourceWaitBadge");
+                _waitBadgeRoot.transform.SetParent(transform, false);
+                _waitBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY, 0f);
+
+                Material rimMat = Palette.GetUnlit("AlertBadgeRim", Palette.AccentGold);
+                Material bgMat = Palette.GetUnlit("AlertWaitBg", Palette.AlertWaitBg);
+                Material frameMat = Palette.GetUnlit("AlertWaitFrame", Palette.TimberLight);
+                Material sandMat = Palette.GetUnlit("AlertWaitSand", Palette.AlertWaitSand);
+
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cylinder, "DiskRim", Vector3.zero, new Vector3(1.08f, 0.04f, 1.08f), new Vector3(90f, 0f, 0f), rimMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cylinder, "DiskBg", Vector3.zero, new Vector3(0.94f, 0.05f, 0.94f), new Vector3(90f, 0f, 0f), bgMat);
+
+                // Hourglass frame (top/bottom caps + vertical side posts)
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "TopCap", new Vector3(0f, 0.28f, -0.065f), new Vector3(0.50f, 0.07f, 0.06f), Vector3.zero, frameMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "BotCap", new Vector3(0f, -0.28f, -0.065f), new Vector3(0.50f, 0.07f, 0.06f), Vector3.zero, frameMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "PostL", new Vector3(-0.21f, 0f, -0.06f), new Vector3(0.05f, 0.56f, 0.05f), Vector3.zero, frameMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "PostR", new Vector3(0.21f, 0f, -0.06f), new Vector3(0.05f, 0.56f, 0.05f), Vector3.zero, frameMat);
+
+                // Upper & lower sand chambers meeting at the center waist
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "SandTopA", new Vector3(0f, 0.19f, -0.075f), new Vector3(0.34f, 0.09f, 0.05f), Vector3.zero, sandMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "SandTopB", new Vector3(0f, 0.10f, -0.075f), new Vector3(0.20f, 0.09f, 0.05f), Vector3.zero, sandMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "SandPinch", new Vector3(0f, 0.00f, -0.075f), new Vector3(0.07f, 0.11f, 0.05f), Vector3.zero, sandMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "SandBotB", new Vector3(0f, -0.10f, -0.075f), new Vector3(0.20f, 0.09f, 0.05f), Vector3.zero, sandMat);
+                ToyBuildingFactory.AddPart(_waitBadgeRoot.transform, PrimitiveType.Cube, "SandBotA", new Vector3(0f, -0.19f, -0.075f), new Vector3(0.34f, 0.09f, 0.05f), Vector3.zero, sandMat);
+            }
+            _waitBadgeRoot.SetActive(_isFogVisible);
         }
 
         public void SetFogVisible(bool visible)
@@ -368,10 +412,12 @@ namespace SunnySettlers.Gameplay
             {
                 if (_hpBarRoot != null) _hpBarRoot.SetActive(false);
                 if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(false);
+                if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(false);
             }
             else
             {
-                if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(HasResourceAlert);
+                if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(AlertKind == BuildingAlertKind.Exhausted);
+                if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(AlertKind == BuildingAlertKind.WaitingRespawn);
                 if (_hpBarRoot != null) _hpBarRoot.SetActive(CurrentHp < MaxHp && State == BuildingState.UnderDemolition);
             }
         }
@@ -438,6 +484,18 @@ namespace SunnySettlers.Gameplay
                 float pulse = 1f + Mathf.Sin(_animPhase * 4.2f) * 0.06f;
                 _alertBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY + bob, 0f);
                 _alertBadgeRoot.transform.localScale = Vector3.one * pulse;
+            }
+
+            if (_waitBadgeRoot != null && _waitBadgeRoot.activeSelf)
+            {
+                if (_mainCam == null) _mainCam = Camera.main;
+                if (_mainCam != null)
+                {
+                    Quaternion look = Quaternion.LookRotation(_waitBadgeRoot.transform.position - _mainCam.transform.position);
+                    _waitBadgeRoot.transform.rotation = look * Quaternion.Euler(0f, 0f, Mathf.Sin(_animPhase * 1.6f) * 6f);
+                }
+                float bob = Mathf.Sin(_animPhase * 2.2f) * 0.11f;
+                _waitBadgeRoot.transform.localPosition = new Vector3(0f, _alertBaseY + bob, 0f);
             }
 
             if (_visuals.PennantPivot != null)

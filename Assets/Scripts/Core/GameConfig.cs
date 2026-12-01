@@ -20,16 +20,16 @@ namespace SunnySettlers.Core
         public static readonly Vector3 BlueTownHallPos = new Vector3(-52f, 0f, -52f);
         public static readonly Vector3 RedTownHallPos = new Vector3(52f, 0f, 52f);
 
-        public const int StartingWood = 10;
+        public const int StartingWood = 12;
         public const int StartingStone = 6;
-        public const int StartingFood = 6;
+        public const int StartingFood = 8;
 
-        public const int StartingBlueWood = 10;
+        public const int StartingBlueWood = 12;
         public const int StartingBlueStone = 6;
-        public const int StartingBlueFood = 6;
-        public const int StartingRedWood = 10;
+        public const int StartingBlueFood = 8;
+        public const int StartingRedWood = 12;
         public const int StartingRedStone = 6;
-        public const int StartingRedFood = 6;
+        public const int StartingRedFood = 8;
 
         public const int StartingCarriers = 3;
         public const int StartingBuilders = 2;
@@ -42,10 +42,14 @@ namespace SunnySettlers.Core
         public const int MaxSoldiersPerFaction = 8;
         public const int MaxRedSoldiers = 8;
 
-        public const int SoldierTrainWoodCost = 1;
-        public const int SoldierTrainFoodCost = 3;
+        public const int SoldierTrainWoodCost = 2;
+        public const int SoldierTrainFoodCost = 4;
         public const float SoldierTrainDuration = 20.0f;
         public const float RedSoldierTrainDuration = 20.0f;
+        public const float ArmyUpkeepIntervalSeconds = 30.0f;
+
+        public static int GetArmyFoodUpkeep(int soldierCount) => soldierCount > 0 ? Mathf.CeilToInt(soldierCount * 0.5f) : 0;
+        public static int GetStorageCap(int occupiedZones) => Mathf.Min(80, 20 + Mathf.Max(1, occupiedZones) * 5);
 
         public const float SoldierMaxHp = 100f;
         public const float SoldierMinDamage = 14f;
@@ -115,7 +119,7 @@ namespace SunnySettlers.Core
             int grovePairCount = Mathf.Clamp(Mathf.RoundToInt((targetTrees - heartlandTrees * 2) / 9f), 3, 12);
             int heartlandDeer = 2;
             int neutralDeerZones = Mathf.Clamp(Mathf.RoundToInt(totalZones * 0.08f), 2, 4);
-            int fishShoals = Mathf.Clamp(Mathf.RoundToInt(totalZones * 0.08f), 2, 3);
+            int fishShoals = Mathf.Clamp(Mathf.RoundToInt(totalZones * 0.08f), 2, Mathf.Max(2, totalZones / 12));
             int fieldPairs = Mathf.Clamp(Mathf.RoundToInt(totalZones / 25f), 1, 2);
 
             return new MapResourceBudget(
@@ -266,7 +270,7 @@ namespace SunnySettlers.Core
                     Type = BuildingType.StoneQuarry,
                     DisplayName = "Stone Quarry",
                     Hotkey = "2",
-                    WoodCost = 2,
+                    WoodCost = 3,
                     StoneCost = 0,
                     FoodCost = 0,
                     FootprintRadius = 2.5f,
@@ -284,7 +288,7 @@ namespace SunnySettlers.Core
                     Type = BuildingType.HunterLodge,
                     DisplayName = "Hunter's Lodge",
                     Hotkey = "3",
-                    WoodCost = 2,
+                    WoodCost = 3,
                     StoneCost = 1,
                     FoodCost = 0,
                     FootprintRadius = 2.5f,
@@ -302,7 +306,7 @@ namespace SunnySettlers.Core
                     Type = BuildingType.Barracks,
                     DisplayName = "Barracks",
                     Hotkey = "6",
-                    WoodCost = 3,
+                    WoodCost = 4,
                     StoneCost = 2,
                     FoodCost = 0,
                     FootprintRadius = 3.0f,
@@ -310,7 +314,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 9.0f,
                     MaxHp = 220f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Trains 1 Soldier every 20s using 3 Food + 1 Wood."
+                    ShortSummary = "Trains 1 Soldier every 20s using 4 Food + 2 Wood."
                 }
             },
             {
@@ -320,7 +324,7 @@ namespace SunnySettlers.Core
                     Type = BuildingType.DefenseTower,
                     DisplayName = "Defense Tower",
                     Hotkey = "7",
-                    WoodCost = 2,
+                    WoodCost = 4,
                     StoneCost = 3,
                     FoodCost = 0,
                     FootprintRadius = 2.2f,
@@ -338,7 +342,7 @@ namespace SunnySettlers.Core
                     Type = BuildingType.Farm,
                     DisplayName = "Farm",
                     Hotkey = "4",
-                    WoodCost = 3,
+                    WoodCost = 4,
                     StoneCost = 1,
                     FoodCost = 0,
                     FootprintRadius = 2.7f,
@@ -356,7 +360,7 @@ namespace SunnySettlers.Core
                     Type = BuildingType.FishermanHut,
                     DisplayName = "Fisherman's Hut",
                     Hotkey = "5",
-                    WoodCost = 2,
+                    WoodCost = 3,
                     StoneCost = 1,
                     FoodCost = 0,
                     FootprintRadius = 2.4f,

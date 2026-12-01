@@ -23,6 +23,7 @@ namespace SunnySettlers.Gameplay
         public float MaxHealth { get; private set; }
         public BuildingInstance HomeBuilding { get; private set; }
         public AssaultOperation AssignedAssault { get; private set; }
+        public bool IsAssaultAttacker => _isAssaultAttacker;
         public bool IsInCombat => IsAlive && Type == UnitType.Soldier && _combatEnemy != null && _combatEnemy.IsAlive;
 
         private bool _isAssaultAttacker;
@@ -431,7 +432,7 @@ namespace SunnySettlers.Gameplay
                 _anim.SetAction(GatherRole == GathererRole.Woodcutter ? UnitActionAnim.ChopTree : UnitActionAnim.MineStone);
                 _jobTimer += dt;
 
-                float harvestDuration = GatherRole == GathererRole.Woodcutter ? (3.2f / forestMult) : 3.6f;
+                float harvestDuration = GatherRole == GathererRole.Woodcutter ? (5.2f / forestMult) : 3.6f;
                 if (_jobTimer >= harvestDuration)
                 {
                     if (_gatherNode.TryHarvestOne())
@@ -451,12 +452,12 @@ namespace SunnySettlers.Gameplay
             {
                 if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), walkSpeed * 0.88f, dt, UnitActionAnim.Carry))
                 {
-                    _director.DepositToKingdom(Owner, targetType, 1);
+                    int added = _director.DepositToKingdom(Owner, targetType, 1);
                     HomeBuilding.AddProducedOutput(1);
                     ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null);
-                    Color col = targetType == ResourceType.Stone ? Palette.StoneLight : Palette.AccentGold;
-                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, $"+1 {targetType}", col, 0.85f);
+                    Color col = added > 0 ? (targetType == ResourceType.Stone ? Palette.StoneLight : Palette.AccentGold) : Palette.UiParchment;
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, added > 0 ? $"+{added} {targetType}" : "Storage Full", col, 0.85f);
                     _phase = SubPhase.Idle;
                 }
             }
@@ -577,11 +578,11 @@ namespace SunnySettlers.Gameplay
             {
                 if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), GameConfig.WorkerMoveSpeed * 0.90f, dt, UnitActionAnim.Carry))
                 {
-                    _director.DepositToKingdom(Owner, ResourceType.Food, 2); // 1 deer yields +2 Food immediately
+                    int added = _director.DepositToKingdom(Owner, ResourceType.Food, 1);
                     HomeBuilding.AddProducedOutput(1);
                     ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null);
-                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.MeatCoral, 0.85f);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, added > 0 ? "+1 Food" : "Storage Full", added > 0 ? Palette.MeatCoral : Palette.UiParchment, 0.85f);
                     _phase = SubPhase.Idle;
                 }
             }
@@ -641,7 +642,7 @@ namespace SunnySettlers.Gameplay
                 _anim.SetAction(UnitActionAnim.FarmWork);
                 _jobTimer += dt;
 
-                float harvestDuration = 6.2f / farmMult;
+                float harvestDuration = 10.5f / farmMult;
                 if (_jobTimer >= harvestDuration)
                 {
                     ToyUnitFactory.SetCarriedVisual(_rig, ResourceType.Food, UnitType.Farmer);
@@ -654,11 +655,11 @@ namespace SunnySettlers.Gameplay
             {
                 if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), walkSpeed * 0.90f, dt, UnitActionAnim.Carry))
                 {
-                    _director.DepositToKingdom(Owner, ResourceType.Food, 2);
+                    int added = _director.DepositToKingdom(Owner, ResourceType.Food, 1);
                     HomeBuilding.AddProducedOutput(1);
                     ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Farmer);
-                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.WheatGold, 0.85f);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, added > 0 ? "+1 Food" : "Storage Full", added > 0 ? Palette.WheatGold : Palette.UiParchment, 0.85f);
                     _phase = SubPhase.Idle;
                 }
             }
@@ -722,7 +723,7 @@ namespace SunnySettlers.Gameplay
                 FaceTarget(_fishTarget.WaterCenter, dt);
                 _jobTimer += dt;
 
-                float waitDuration = 5.2f / fishMult;
+                float waitDuration = 9.5f / fishMult;
                 if (_fishingStage == 0)
                 {
                     _anim.SetAction(UnitActionAnim.FishCast);
@@ -758,11 +759,11 @@ namespace SunnySettlers.Gameplay
             {
                 if (MoveTowards(HomeBuilding.GetFrontEntryPoint(), walkSpeed * 0.90f, dt, UnitActionAnim.Carry))
                 {
-                    _director.DepositToKingdom(Owner, ResourceType.Food, 2);
+                    int added = _director.DepositToKingdom(Owner, ResourceType.Food, 1);
                     HomeBuilding.AddProducedOutput(1);
                     ToyAudioManager.Instance?.PlayPickupBlip(HomeBuilding.transform.position);
                     ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Fisherman);
-                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, "+2 Food", Palette.FishSilverBlue, 0.85f);
+                    FloatingFeedback.SpawnText(HomeBuilding.transform.position + Vector3.up * 1.7f, added > 0 ? "+1 Food" : "Storage Full", added > 0 ? Palette.FishSilverBlue : Palette.UiParchment, 0.85f);
                     _phase = SubPhase.Idle;
                 }
             }
@@ -846,11 +847,17 @@ namespace SunnySettlers.Gameplay
                 AssignedAssault = null;
             }
 
-            // Acquire nearby enemy soldier to fight
+            if (AssignedAssault != null && _combatEnemy != null && _combatEnemy.AssignedAssault != AssignedAssault)
+            {
+                _combatEnemy = null;
+            }
+
+            // Acquire nearby enemy soldier to fight (assaults strictly fight locked roster opponents; idle patrols ignore active assault soldiers)
             if (_combatEnemy == null || !_combatEnemy.IsAlive)
             {
-                float searchRange = AssignedAssault != null ? 16f : 10f;
-                _combatEnemy = _director.FindNearestEnemySoldier(Owner, transform.position, searchRange);
+                _combatEnemy = AssignedAssault != null
+                    ? _director.FindNearestAssaultOpponent(this, 18f)
+                    : _director.FindNearestEnemySoldier(Owner, transform.position, 10f, true);
             }
 
             if (_combatEnemy != null && _combatEnemy.IsAlive)
@@ -882,8 +889,8 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            // Gentle out-of-combat healing inside friendly territory
-            if (Health < MaxHealth && _director.Territory.GetOwnerAt(transform.position) == Owner)
+            // Gentle out-of-combat healing inside friendly territory (paused while army is unfed)
+            if (Health < MaxHealth && _director.IsFactionArmyFed(Owner) && _director.Territory.GetOwnerAt(transform.position) == Owner)
             {
                 Health = Mathf.Min(MaxHealth, Health + GameConfig.SoldierFriendlyZoneRegenPerSec * dt);
             }
