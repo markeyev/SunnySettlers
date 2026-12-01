@@ -376,17 +376,7 @@ namespace SunnySettlers.Gameplay
                 building.ActiveAssault.CancelByOwner();
             }
 
-            // Release any specialist unit bound solely to this removed hut
-            for (int i = Units.Count - 1; i >= 0; i--)
-            {
-                SettlerUnit u = Units[i];
-                if (u != null && u.HomeBuilding == building &&
-                    (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter || u.Type == UnitType.Farmer || u.Type == UnitType.Fisherman || u.Type == UnitType.Pathfinder))
-                {
-                    Destroy(u.gameObject);
-                    Units.RemoveAt(i);
-                }
-            }
+            ReleaseSpecialistUnitsForBuilding(building);
 
             bool wasTower = building.Type == BuildingType.DefenseTower;
             string name = building.Spec.DisplayName;
@@ -416,6 +406,22 @@ namespace SunnySettlers.Gameplay
             Territory.Recalculate(Buildings, ActiveAssaults);
         }
 
+        private void ReleaseSpecialistUnitsForBuilding(BuildingInstance building)
+        {
+            if (building == null) return;
+            for (int i = Units.Count - 1; i >= 0; i--)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.HomeBuilding == building &&
+                    (u.Type == UnitType.Gatherer || u.Type == UnitType.Hunter || u.Type == UnitType.Farmer || u.Type == UnitType.Fisherman || u.Type == UnitType.Pathfinder))
+                {
+                    FloatingFeedback.SpawnBurst(u.transform.position + Vector3.up * 0.5f, Palette.SmokeSoft, 6, 2.2f, 0.14f);
+                    Destroy(u.gameObject);
+                    Units.RemoveAt(i);
+                }
+            }
+        }
+
         private void CheckTerritoryCaptureAfterTower(BuildingInstance newTower)
         {
             if (_matchEnded) return;
@@ -427,19 +433,22 @@ namespace SunnySettlers.Gameplay
             {
                 BuildingInstance other = Buildings[i];
                 if (other == null || other.IsDestroyed || other.Owner != enemy) continue;
-                if (other.State != BuildingState.Complete) continue;
                 if (Territory.WorldToZone(other.transform.position) != claimedZone) continue;
 
                 if (other.Type == BuildingType.TownHall)
                 {
+                    ReleaseSpecialistUnitsForBuilding(other);
                     other.DestroyBuilding(true);
+                    Buildings.RemoveAt(i);
                     EndMatch(newTower.Owner == Faction.Blue);
                     return;
                 }
                 else
                 {
                     FloatingFeedback.SpawnText(other.transform.position + Vector3.up * 2f, "Captured!", Palette.GetFactionColor(newTower.Owner, true), 1f);
+                    ReleaseSpecialistUnitsForBuilding(other);
                     other.DestroyBuilding(true);
+                    Buildings.RemoveAt(i);
                     needsRecalc = true;
                 }
             }

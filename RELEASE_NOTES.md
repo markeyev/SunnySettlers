@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.18.1 (2026-12-01)
+### Zone Capture Border & Worker Fixes + Performance Optimization
+- **Fixed Stale Red Zone Borders & Triangle Accumulation (`TerritorySystem.cs`)**:
+  - Detached and deactivated old `_borderVisualRoot` children immediately before calling `Destroy(...)` in `RebuildBorderMarkers()` so deferred-destroy border meshes from prior frames are never re-merged by `ProceduralMeshCombiner.CombineStaticHierarchy`—ensuring captured zones switch cleanly to Blue borders and total border triangles stay bounded (`3,792` tris across all `25` zones even after `35+` rebuilds).
+  - Replaced high-poly border post `Cylinder` and finial `Sphere` primitives with compact low-poly `Cube` posts and rotated diamond finials (~97% fewer border vertices).
+- **Fixed Orphaned Enemy Workers on Zone Capture (`SettlementDirector.cs`)**:
+  - Extracted `ReleaseSpecialistUnitsForBuilding` and invoked it across both `TryDemolishBuilding` and `CheckTerritoryCaptureAfterTower`, releasing bound enemy specialist workers (`Gatherer`, `Hunter`, `Farmer`, `Fisherman`, `Pathfinder`) with a smoke puff and clearing any unfinished enemy buildings/blueprints inside newly captured zones.
+- **Rendering & CPU Optimizations (`FogOfWarSystem.cs`, `DioramaWorldBuilder.cs`, `BuildPlacementController.cs`, `SettlerUnit.cs`, `BuildingInstance.cs`)**:
+  - Tuned `CreateFogCloudTileMesh` (`n = 13`, `13` cumulus puffs, `4 × 8` dome resolution) and replaced high-poly sphere primitives on meadow flower blooms and shrub berries with rotated faceted cubes.
+  - Cached UI `PointerEventData` / `RaycastResult` lists and replaced `Physics.RaycastAll` with `Physics.RaycastNonAlloc` in `BuildPlacementController`, disabled `ToyUnitAnimator` updates on fog-hidden units (`SettlerUnit.SetFogVisible`), and short-circuited `BuildingInstance.Update()` for fogged buildings.
+
 ## v0.18.0 (2026-12-01)
 ### Siege Defender Lock, Two-Tier Building Alerts & Late-Game Economy Balance
 - **Locked Assault Defender Rosters (`AssaultOperation.cs`, `SettlementDirector.cs`, `SettlerUnit.cs`)**:

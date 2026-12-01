@@ -296,13 +296,13 @@ namespace SunnySettlers.World
         /// </summary>
         private static Mesh CreateFogCloudTileMesh(float zoneSize, float skirtWidth, float baseHeight, float puffAmp)
         {
-            const int n = 19;
+            const int n = 13;
             float h = zoneSize * 0.5f;
             float outer = h + skirtWidth;
 
-            var verts = new List<Vector3>(n * n + 960);
-            var uvs = new List<Vector2>(n * n + 960);
-            var tris = new List<int>((n - 1) * (n - 1) * 6 + 1800);
+            var verts = new List<Vector3>(n * n + 520);
+            var uvs = new List<Vector2>(n * n + 520);
+            var tris = new List<int>((n - 1) * (n - 1) * 6 + 960);
 
             for (int iz = 0; iz < n; iz++)
             {
@@ -362,23 +362,19 @@ namespace SunnySettlers.World
             // Sculpted cumulus cloud pillows distributed across the canopy and perimeter shoulders
             Vector4[] puffs =
             {
-                new Vector4( 0.0f,  0.0f, 5.4f, 2.35f),
-                new Vector4(-5.8f, -4.6f, 4.5f, 2.05f),
-                new Vector4( 5.6f, -5.2f, 4.7f, 2.15f),
-                new Vector4(-5.2f,  5.7f, 4.6f, 2.10f),
-                new Vector4( 5.9f,  5.1f, 4.4f, 2.00f),
-                new Vector4(-10.2f, -3.2f, 3.8f, 1.55f),
-                new Vector4(-10.0f,  5.2f, 3.5f, 1.50f),
-                new Vector4( 10.1f, -4.8f, 3.7f, 1.55f),
-                new Vector4( 10.3f,  3.8f, 3.6f, 1.50f),
-                new Vector4(-3.8f, -10.1f, 3.7f, 1.55f),
-                new Vector4( 4.9f, -10.2f, 3.6f, 1.50f),
-                new Vector4(-4.6f,  10.3f, 3.8f, 1.55f),
-                new Vector4( 4.1f,  10.0f, 3.5f, 1.50f),
-                new Vector4(-9.6f,  -9.5f, 3.2f, 1.35f),
-                new Vector4( 9.5f,  -9.7f, 3.3f, 1.35f),
-                new Vector4(-9.7f,   9.6f, 3.2f, 1.35f),
-                new Vector4( 9.6f,   9.4f, 3.3f, 1.35f)
+                new Vector4( 0.0f,  0.0f, 5.8f, 2.35f),
+                new Vector4(-5.8f, -4.8f, 4.8f, 2.05f),
+                new Vector4( 5.6f, -5.2f, 4.9f, 2.15f),
+                new Vector4(-5.2f,  5.7f, 4.8f, 2.10f),
+                new Vector4( 5.9f,  5.1f, 4.6f, 2.00f),
+                new Vector4(-9.8f,  0.2f, 4.1f, 1.55f),
+                new Vector4( 9.8f, -0.4f, 4.1f, 1.55f),
+                new Vector4( 0.3f, -9.8f, 4.1f, 1.55f),
+                new Vector4(-0.4f,  9.8f, 4.1f, 1.55f),
+                new Vector4(-9.5f, -9.4f, 3.6f, 1.40f),
+                new Vector4( 9.4f, -9.6f, 3.6f, 1.40f),
+                new Vector4(-9.6f,  9.5f, 3.6f, 1.40f),
+                new Vector4( 9.5f,  9.3f, 3.6f, 1.40f)
             };
 
             for (int p = 0; p < puffs.Length; p++)
@@ -404,8 +400,8 @@ namespace SunnySettlers.World
             float radiusXZ,
             float heightY)
         {
-            const int rings = 5;
-            const int segs = 12;
+            const int rings = 4;
+            const int segs = 8;
             int baseIdx = verts.Count;
 
             for (int r = 0; r <= rings; r++)

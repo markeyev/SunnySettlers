@@ -37,6 +37,8 @@ namespace SunnySettlers.Gameplay
         private int _selectedFrame = -1;
         private Vector2? _pointerOverride;
         private readonly RaycastHit[] _hoverHitBuffer = new RaycastHit[16];
+        private PointerEventData _uiPointerData;
+        private readonly System.Collections.Generic.List<RaycastResult> _uiRaycastResults = new System.Collections.Generic.List<RaycastResult>(8);
 
         public void SetPointerOverride(Vector2? screenPos) => _pointerOverride = screenPos;
 
@@ -517,14 +519,15 @@ namespace SunnySettlers.Gameplay
 
             Ray ray = _cam.ScreenPointToRay(screenPos);
             BuildingInstance target = null;
-            RaycastHit[] hits = Physics.RaycastAll(ray, 300f);
+            int hitCount = Physics.RaycastNonAlloc(ray, _hoverHitBuffer, 300f);
             float bestHitDist = float.MaxValue;
-            for (int i = 0; i < hits.Length; i++)
+            for (int i = 0; i < hitCount; i++)
             {
-                BuildingInstance b = hits[i].collider != null ? hits[i].collider.GetComponentInParent<BuildingInstance>() : null;
-                if (b != null && !b.IsDestroyed && hits[i].distance < bestHitDist)
+                RaycastHit hit = _hoverHitBuffer[i];
+                BuildingInstance b = hit.collider != null ? hit.collider.GetComponentInParent<BuildingInstance>() : null;
+                if (b != null && !b.IsDestroyed && hit.distance < bestHitDist)
                 {
-                    bestHitDist = hits[i].distance;
+                    bestHitDist = hit.distance;
                     target = b;
                 }
             }
@@ -697,10 +700,11 @@ namespace SunnySettlers.Gameplay
         {
             var es = EventSystem.current;
             if (es == null) return false;
-            var ped = new PointerEventData(es) { position = screenPos };
-            var results = new System.Collections.Generic.List<RaycastResult>();
-            es.RaycastAll(ped, results);
-            return results.Count > 0;
+            if (_uiPointerData == null) _uiPointerData = new PointerEventData(es);
+            _uiPointerData.position = screenPos;
+            _uiRaycastResults.Clear();
+            es.RaycastAll(_uiPointerData, _uiRaycastResults);
+            return _uiRaycastResults.Count > 0;
         }
 
         private void HandleHotkeys()

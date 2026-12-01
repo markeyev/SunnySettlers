@@ -467,7 +467,7 @@ namespace SunnySettlers.Gameplay
 
         private void Update()
         {
-            if (_visuals == null || IsDestroyed) return;
+            if (!_isFogVisible || _visuals == null || IsDestroyed) return;
             _animPhase += Time.deltaTime;
 
             if (_hpBarRoot != null && _hpBarRoot.activeSelf)

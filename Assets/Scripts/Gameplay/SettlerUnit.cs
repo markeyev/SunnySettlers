@@ -147,6 +147,10 @@ namespace SunnySettlers.Gameplay
             {
                 _rig.Root.gameObject.SetActive(visible);
             }
+            if (_anim != null && _anim.enabled != visible)
+            {
+                _anim.enabled = visible;
+            }
         }
 
         private void Die()

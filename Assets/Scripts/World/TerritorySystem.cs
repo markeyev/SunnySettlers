@@ -457,9 +457,14 @@ namespace SunnySettlers.World
         {
             if (_borderVisualRoot == null) return;
             ProceduralMeshCombiner.DestroyOwnedMeshes(_ownedBorderMeshes);
+            // Detach and deactivate immediately because Destroy() is deferred until end-of-frame;
+            // otherwise CombineStaticHierarchy would re-merge previous frames' stale border meshes.
             for (int i = _borderVisualRoot.childCount - 1; i >= 0; i--)
             {
-                Destroy(_borderVisualRoot.GetChild(i).gameObject);
+                Transform oldChild = _borderVisualRoot.GetChild(i);
+                oldChild.SetParent(null, false);
+                oldChild.gameObject.SetActive(false);
+                Destroy(oldChild.gameObject);
             }
 
             Material blueBand = Palette.GetUnlit("BlueBorder", Palette.TeamBlue);
@@ -513,8 +518,9 @@ namespace SunnySettlers.World
             for (int p = -1; p <= 1; p++)
             {
                 Vector3 offset = alongX ? new Vector3(p * 8f, 0f, 0f) : new Vector3(0f, 0f, p * 8f);
-                ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cylinder, "BorderPost", centerPos + offset + Vector3.up * 0.28f, new Vector3(0.18f, 0.30f, 0.18f), Vector3.zero, postMat);
-                GameObject cap = ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Sphere, "BorderCap", centerPos + offset + Vector3.up * 0.62f, Vector3.one * 0.24f, Vector3.zero, bandMat);
+                GameObject post = ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cube, "BorderPost", centerPos + offset + Vector3.up * 0.28f, new Vector3(0.16f, 0.56f, 0.16f), Vector3.zero, postMat);
+                ProceduralMeshCombiner.SetShadowMode(post, UnityEngine.Rendering.ShadowCastingMode.Off, true);
+                GameObject cap = ToyBuildingFactory.AddPart(_borderVisualRoot, PrimitiveType.Cube, "BorderCap", centerPos + offset + Vector3.up * 0.62f, Vector3.one * 0.22f, new Vector3(45f, 45f, 0f), bandMat);
                 ProceduralMeshCombiner.SetShadowMode(cap, UnityEngine.Rendering.ShadowCastingMode.Off, true);
             }
         }

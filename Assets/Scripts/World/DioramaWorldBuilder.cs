@@ -1071,7 +1071,7 @@ namespace SunnySettlers.World
             {
                 Vector3 off = new Vector3(Random.Range(-0.95f, 0.95f), 0f, Random.Range(-0.95f, 0.95f));
                 Material bloom = f % 3 == 0 ? pink : (f % 3 == 1 ? yellow : lavender);
-                ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(parent, PrimitiveType.Sphere, "Bloom", pos + off + Vector3.up * 0.16f, Vector3.one * 0.16f, Vector3.zero, bloom), ShadowCastingMode.Off, false);
+                ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(parent, PrimitiveType.Cube, "Bloom", pos + off + Vector3.up * 0.16f, Vector3.one * 0.14f, new Vector3(35f, f * 72f, 25f), bloom), ShadowCastingMode.Off, false);
             }
         }
 
@@ -1280,8 +1280,8 @@ namespace SunnySettlers.World
                     shrub.rotation = Quaternion.Euler(0f, decorCount * 47f, 0f);
                     ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubA", ToyTerrainMeshFactory.CreateCanopyClusterMesh(900 + (decorCount % 6), 0.48f, 0.38f, 0.46f, 0.26f), Vector3.up * 0.24f, Quaternion.identity, bushMat);
                     ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubB", ToyTerrainMeshFactory.CreateCanopyClusterMesh(950 + (decorCount % 6), 0.34f, 0.28f, 0.34f, 0.26f), new Vector3(0.28f, 0.18f, 0.18f), Quaternion.Euler(0f, 60f, 0f), bushDeepMat);
-                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.09f, Vector3.zero, capMat), ShadowCastingMode.Off, false);
-                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Sphere, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.08f, Vector3.zero, capMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Cube, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.08f, new Vector3(35f, 45f, 0f), capMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Cube, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.075f, new Vector3(35f, 45f, 0f), capMat), ShadowCastingMode.Off, false);
                 }
                 else if (kind == 1)
                 {
