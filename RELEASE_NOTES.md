@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.19.0 (2026-12-02)
+### Organic 180°-Symmetric Island, Voronoi Zones & 3D Rolling Hills
+- **Random 180° Point-Symmetric Organic Coastline (`IslandTopology.cs`, `ToyTerrainMeshFactory.cs`)**:
+  - Replaced the flat square plinth island with a seeded organic coastal contour spanning bays and peninsulas (`~50m–80m` radii) around a rotated SW–NE battle axis using even Fourier harmonics so `r(theta + pi) == r(theta)` gives Blue and Red an identical coastline, beach shelf, shoals, and offshore islets.
+- **25 Irregular Mirrored Voronoi Polygon Zones (`IslandTopology.cs`, `TerritorySystem.cs`, `FogOfWarSystem.cs`)**:
+  - Replaced the `5×5` square grid with `25` irregular Lloyd-relaxed Voronoi cells (`Site[4-x, 4-y] == -Site[x, y]`), guaranteeing exact `180°` Blue/Red parity across polygon areas, neighbor adjacency graphs, and BFS hop distances from both Town Halls (`BlueTownHallPos`, `RedTownHallPos`).
+  - Rebuilt zone territory borders as hill-draped polygonal frontier strips/posts (`AddVoronoiPolygonBorders`), and built per-zone polygonal cumulus Fog of War clouds (`CreatePolygonFogTileMesh`) with Voronoi neighbor scouting and shared-edge Pathfinder vantage points.
+- **Sculpted 3D Relief, Building Plinths & Grounding (`DioramaWorldBuilder.cs`, `ToyBuildingFactory.cs`, `BuildPlacementController.cs`, `SettlerUnit.cs`, `WildlifeAgent.cs`, `FertileFieldNode.cs`, `SettlementDirector.cs`, `EnemyAIController.cs`, `DioramaCameraController.cs`, `MAP_GENERATION_BALANCE.md`)**:
+  - Sculpted 3-submesh 3D rolling hill terrain (meadow grass, highland olive grass, sandy coast/banks) paired with terrain `MeshCollider` picking, curved bridge arches (`SampleWalkHeight`), gentle buildable zone centroid terraces (`25 / 25` buildable zones), `28°` slope validation, and tapered stone/earth hillside plinth skirts so buildings sit naturally on slopes without floating.
+  - Preserved strict `180°` Blue/Red resource parity across all rocky highlands, stone deposits, forests, deer, and wheat fields, plus balanced `5` river bridges and full settler/wildlife terrain grounding.
+
 ## v0.18.1 (2026-12-01)
 ### Zone Capture Border & Worker Fixes + Performance Optimization
 - **Fixed Stale Red Zone Borders & Triangle Accumulation (`TerritorySystem.cs`)**:

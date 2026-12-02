@@ -321,12 +321,22 @@ namespace SunnySettlers.Gameplay
                 new Vector3(d, 0f, d),
                 new Vector3(-d, 0f, d)
             };
-            return transform.position + offsets[Mathf.Abs(index) % offsets.Length];
+            Vector3 pt = transform.position + offsets[Mathf.Abs(index) % offsets.Length];
+            if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
+            {
+                pt.y = SettlementDirector.Instance.World.SampleHeight(pt.x, pt.z);
+            }
+            return pt;
         }
 
         public Vector3 GetFrontEntryPoint()
         {
-            return transform.position + new Vector3(0f, 0f, -(Spec.FootprintRadius + 0.9f));
+            Vector3 pt = transform.position + new Vector3(0f, 0f, -(Spec.FootprintRadius + 0.9f));
+            if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
+            {
+                pt.y = SettlementDirector.Instance.World.SampleHeight(pt.x, pt.z);
+            }
+            return pt;
         }
 
         public void SetResourceAlert(bool active, string reason = "")

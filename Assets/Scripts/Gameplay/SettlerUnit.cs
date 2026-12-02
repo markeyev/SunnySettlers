@@ -528,7 +528,7 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
-                float dist = Vector3.Distance(transform.position, _huntTarget.transform.position);
+                float dist = PlanarDist(transform.position, _huntTarget.transform.position);
                 if (dist <= GameConfig.HunterStalkRange)
                 {
                     _phase = SubPhase.PerformAction;
@@ -869,7 +869,7 @@ namespace SunnySettlers.Gameplay
                 Vector3 midCombat = Vector3.Lerp(transform.position, _combatEnemy.transform.position, 0.5f);
                 _director.NotifyCombatEvent(midCombat);
 
-                float dist = Vector3.Distance(transform.position, _combatEnemy.transform.position);
+                float dist = PlanarDist(transform.position, _combatEnemy.transform.position);
                 if (dist > GameConfig.SoldierReach)
                 {
                     MoveTowards(_combatEnemy.transform.position, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
@@ -921,7 +921,7 @@ namespace SunnySettlers.Gameplay
                     if (toUnit.sqrMagnitude < 0.01f) toUnit = Quaternion.Euler(0f, (_unitSeed % 6) * 60f, 0f) * Vector3.forward;
                     Vector3 attackPos = siegeTarget.transform.position + toUnit.normalized * standOff;
 
-                    if (Vector3.Distance(transform.position, siegeTarget.transform.position) > standOff + 0.8f)
+                    if (PlanarDist(transform.position, siegeTarget.transform.position) > standOff + 0.8f)
                     {
                         MoveTowards(attackPos, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
                     }
@@ -1006,6 +1006,13 @@ namespace SunnySettlers.Gameplay
             }
         }
 
+        private static float PlanarDist(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         private bool MoveTowards(Vector3 target, float speed, float dt, UnitActionAnim moveAnim)
         {
             Vector3 toFinal = target - transform.position;
@@ -1072,15 +1079,16 @@ namespace SunnySettlers.Gameplay
             steer.Normalize();
 
             Vector3 nextPos = transform.position + steer * (speed * dt);
-            nextPos.x = Mathf.Clamp(nextPos.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
-            nextPos.z = Mathf.Clamp(nextPos.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
             if (world != null)
             {
+                nextPos = world.ClampInsidePlayableIsland(nextPos, 1.4f);
                 nextPos = world.ClampOutOfRiverWater(nextPos, mySide);
-                nextPos.y = world.IsOnBridge(nextPos, out float deckY, out _) ? deckY : 0f;
+                nextPos.y = world.SampleWalkHeight(nextPos.x, nextPos.z);
             }
             else
             {
+                nextPos.x = Mathf.Clamp(nextPos.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                nextPos.z = Mathf.Clamp(nextPos.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
                 nextPos.y = 0f;
             }
 
@@ -1100,7 +1108,7 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            if (Vector3.Distance(transform.position, _moveTarget) < 0.5f || _moveTarget == Vector3.zero)
+            if (PlanarDist(transform.position, _moveTarget) < 0.5f || _moveTarget == Vector3.zero)
             {
                 DioramaWorldBuilder world = _director != null ? _director.World : null;
                 float anchorSide = world != null ? world.GetRiverSignedDistance(anchor) : 0f;
@@ -1110,12 +1118,18 @@ namespace SunnySettlers.Gameplay
                 {
                     Vector2 rnd = Random.insideUnitCircle * radius;
                     Vector3 cand = anchor + new Vector3(rnd.x, 0f, rnd.y);
-                    cand.x = Mathf.Clamp(cand.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
-                    cand.z = Mathf.Clamp(cand.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
                     if (world != null)
                     {
+                        cand = world.ClampInsidePlayableIsland(cand, 1.6f);
                         cand = world.ClampOutOfRiverWater(cand, anchorSide);
                         if (Mathf.Abs(anchorSide) > 0.1f && world.GetRiverSignedDistance(cand) * anchorSide < 0f) continue;
+                        cand.y = world.SampleWalkHeight(cand.x, cand.z);
+                    }
+                    else
+                    {
+                        cand.x = Mathf.Clamp(cand.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                        cand.z = Mathf.Clamp(cand.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
+                        cand.y = 0f;
                     }
                     _moveTarget = cand;
                     break;

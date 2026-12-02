@@ -40,6 +40,38 @@ namespace SunnySettlers.Gameplay
         private PointerEventData _uiPointerData;
         private readonly System.Collections.Generic.List<RaycastResult> _uiRaycastResults = new System.Collections.Generic.List<RaycastResult>(8);
 
+        private bool TryRaycastGround(Ray ray, out Vector3 hitPos)
+        {
+            World.DioramaWorldBuilder world = _director != null ? _director.World : null;
+            GameObject groundObj = world != null ? world.GroundObject : null;
+            if (groundObj != null)
+            {
+                MeshCollider mc = groundObj.GetComponent<MeshCollider>();
+                if (mc != null && mc.Raycast(ray, out RaycastHit hit, 420f))
+                {
+                    hitPos = hit.point;
+                    return true;
+                }
+            }
+
+            if (_groundPlane.Raycast(ray, out float enter))
+            {
+                hitPos = ray.GetPoint(enter);
+                hitPos.y = world != null ? world.SampleHeight(hitPos.x, hitPos.z) : 0f;
+                return true;
+            }
+
+            hitPos = Vector3.zero;
+            return false;
+        }
+
+        private static float PlanarDist(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         public void SetPointerOverride(Vector2? screenPos) => _pointerOverride = screenPos;
 
         public void Initialize(SettlementDirector director)
@@ -282,16 +314,14 @@ namespace SunnySettlers.Gameplay
             }
 
             // Ground-plane proximity fallback so edges of buildings, stones, fish shoals & fields inspect smoothly
-            if (hoveredBuilding == null && hoveredStone == null && hoveredFish == null && hoveredField == null && _groundPlane.Raycast(ray, out float enter))
+            if (hoveredBuilding == null && hoveredStone == null && hoveredFish == null && hoveredField == null && TryRaycastGround(ray, out Vector3 hitPos))
             {
-                Vector3 hitPos = ray.GetPoint(enter);
-                hitPos.y = 0f;
                 float bestProx = float.MaxValue;
                 for (int i = 0; i < _director.Buildings.Count; i++)
                 {
                     BuildingInstance b = _director.Buildings[i];
                     if (b == null || b.IsDestroyed) continue;
-                    float d = Vector3.Distance(hitPos, b.transform.position);
+                    float d = PlanarDist(hitPos, b.transform.position);
                     if (d <= b.Spec.FootprintRadius + 0.6f && d < bestProx)
                     {
                         bestProx = d;
@@ -306,7 +336,7 @@ namespace SunnySettlers.Gameplay
                     {
                         World.ResourceNode rn = nodes[i];
                         if (rn == null || rn.Type != ResourceType.Stone) continue;
-                        float d = Vector3.Distance(hitPos, rn.transform.position);
+                        float d = PlanarDist(hitPos, rn.transform.position);
                         if (d <= 1.65f && d < bestStoneProx)
                         {
                             bestStoneProx = d;
@@ -322,7 +352,7 @@ namespace SunnySettlers.Gameplay
                         {
                             World.FertileFieldNode ff = fields[i];
                             if (ff == null) continue;
-                            float d = Vector3.Distance(hitPos, ff.Center);
+                            float d = PlanarDist(hitPos, ff.Center);
                             if (d <= ff.Radius + 0.4f && d < bestFieldProx)
                             {
                                 bestFieldProx = d;
@@ -338,7 +368,7 @@ namespace SunnySettlers.Gameplay
                             {
                                 World.FishShoalNode fs = shoals[i];
                                 if (fs == null) continue;
-                                float d = Vector3.Distance(hitPos, fs.WaterCenter);
+                                float d = PlanarDist(hitPos, fs.WaterCenter);
                                 if (d <= 2.6f && d < bestFishProx)
                                 {
                                     bestFishProx = d;
@@ -366,9 +396,8 @@ namespace SunnySettlers.Gameplay
             {
                 PopulateFishInspect(hoveredFish);
             }
-            else if (_director.Fog != null && _groundPlane.Raycast(ray, out float fogEnter))
+            else if (_director.Fog != null && TryRaycastGround(ray, out Vector3 groundPt))
             {
-                Vector3 groundPt = ray.GetPoint(fogEnter);
                 if (_director.Territory.IsInsidePlayableZones(groundPt))
                 {
                     Vector2Int z = _director.Territory.WorldToZone(groundPt);
@@ -532,15 +561,14 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (target == null && _groundPlane.Raycast(ray, out float enter))
+            if (target == null && TryRaycastGround(ray, out Vector3 hitPos))
             {
-                Vector3 hitPos = ray.GetPoint(enter);
                 float bestProx = float.MaxValue;
                 for (int i = 0; i < _director.Buildings.Count; i++)
                 {
                     BuildingInstance b = _director.Buildings[i];
                     if (b == null || b.IsDestroyed) continue;
-                    float d = Vector3.Distance(hitPos, b.transform.position);
+                    float d = PlanarDist(hitPos, b.transform.position);
                     if (d <= b.Spec.FootprintRadius + 1.0f && d < bestProx)
                     {
                         bestProx = d;
@@ -610,14 +638,11 @@ namespace SunnySettlers.Gameplay
             }
 
             Ray ray = _cam.ScreenPointToRay(screenPos);
-            if (!_groundPlane.Raycast(ray, out float enter))
+            if (!TryRaycastGround(ray, out Vector3 hitPos))
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 return false;
             }
-
-            Vector3 hitPos = ray.GetPoint(enter);
-            hitPos.y = 0f;
 
             if (_previewRoot != null)
             {

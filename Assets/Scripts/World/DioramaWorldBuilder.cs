@@ -18,15 +18,17 @@ namespace SunnySettlers.World
     }
 
     /// <summary>
-    /// Builds the 5x5 handcrafted wooden-toy diorama island featuring varied biomes,
-    /// a winding turquoise river with 5 arched wooden bridges, rocky highlands with finite
-    /// non-respawning stone deposits (16-30 per rocky zone), outlying coastal islets,
-    /// animated sailboats, forest glades, meadows, and roaming toy deer.
+    /// Builds an organic 180-degree point-symmetric diorama island featuring 25 Voronoi territory zones,
+    /// 3D rolling meadow hills, sculpted river valley with 5 arched wooden bridges, rocky highland peaks,
+    /// outlying coastal islets, animated sailboats, forests, fertile fields, and roaming wildlife.
     /// </summary>
     public class DioramaWorldBuilder : MonoBehaviour
     {
         public GameObject GroundObject { get; private set; }
         public int CurrentSeed { get; private set; }
+        public IslandTopology Topology { get; private set; }
+        public Vector3 BlueTownHallPos { get; private set; }
+        public Vector3 RedTownHallPos { get; private set; }
         public Vector2Int BlueInnerRockyZone { get; private set; }
         public Vector2Int RedInnerRockyZone { get; private set; }
         public readonly List<ResourceNode> ResourceNodes = new List<ResourceNode>();
@@ -44,6 +46,8 @@ namespace SunnySettlers.World
         private Transform _oceanSurfaceTransform;
         private Transform _oceanShimmerTransform;
         private Transform _coastalFoamTransform;
+        private Mesh _terrainMesh;
+        private Mesh _coastalFoamMesh;
         private Material _riverSurfaceMat;
         private Material _riverShimmerMat;
         private Material _oceanSurfaceMat;
@@ -58,7 +62,7 @@ namespace SunnySettlers.World
         private float _seaPhase;
         private GameConfig.MapResourceBudget _budget;
 
-        // Procedural river & layout parameters per seed
+        // Procedural river & 3D symmetric heightfield parameters per seed
         private float _riverSideSign = 1f;
         private float _riverBaseLat = 8.4f;
         private float _riverAmp1 = 2.0f;
@@ -67,6 +71,8 @@ namespace SunnySettlers.World
         private float _riverAmp2 = 0.65f;
         private float _riverFreq2 = 0.11f;
         private float _riverPhase2;
+        private Vector2 _hillK1, _hillK2, _hillK3;
+        private float _hillAmp1, _hillAmp2, _hillAmp3;
 
         public void BuildWorld(int? overrideSeed = null)
         {
@@ -86,49 +92,71 @@ namespace SunnySettlers.World
             _lastSeed = seed;
             Random.InitState(CurrentSeed);
 
-            // Procedural river curve & mirrored biome selections
+            // Procedural river curve & symmetric rolling hill octave vectors
             _riverSideSign = Random.value < 0.5f ? 1f : -1f;
-            _riverBaseLat = Random.Range(7.5f, 9.6f);
-            _riverAmp1 = Random.Range(1.4f, 2.4f);
+            _riverBaseLat = Random.Range(7.4f, 9.5f);
+            _riverAmp1 = Random.Range(1.4f, 2.5f);
             _riverFreq1 = Random.Range(0.046f, 0.066f);
             _riverPhase1 = Random.Range(0f, Mathf.PI * 2f);
             _riverAmp2 = Random.Range(0.35f, 0.95f);
             _riverFreq2 = Random.Range(0.095f, 0.125f);
             _riverPhase2 = Random.Range(0f, Mathf.PI * 2f);
 
+            float hAng1 = Random.Range(0f, Mathf.PI);
+            float hAng2 = hAng1 + Random.Range(0.85f, 1.45f);
+            float hAng3 = hAng2 + Random.Range(0.75f, 1.35f);
+            _hillK1 = new Vector2(Mathf.Cos(hAng1), Mathf.Sin(hAng1)) * Random.Range(0.055f, 0.075f);
+            _hillK2 = new Vector2(Mathf.Cos(hAng2), Mathf.Sin(hAng2)) * Random.Range(0.105f, 0.135f);
+            _hillK3 = new Vector2(Mathf.Cos(hAng3), Mathf.Sin(hAng3)) * Random.Range(0.17f, 0.22f);
+            _hillAmp1 = Random.Range(0.58f, 0.78f);
+            _hillAmp2 = Random.Range(0.34f, 0.48f);
+            _hillAmp3 = Random.Range(0.16f, 0.26f);
+
+            Topology = new IslandTopology(CurrentSeed, SampleRiverLat);
             _budget = GameConfig.ComputeMapResourceBudget();
             SelectProceduralRockyZones();
+
+            // Set dynamic Town Hall placements at the symmetric Voronoi Heartland centroids
+            Vector2 blueHomeXZ = Topology.GetZoneCentroidXZ(new Vector2Int(0, 0));
+            Vector2 redHomeXZ = Topology.GetZoneCentroidXZ(new Vector2Int(4, 4));
+            float blueHomeY = SampleHeight(blueHomeXZ.x, blueHomeXZ.y);
+            float redHomeY = SampleHeight(redHomeXZ.x, redHomeXZ.y);
+            BlueTownHallPos = new Vector3(blueHomeXZ.x, blueHomeY, blueHomeXZ.y);
+            RedTownHallPos = new Vector3(redHomeXZ.x, redHomeY, redHomeXZ.y);
+            GameConfig.BlueTownHallPos = BlueTownHallPos;
+            GameConfig.RedTownHallPos = RedTownHallPos;
 
             var worldRoot = new GameObject("SunnyDioramaWorld").transform;
             worldRoot.SetParent(transform, false);
             _worldRoot = worldRoot;
 
-            // Playable meadow plateau (148m x 148m top face with BoxCollider for mouse raycasting)
-            Material grassMat = Palette.GetLit("MeadowGrass", Palette.MeadowGrass, 0.10f, 0f, "grass", null, new Vector2(30f, 30f));
-            GroundObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            GroundObject.name = "IslandMeadowGround";
-            GroundObject.transform.SetParent(worldRoot, false);
-            GroundObject.transform.position = new Vector3(0f, -0.50f, 0f);
-            GroundObject.transform.localScale = new Vector3(GameConfig.IslandHalfExtent * 2f, 1.0f, GameConfig.IslandHalfExtent * 2f);
-            Renderer groundRen = GroundObject.GetComponent<Renderer>();
-            groundRen.sharedMaterial = grassMat;
-            groundRen.shadowCastingMode = ShadowCastingMode.Off;
+            // Continuous 3D sculpted organic island mesh with meadow grass, highland grass & coastal sand submeshes
+            Material grassMat = Palette.GetLit("MeadowGrass", Palette.MeadowGrass, 0.10f, 0f, "grass", null, new Vector2(1.0f, 1.0f));
+            Material highlandMat = Palette.GetLit("HighlandGrass", Palette.HighlandGrass, 0.12f, 0f, "grass", null, new Vector2(1.0f, 1.0f));
+            Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(1.0f, 1.0f));
 
-            // Warm sandy beach apron, submerged shallow sandy shoal & deep seabed beneath translucent ocean
-            var islandStatic = new GameObject("IslandPlinthStatic").transform;
-            islandStatic.SetParent(worldRoot, false);
-            Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(22f, 22f));
-            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(islandStatic, PrimitiveType.Cube, "SandShelf", new Vector3(0f, -0.88f, 0f), new Vector3(158f, 0.65f, 158f), Vector3.zero, sandMat), ShadowCastingMode.Off, true);
-            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(islandStatic, PrimitiveType.Cube, "ShallowShoal", new Vector3(0f, -1.32f, 0f), new Vector3(178f, 0.18f, 178f), Vector3.zero, sandMat), ShadowCastingMode.Off, false);
+            _terrainMesh = ToyTerrainMeshFactory.CreateOrganicIslandTerrainMesh(
+                84,
+                96f,
+                Topology.SamplePlayableRadius,
+                Topology.SampleShoalRadius,
+                SampleHeight);
+
+            GroundObject = new GameObject("IslandMeadowGround");
+            GroundObject.transform.SetParent(worldRoot, false);
+            var groundMf = GroundObject.AddComponent<MeshFilter>();
+            groundMf.sharedMesh = _terrainMesh;
+            var groundMr = GroundObject.AddComponent<MeshRenderer>();
+            groundMr.sharedMaterials = new[] { grassMat, highlandMat, sandMat };
+            groundMr.shadowCastingMode = ShadowCastingMode.Off;
+            groundMr.receiveShadows = true;
+            var groundCol = GroundObject.AddComponent<MeshCollider>();
+            groundCol.sharedMesh = _terrainMesh;
 
             Material seabedMat = Palette.GetLit("OceanSeabed", Palette.OceanDeepRich, 0.10f, 0f);
-            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "OceanSeabed", new Vector3(0f, -1.72f, 0f), new Vector3(480f, 0.25f, 480f), Vector3.zero, seabedMat), ShadowCastingMode.Off, false);
+            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "OceanSeabed", new Vector3(0f, -1.78f, 0f), new Vector3(480f, 0.25f, 480f), Vector3.zero, seabedMat), ShadowCastingMode.Off, false);
 
-            Material rimWood = Palette.GetLit("DioramaBoxWood", Palette.TimberDark, 0.28f, 0f, "wood");
-            ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(worldRoot, PrimitiveType.Cube, "DioramaPlinth", new Vector3(0f, -3.6f, 0f), new Vector3(162f, 4.8f, 162f), Vector3.zero, rimWood), ShadowCastingMode.Off, false);
-            ProceduralMeshCombiner.CombineStaticHierarchy(islandStatic);
-
-            // Layered animated translucent ocean surface + caustic shimmer + coastal surf foam
+            // Layered animated translucent ocean surface + caustic shimmer + organic coastal surf foam
             _oceanSurfaceMat = Palette.GetTransparent("OceanSurface", new Color(0.12f, 0.48f, 0.62f, 0.84f), 0.92f, "water_surface", null, 0);
             Mesh oceanMesh = ToyTerrainMeshFactory.CreateWaterPlaneMesh(480f, 480f, 32, 32, 28f);
             _oceanSurfaceTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "OceanSurface", oceanMesh, new Vector3(0f, -1.04f, 0f), Quaternion.identity, _oceanSurfaceMat).transform;
@@ -140,8 +168,8 @@ namespace SunnySettlers.World
             ProceduralMeshCombiner.SetShadowMode(_oceanShimmerTransform.gameObject, ShadowCastingMode.Off, false);
 
             _coastalFoamMat = Palette.GetTransparent("CoastalFoam", new Color(0.96f, 0.99f, 1.0f, 0.62f), 0.45f, "water_foam", null, 2);
-            Mesh foamMesh = ToyTerrainMeshFactory.CreateCoastalFoamMesh(80.3f, 2.8f, 0.02f, 32);
-            _coastalFoamTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "CoastalFoam", foamMesh, new Vector3(0f, -0.97f, 0f), Quaternion.identity, _coastalFoamMat).transform;
+            _coastalFoamMesh = ToyTerrainMeshFactory.CreateOrganicCoastalFoamMesh(ang => Topology.SampleBeachRadius(ang) + 2.2f, 2.8f, 0.02f, 112);
+            _coastalFoamTransform = ToyTerrainMeshFactory.CreateMeshObject(worldRoot, "CoastalFoam", _coastalFoamMesh, new Vector3(0f, -0.97f, 0f), Quaternion.identity, _coastalFoamMat).transform;
             ProceduralMeshCombiner.SetShadowMode(_coastalFoamTransform.gameObject, ShadowCastingMode.Off, false);
 
             BuildCoastalCovesAndIslets(worldRoot, sandMat);
@@ -155,8 +183,30 @@ namespace SunnySettlers.World
             BuildWildlife(worldRoot);
         }
 
+        private void OnDestroy()
+        {
+            DestroyProceduralWorldMeshes();
+        }
+
+        private void DestroyProceduralWorldMeshes()
+        {
+            if (_terrainMesh != null)
+            {
+                if (Application.isPlaying) Destroy(_terrainMesh);
+                else DestroyImmediate(_terrainMesh);
+                _terrainMesh = null;
+            }
+            if (_coastalFoamMesh != null)
+            {
+                if (Application.isPlaying) Destroy(_coastalFoamMesh);
+                else DestroyImmediate(_coastalFoamMesh);
+                _coastalFoamMesh = null;
+            }
+        }
+
         private void ClearWorldState()
         {
+            DestroyProceduralWorldMeshes();
             if (_worldRoot != null)
             {
                 _worldRoot.name = "OldDioramaWorld";
@@ -190,12 +240,40 @@ namespace SunnySettlers.World
         private void SelectProceduralRockyZones()
         {
             _rockyNeutralZones.Clear();
-            // Resource scarcity: only 2 mirrored neutral pairs + Center Peak (7 rocky zones total incl. Heartlands)
-            Vector2Int[] flankOptions = { new Vector2Int(1, 1), new Vector2Int(0, 2), new Vector2Int(2, 0), new Vector2Int(1, 0), new Vector2Int(0, 1) };
-            Vector2Int[] frontierOptions = { new Vector2Int(2, 1), new Vector2Int(1, 2), new Vector2Int(0, 3), new Vector2Int(3, 0) };
+            var centerCoord = new Vector2Int(2, 2);
+            var flankCandidates = new List<Vector2Int>();
+            var frontierCandidates = new List<Vector2Int>();
 
-            Vector2Int flank = flankOptions[Random.Range(0, flankOptions.Length)];
-            Vector2Int frontier = frontierOptions[Random.Range(0, frontierOptions.Length)];
+            foreach (Vector2Int z in Topology.AllZoneCoords)
+            {
+                if (z == centerCoord || z == new Vector2Int(0, 0) || z == new Vector2Int(4, 4)) continue;
+                if (z.x + z.y >= 4) continue; // strict Blue logical half
+
+                int hopB = Topology.GetHopFromBlue(z);
+                if (hopB == 1) flankCandidates.Add(z);
+                if (Topology.AreNeighbors(z, centerCoord)) frontierCandidates.Add(z);
+            }
+
+            Vector2Int flank = flankCandidates.Count > 0
+                ? flankCandidates[Random.Range(0, flankCandidates.Count)]
+                : new Vector2Int(1, 0);
+
+            Vector2Int frontier = default;
+            bool foundFrontier = false;
+            for (int i = 0; i < frontierCandidates.Count; i++)
+            {
+                Vector2Int cand = frontierCandidates[(i + Random.Range(0, frontierCandidates.Count)) % frontierCandidates.Count];
+                if (cand != flank)
+                {
+                    frontier = cand;
+                    foundFrontier = true;
+                    break;
+                }
+            }
+            if (!foundFrontier)
+            {
+                frontier = flankCandidates.Count > 1 ? flankCandidates[1] : new Vector2Int(2, 1);
+            }
 
             BlueInnerRockyZone = flank;
             RedInnerRockyZone = MirrorZone(flank);
@@ -204,7 +282,7 @@ namespace SunnySettlers.World
             _rockyNeutralZones.Add(MirrorZone(flank));
             _rockyNeutralZones.Add(frontier);
             _rockyNeutralZones.Add(MirrorZone(frontier));
-            _rockyNeutralZones.Add(new Vector2Int(2, 2));
+            _rockyNeutralZones.Add(centerCoord);
         }
 
         private static Vector2Int MirrorZone(Vector2Int z) => new Vector2Int(GameConfig.ZoneGridCount - 1 - z.x, GameConfig.ZoneGridCount - 1 - z.y);
@@ -257,7 +335,13 @@ namespace SunnySettlers.World
             }
         }
 
-        private static readonly Vector3 RiverPerp = new Vector3(0.70710678f, 0f, 0.70710678f);
+        private Vector3 RiverPerpVec => Topology != null
+            ? new Vector3(Topology.AxisDir.x, 0f, Topology.AxisDir.y)
+            : new Vector3(0.70710678f, 0f, 0.70710678f);
+
+        private Vector3 RiverDirVec => Topology != null
+            ? new Vector3(Topology.RiverDir.x, 0f, Topology.RiverDir.y)
+            : new Vector3(0.70710678f, 0f, -0.70710678f);
 
         private float SampleRiverLat(float s)
         {
@@ -269,10 +353,168 @@ namespace SunnySettlers.World
 
         public float GetRiverSignedDistance(Vector3 pos)
         {
+            if (Topology != null)
+            {
+                return Topology.GetRiverSignedDistance(new Vector2(pos.x, pos.z), SampleRiverLat);
+            }
             float s = (pos.x - pos.z) * 0.5f;
             float u = (pos.x + pos.z) * 0.70710678f;
-            float riverU = SampleRiverLat(s);
-            return u - riverU;
+            return u - SampleRiverLat(s);
+        }
+
+        private float SampleWavePlusRockyHeight(Vector2 p)
+        {
+            // Strictly even cosine harmonics => h(-x, -z) == h(x, z)
+            float hWave = Mathf.Cos(Vector2.Dot(p, _hillK1)) * _hillAmp1
+                + Mathf.Cos(Vector2.Dot(p, _hillK2)) * _hillAmp2
+                + Mathf.Cos(Vector2.Dot(p, _hillK3)) * _hillAmp3;
+            float y = 1.48f + hWave;
+
+            // Symmetric elevation bumps on the 5 rocky neutral highland zones
+            for (int i = 0; i < _rockyNeutralZones.Count; i++)
+            {
+                Vector2Int rz = _rockyNeutralZones[i];
+                Vector2 c = Topology.GetZoneCentroidXZ(rz);
+                float dSq = (p - c).sqrMagnitude;
+                float boost = (rz.x == 2 && rz.y == 2) ? 2.45f : 1.75f;
+                y += boost * Mathf.Exp(-dSq / (2f * 11.5f * 11.5f));
+            }
+
+            return y;
+        }
+
+        /// <summary>
+        /// Evaluates 180-degree symmetric interior rolling hill elevation (excluding river & coastal carving)
+        /// with gentle buildable terrace clearings around all 25 symmetric Voronoi zone centroids.
+        /// </summary>
+        public float SampleSymmetricLandHeight(float x, float z)
+        {
+            Vector2 p = new Vector2(x, z);
+            float y = SampleWavePlusRockyHeight(p);
+
+            // Gentle symmetric buildable terracing around every zone centroid (0..12 cover all 25 zones via +-c)
+            float bestDist = float.MaxValue;
+            Vector2 bestCent = Vector2.zero;
+            float terraceRadius = 7.2f;
+
+            for (int idx = 0; idx <= 12; idx++)
+            {
+                Vector2Int coord = new Vector2Int(idx / GameConfig.ZoneGridCount, idx % GameConfig.ZoneGridCount);
+                Vector2 c = Topology.GetZoneCentroidXZ(coord);
+                float d = idx == 12 ? p.magnitude : Mathf.Min((p - c).magnitude, (p + c).magnitude);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestCent = c;
+                }
+            }
+
+            float radius = bestCent.sqrMagnitude > 1f && (Topology.GetZoneCentroidXZ(new Vector2Int(0, 0)) - bestCent).sqrMagnitude < 1f
+                ? 10.5f
+                : terraceRadius;
+            float flatCore = radius > 8f ? 3.6f : 2.6f;
+            if (bestDist < radius)
+            {
+                float plateauY = SampleWavePlusRockyHeight(bestCent);
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((bestDist - flatCore) / (radius - flatCore)));
+                y = Mathf.Lerp(plateauY, y, t);
+            }
+
+            return y;
+        }
+
+        /// <summary>
+        /// Evaluates continuous 3D diorama island terrain elevation including rolling hills,
+        /// rocky highland peaks, carved river valley, and sloped sandy beaches down to ocean seabed.
+        /// </summary>
+        public float SampleHeight(float x, float z)
+        {
+            if (Topology == null) return 0f;
+
+            float y = SampleSymmetricLandHeight(x, z);
+
+            float r = Mathf.Sqrt(x * x + z * z);
+            float ang = r > 0.001f ? Mathf.Atan2(z, x) : 0f;
+            float playR = Topology.SamplePlayableRadius(ang);
+            float beachR = Topology.SampleBeachRadius(ang);
+            float shoalR = Topology.SampleShoalRadius(ang);
+
+            // Smooth river valley carving so river flows cleanly inside gentle banks
+            if (r < playR + 3.0f)
+            {
+                float absRiv = Mathf.Abs(GetRiverSignedDistance(new Vector3(x, 0f, z)));
+                if (absRiv < 13.8f)
+                {
+                    float bankFloor = 0.50f;
+                    float targetRivY = absRiv <= 1.95f
+                        ? -0.38f
+                        : Mathf.Lerp(-0.38f, bankFloor, Mathf.SmoothStep(0f, 1f, (absRiv - 1.95f) / 1.55f));
+                    float valleyBlend = absRiv <= 3.5f ? 0f : Mathf.SmoothStep(0f, 1f, (absRiv - 3.5f) / 10.3f);
+                    y = Mathf.Lerp(targetRivY, y, valleyBlend);
+                }
+            }
+
+            // Smooth organic shore descent across beach & underwater shoal
+            if (r > playR - 2.6f)
+            {
+                if (r <= playR)
+                {
+                    float tCoast = Mathf.SmoothStep(0f, 1f, (r - (playR - 2.6f)) / 2.6f);
+                    y = Mathf.Lerp(y, Mathf.Min(y, 0.42f), tCoast);
+                }
+                else if (r <= beachR + 2.5f)
+                {
+                    float edgeY = Mathf.Min(y, 0.42f);
+                    float tBeach = Mathf.SmoothStep(0f, 1f, (r - playR) / (beachR + 2.5f - playR));
+                    y = Mathf.Lerp(edgeY, -1.10f, tBeach);
+                }
+                else
+                {
+                    float tShoal = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((r - (beachR + 2.5f)) / Mathf.Max(1f, shoalR - (beachR + 2.5f))));
+                    y = Mathf.Lerp(-1.10f, -1.68f, tShoal);
+                }
+            }
+
+            return y;
+        }
+
+        public float SampleWalkHeight(float x, float z)
+        {
+            var pos = new Vector3(x, 0f, z);
+            if (IsOnBridge(pos, out float deckY, out _)) return deckY;
+            return SampleHeight(x, z);
+        }
+
+        public float SampleSlopeDegrees(float x, float z)
+        {
+            const float eps = 0.75f;
+            float hx0 = SampleHeight(x - eps, z);
+            float hx1 = SampleHeight(x + eps, z);
+            float hz0 = SampleHeight(x, z - eps);
+            float hz1 = SampleHeight(x, z + eps);
+            float dx = (hx1 - hx0) / (eps * 2f);
+            float dz = (hz1 - hz0) / (eps * 2f);
+            return Mathf.Atan(Mathf.Sqrt(dx * dx + dz * dz)) * Mathf.Rad2Deg;
+        }
+
+        public bool IsInsidePlayableIsland(Vector3 pos, float margin = 0f)
+        {
+            if (Topology != null) return Topology.IsInsidePlayableIsland(pos, margin);
+            return Mathf.Abs(pos.x) <= GameConfig.PlayableHalfExtent - margin && Mathf.Abs(pos.z) <= GameConfig.PlayableHalfExtent - margin;
+        }
+
+        public Vector3 ClampInsidePlayableIsland(Vector3 pos, float margin = 1.4f)
+        {
+            if (Topology != null) return Topology.ClampInsidePlayableIsland(pos, margin);
+            pos.x = Mathf.Clamp(pos.x, -GameConfig.PlayableHalfExtent + margin, GameConfig.PlayableHalfExtent - margin);
+            pos.z = Mathf.Clamp(pos.z, -GameConfig.PlayableHalfExtent + margin, GameConfig.PlayableHalfExtent - margin);
+            return pos;
+        }
+
+        private Vector3 Grounded(Vector3 pos, float yOffset = 0f)
+        {
+            pos.y = SampleHeight(pos.x, pos.z) + yOffset;
+            return pos;
         }
 
         private Vector3 KeepOnSideOfRiver(Vector3 candidate, float sideSign, float bankMargin)
@@ -280,15 +522,13 @@ namespace SunnySettlers.World
             float signed = GetRiverSignedDistance(candidate);
             if (sideSign < 0f && signed > -bankMargin)
             {
-                candidate -= RiverPerp * (signed + bankMargin);
+                candidate -= RiverPerpVec * (signed + bankMargin);
             }
             else if (sideSign > 0f && signed < bankMargin)
             {
-                candidate += RiverPerp * (bankMargin - signed);
+                candidate += RiverPerpVec * (bankMargin - signed);
             }
-            candidate.x = Mathf.Clamp(candidate.x, -GameConfig.PlayableHalfExtent + 2f, GameConfig.PlayableHalfExtent - 2f);
-            candidate.z = Mathf.Clamp(candidate.z, -GameConfig.PlayableHalfExtent + 2f, GameConfig.PlayableHalfExtent - 2f);
-            return candidate;
+            return ClampInsidePlayableIsland(candidate, 2.2f);
         }
 
         public bool IsOnBridge(Vector3 pos, out float deckY, out BridgeInfo bridgeOut)
@@ -303,7 +543,7 @@ namespace SunnySettlers.World
                 if (Mathf.Abs(along) <= b.HalfLength && Mathf.Abs(side) <= b.HalfWidth)
                 {
                     float t = Mathf.Clamp01(1f - (along * along) / (b.HalfLength * b.HalfLength));
-                    deckY = t * 0.72f;
+                    deckY = 0.36f + t * 0.44f;
                     bridgeOut = b;
                     return true;
                 }
@@ -323,10 +563,8 @@ namespace SunnySettlers.World
             if (!IsInRiverWater(candidate)) return candidate;
             float signedDist = GetRiverSignedDistance(candidate);
             float safeSigned = preferredSideSign >= 0f ? 2.45f : -2.45f;
-            candidate += RiverPerp * (safeSigned - signedDist);
-            candidate.x = Mathf.Clamp(candidate.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
-            candidate.z = Mathf.Clamp(candidate.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
-            return candidate;
+            candidate += RiverPerpVec * (safeSigned - signedDist);
+            return ClampInsidePlayableIsland(candidate, 1.4f);
         }
 
         public BridgeInfo FindBestBridge(Vector3 fromPos, Vector3 toPos)
@@ -366,7 +604,15 @@ namespace SunnySettlers.World
             return false;
         }
 
-        public static Vector2Int WorldToZoneCoord(Vector3 pos)
+        public Vector2Int WorldToZoneCoord(Vector3 pos)
+        {
+            if (Topology != null) return Topology.WorldToZone(pos);
+            int gx = Mathf.Clamp(Mathf.FloorToInt((pos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            int gz = Mathf.Clamp(Mathf.FloorToInt((pos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+            return new Vector2Int(gx, gz);
+        }
+
+        public static Vector2Int WorldToZoneCoordFallback(Vector3 pos)
         {
             int gx = Mathf.Clamp(Mathf.FloorToInt((pos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
             int gz = Mathf.Clamp(Mathf.FloorToInt((pos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
@@ -375,15 +621,9 @@ namespace SunnySettlers.World
 
         public bool HasRiverInZone(Vector2Int zone)
         {
-            Vector3 center = ZoneCenter(zone);
-            float bound = GameConfig.ZoneSize * 0.5f + 1.8f;
             for (int i = 0; i < _riverSamples.Count; i++)
             {
-                Vector3 p = _riverSamples[i];
-                if (Mathf.Abs(p.x - center.x) <= bound && Mathf.Abs(p.z - center.z) <= bound)
-                {
-                    return true;
-                }
+                if (WorldToZoneCoord(_riverSamples[i]) == zone) return true;
             }
             return false;
         }
@@ -492,27 +732,24 @@ namespace SunnySettlers.World
             Material trunkMat = Palette.GetLit("IsletTrunk", Palette.BarkBrown, 0.18f, 0f, "wood");
             Material patchSandMat = Palette.GetLit("CoveSand", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(3f, 3f));
 
-            // Organic sculpted sandbars and craggy coastal rocks hugging the island edges
-            Vector3[] coves =
+            // Organic sculpted sandbars and craggy coastal boulders placed strictly outside curved coastline
+            float[] coveAngles = { -2.45f, -1.05f, 0.25f, 0.88f, 2.15f, -0.42f };
+            for (int i = 0; i < coveAngles.Length; i++)
             {
-                new Vector3(-76f, -0.78f, -38f),
-                new Vector3(-76f, -0.78f, 24f),
-                new Vector3(76f, -0.78f, -26f),
-                new Vector3(76f, -0.78f, 40f),
-                new Vector3(-34f, -0.78f, 76f),
-                new Vector3(36f, -0.78f, -76f)
-            };
-            for (int i = 0; i < coves.Length; i++)
-            {
+                float ang = coveAngles[i];
+                float rCove = Topology.SampleBeachRadius(ang) - 1.2f;
+                Vector3 covePos = new Vector3(Mathf.Cos(ang) * rCove, -0.78f, Mathf.Sin(ang) * rCove);
                 Mesh coveMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(500 + i, 9.2f, 7.2f, 0.22f, -0.22f, 20);
-                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"SandCove_{i}", coveMesh, coves[i], Quaternion.Euler(0f, i * 28f, 0f), patchSandMat), ShadowCastingMode.Off, true);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"SandCove_{i}", coveMesh, covePos, Quaternion.Euler(0f, -ang * Mathf.Rad2Deg, 0f), patchSandMat), ShadowCastingMode.Off, true);
 
                 Mesh boulderMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(520 + i, 1.55f, 1.25f, 1.35f, 0.24f, 0.32f);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"CoastBoulder_{i}", boulderMesh, coves[i] + new Vector3(2.4f, 0.10f, 1.1f), Quaternion.Euler(0f, i * 37f, 0f), i % 2 == 0 ? rockLight : rockDark);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"CoastBoulder_{i}", boulderMesh, covePos + new Vector3(2.4f, 0.10f, 1.1f), Quaternion.Euler(0f, i * 37f, 0f), i % 2 == 0 ? rockLight : rockDark);
             }
 
-            // 1. Southwest Lighthouse Islet (sculpted crag & sandbar)
-            Vector3 lhPos = new Vector3(-96f, -0.65f, -84f);
+            // 1. Southwest Lighthouse Islet (outside beach shoal)
+            float lhAng = Mathf.Atan2(-Topology.AxisDir.y, -Topology.AxisDir.x) - 0.58f;
+            float lhRad = Topology.SampleShoalRadius(lhAng) + 16f;
+            Vector3 lhPos = new Vector3(Mathf.Cos(lhAng) * lhRad, -0.65f, Mathf.Sin(lhAng) * lhRad);
             Mesh lhSandMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(540, 9.2f, 8.6f, 0.56f, -0.35f, 24);
             ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, "LighthouseIsletSand", lhSandMesh, lhPos, Quaternion.identity, patchSandMat), ShadowCastingMode.Off, true);
             Mesh lhRockMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(541, 5.2f, 1.85f, 4.9f, 0.22f, 0.28f);
@@ -534,13 +771,14 @@ namespace SunnySettlers.World
             ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Sphere, "LH_Dome", lhPos + new Vector3(0f, 8.35f, 0f), new Vector3(1.9f, 1.1f, 1.9f), Vector3.zero, lhRed);
             ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cube, "LH_Dock", lhPos + new Vector3(6.5f, 0.4f, 3.0f), new Vector3(5.0f, 0.35f, 2.2f), new Vector3(0f, 22f, 0f), trunkMat);
 
-            // 2. Three additional scenic pine & rock islets in surrounding ocean
-            Vector3[] islets =
+            // 2. Three additional scenic pine & rock islets orbiting outside the coastal shoals
+            float[] isletAngles = { lhAng + Mathf.PI, lhAng + 1.55f, lhAng - 1.55f };
+            Vector3[] islets = new Vector3[3];
+            for (int i = 0; i < 3; i++)
             {
-                new Vector3(95f, -0.7f, 88f),
-                new Vector3(-92f, -0.7f, 86f),
-                new Vector3(96f, -0.7f, -88f)
-            };
+                float rIso = Topology.SampleShoalRadius(isletAngles[i]) + 15f;
+                islets[i] = new Vector3(Mathf.Cos(isletAngles[i]) * rIso, -0.7f, Mathf.Sin(isletAngles[i]) * rIso);
+            }
             Material pineDeep = Palette.GetLit("IsletPineDeep", Palette.PineDeep, 0.20f, 0f, "needles");
             Material pineMid = Palette.GetLit("IsletPineMid", Palette.PineMid, 0.22f, 0f, "needles");
             Material isletBark = Palette.GetLit("IsletBark", Palette.BarkDeep, 0.16f, 0f, "bark");
@@ -583,12 +821,13 @@ namespace SunnySettlers.World
             ProceduralMeshCombiner.CombineStaticHierarchy(coastalStatic);
 
             // 3. Miniature animated toy sailboats cruising around the island
-            Vector3[] boatSpots =
+            Vector3[] boatSpots = new Vector3[3];
+            float[] boatAngles = { lhAng + 0.72f, lhAng + Mathf.PI + 0.75f, lhAng + 2.35f };
+            for (int i = 0; i < 3; i++)
             {
-                new Vector3(-90f, -0.92f, -10f),
-                new Vector3(92f, -0.92f, 18f),
-                new Vector3(12f, -0.92f, -94f)
-            };
+                float rBoat = Topology.SampleShoalRadius(boatAngles[i]) + 14f;
+                boatSpots[i] = new Vector3(Mathf.Cos(boatAngles[i]) * rBoat, -0.92f, Mathf.Sin(boatAngles[i]) * rBoat);
+            }
             Material hullMat = Palette.GetLit("SailHull", Palette.RoofCedar, 0.3f, 0f, "wood");
             Material sailMat = Palette.GetLit("SailWhite", Palette.SailWhite, 0.25f, 0f, "cloth");
             for (int i = 0; i < boatSpots.Length; i++)
@@ -631,26 +870,27 @@ namespace SunnySettlers.World
             Material stoneMat = Palette.GetLit("BridgeStone", Palette.GraniteDark, 0.20f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
             Material stoneCapMat = Palette.GetLit("BridgeStoneCap", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
 
-            // Sample continuous procedural centerline from NW coast to SE coast, gently offset so all 25 zone centers stay open
-            Vector3 perp = RiverPerp;
+            // Sample continuous procedural centerline along rotated RiverDir across the full organic island
+            Vector3 perp = RiverPerpVec;
+            Vector3 rDirVec = RiverDirVec;
+            float span = Topology.MaxPlayableRadius + 12f;
             int segments = 96;
             Vector3[] riverPoints = new Vector3[segments + 1];
             _riverSamples.Clear();
             for (int i = 0; i <= segments; i++)
             {
                 float t = i / (float)segments;
-                float s = Mathf.Lerp(-76f, 76f, t);
+                float s = Mathf.Lerp(-span, span, t);
                 float lat = SampleRiverLat(s);
-                Vector3 pos = new Vector3(s, 0f, -s) + perp * lat;
+                Vector3 pos = rDirVec * s + perp * lat;
                 riverPoints[i] = pos;
-                if (Mathf.Abs(pos.x) <= GameConfig.PlayableHalfExtent && Mathf.Abs(pos.z) <= GameConfig.PlayableHalfExtent)
+                if (IsInsidePlayableIsland(pos, 0f))
                 {
                     _riverSamples.Add(pos);
-                }
-
-                if (i % 2 == 0 && Mathf.Abs(pos.x) <= GameConfig.PlayableHalfExtent && Mathf.Abs(pos.z) <= GameConfig.PlayableHalfExtent)
-                {
-                    BlockedLandmarks.Add(new Vector4(pos.x, pos.z, 2.5f, 1f));
+                    if (i % 2 == 0)
+                    {
+                        BlockedLandmarks.Add(new Vector4(pos.x, pos.z, 2.5f, 1f));
+                    }
                 }
             }
 
@@ -665,33 +905,35 @@ namespace SunnySettlers.World
             Mesh shimmerMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 1.92f, 0.056f, 0.020f, 0.15f);
             ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", shimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat), ShadowCastingMode.Off, false);
 
-            // 5 Handcrafted Wooden Arch Bridges placed dynamically within each corridor with >= 16m spacing
+            // 5 Handcrafted Wooden Arch Bridges placed dynamically within playable span with >= 16m spacing
             Bridges.Clear();
+            float sOuter = Mathf.Min(48f, Topology.MinPlayableRadius * 0.72f);
+            float sInner = sOuter * 0.50f;
             float[] bridgeS =
             {
-                -52f + Random.Range(-3.5f, 3.5f),
-                -26f + Random.Range(-4.0f, 4.0f),
-                Random.Range(-5.0f, 5.0f),
-                26f + Random.Range(-4.0f, 4.0f),
-                52f + Random.Range(-3.5f, 3.5f)
+                -sOuter + Random.Range(-3.0f, 3.0f),
+                -sInner + Random.Range(-3.5f, 3.5f),
+                Random.Range(-4.0f, 4.0f),
+                sInner + Random.Range(-3.5f, 3.5f),
+                sOuter + Random.Range(-3.0f, 3.0f)
             };
             for (int b = 0; b < bridgeS.Length; b++)
             {
                 float s = bridgeS[b];
                 float lat = SampleRiverLat(s);
-                Vector3 center = new Vector3(s, 0f, -s) + perp * lat;
+                Vector3 center = rDirVec * s + perp * lat;
                 float sNext = s + 1.5f;
                 float latNext = SampleRiverLat(sNext);
-                Vector3 riverDir = (new Vector3(sNext, 0f, -sNext) + perp * latNext - center).normalized;
+                Vector3 riverDir = (rDirVec * sNext + perp * latNext - center).normalized;
                 Vector3 crossDir = Vector3.Cross(Vector3.up, riverDir).normalized;
-                if (Vector3.Dot(crossDir, RiverPerp) < 0f) crossDir = -crossDir;
+                if (Vector3.Dot(crossDir, perp) < 0f) crossDir = -crossDir;
                 float crossYaw = Quaternion.LookRotation(crossDir).eulerAngles.y;
 
                 Bridges.Add(new BridgeInfo
                 {
                     Center = center,
-                    BlueBankEntry = center - crossDir * 4.2f,
-                    RedBankEntry = center + crossDir * 4.2f,
+                    BlueBankEntry = Grounded(center - crossDir * 4.2f),
+                    RedBankEntry = Grounded(center + crossDir * 4.2f),
                     CrossDir = crossDir,
                     RiverDir = riverDir,
                     HalfWidth = 1.65f,
@@ -700,7 +942,7 @@ namespace SunnySettlers.World
 
                 var bridge = new GameObject($"WoodenBridge_{b}").transform;
                 bridge.SetParent(riverRoot, false);
-                bridge.position = center;
+                bridge.position = center + Vector3.up * 0.14f;
                 bridge.rotation = Quaternion.Euler(0f, crossYaw, 0f);
 
                 // Dressed stone masonry abutments, capstones, wing-walls, corner bollards & bank boulders
@@ -803,10 +1045,15 @@ namespace SunnySettlers.World
             BridgeInfo centerBridge = Bridges[2];
             BridgeInfo eastBridge = Bridges[3];
 
-            // Main cobblestone King's Highway linking Blue & Red Heartlands via the randomized Center Bridge
+            // Main cobblestone King's Highway linking dynamic Blue & Red Heartlands via the Center Bridge
             _roadSamples.Clear();
-            float wobA = Random.Range(-3.2f, 3.2f);
-            float wobB = Random.Range(-3.2f, 3.2f);
+            float wobA = Random.Range(-3.0f, 3.0f);
+            float wobB = Random.Range(-3.0f, 3.0f);
+            Vector3 perpW = RiverPerpVec;
+            Vector3 rDirW = RiverDirVec;
+            Vector3 blueStart = BlueTownHallPos - new Vector3(0f, 0f, 3.2f);
+            Vector3 redStart = RedTownHallPos - new Vector3(0f, 0f, 3.2f);
+
             Vector3 cbBlue = centerBridge.Center - centerBridge.CrossDir * 2.95f;
             Vector3 cbBluePre = KeepOnSideOfRiver(centerBridge.Center - centerBridge.CrossDir * 6.0f, -1f, 4.4f);
             Vector3 cbRed = centerBridge.Center + centerBridge.CrossDir * 2.95f;
@@ -814,10 +1061,10 @@ namespace SunnySettlers.World
 
             Vector3[] kingsWest =
             {
-                new Vector3(-52f, 0f, -55.2f),
-                KeepOnSideOfRiver(new Vector3(-38f + wobA * 0.6f, 0f, -42f - wobA * 0.4f), -1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(-22f - wobB * 0.7f, 0f, -29f + wobB * 0.6f), -1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(new Vector3(-22f, 0f, -28f), cbBluePre, 0.55f) + new Vector3(wobA * 0.5f, 0f, -wobA * 0.5f), -1f, 4.8f),
+                blueStart,
+                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.30f) + rDirW * wobA, -1f, 4.8f),
+                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.62f) - rDirW * wobB, -1f, 4.8f),
+                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.84f) + rDirW * (wobA * 0.5f), -1f, 4.8f),
                 cbBluePre,
                 cbBlue
             };
@@ -827,90 +1074,90 @@ namespace SunnySettlers.World
             {
                 cbRed,
                 cbRedPre,
-                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, new Vector3(29f, 0f, 23f), 0.48f) + new Vector3(-wobB * 0.5f, 0f, wobB * 0.5f), 1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(29f + wobA * 0.7f, 0f, 23f - wobA * 0.6f), 1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(40f - wobB * 0.6f, 0f, 38f + wobB * 0.4f), 1f, 4.8f),
-                new Vector3(52f, 0f, 48.8f)
+                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.22f) - rDirW * (wobB * 0.5f), 1f, 4.8f),
+                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.48f) + rDirW * wobA, 1f, 4.8f),
+                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.74f) - rDirW * wobB, 1f, 4.8f),
+                redStart
             };
             CreateRoadRibbon(roadRoot, "Road_KingsHighway_East", kingsEast, 2.45f, 0.056f, 0.55f, cobbleRoadMat);
 
-            // Dynamic country dirt frontier & quarry cart tracks feeding outlying flank bridges
+            // Dynamic country dirt trails branching from Heartlands to outlying flank bridges
             Vector3 ebPre = KeepOnSideOfRiver(eastBridge.Center - eastBridge.CrossDir * 6.0f, -1f, 4.4f);
+            Vector3 blueEastMid = KeepOnSideOfRiver(Vector3.Lerp(blueStart, ebPre, 0.52f) + rDirW * Random.Range(3.5f, 7.5f), -1f, 4.8f);
             Vector3[] blueQuarry =
             {
-                new Vector3(-52f, 0f, -55.2f),
-                KeepOnSideOfRiver(new Vector3(-38f, 0f, -55.5f + Random.Range(-2f, 2f)), -1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(-22f, 0f, -54.0f + Random.Range(-2.5f, 2.5f)), -1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(-8f + wobA, 0f, -41f + wobB), -1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(new Vector3(2f, 0f, -32f), ebPre, 0.5f), -1f, 4.8f),
+                blueStart,
+                KeepOnSideOfRiver(Vector3.Lerp(blueStart, blueEastMid, 0.48f), -1f, 4.8f),
+                blueEastMid,
+                KeepOnSideOfRiver(Vector3.Lerp(blueEastMid, ebPre, 0.52f), -1f, 4.8f),
                 ebPre,
                 eastBridge.Center - eastBridge.CrossDir * 2.95f
             };
             CreateRoadRibbon(roadRoot, "Road_BlueQuarry", blueQuarry, 1.80f, 0.040f, 0.48f, dirtRoadMat);
 
             Vector3 wbPre = KeepOnSideOfRiver(westBridge.Center - westBridge.CrossDir * 6.0f, -1f, 4.4f);
+            Vector3 blueWestMid = KeepOnSideOfRiver(Vector3.Lerp(blueStart, wbPre, 0.52f) - rDirW * Random.Range(3.5f, 7.5f), -1f, 4.8f);
             Vector3[] blueForest =
             {
-                new Vector3(-52f, 0f, -55.2f),
-                KeepOnSideOfRiver(new Vector3(-56f + Random.Range(-2f, 2f), 0f, -40f), -1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(-55.5f + Random.Range(-2.5f, 2.5f), 0f, -24f), -1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(-54.5f + wobB, 0f, -1f + wobA), -1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(new Vector3(-42f, 0f, 15f), wbPre, 0.5f), -1f, 4.8f),
+                blueStart,
+                KeepOnSideOfRiver(Vector3.Lerp(blueStart, blueWestMid, 0.48f), -1f, 4.8f),
+                blueWestMid,
+                KeepOnSideOfRiver(Vector3.Lerp(blueWestMid, wbPre, 0.52f), -1f, 4.8f),
                 wbPre,
                 westBridge.Center - westBridge.CrossDir * 2.95f
             };
             CreateRoadRibbon(roadRoot, "Road_BlueForest", blueForest, 1.80f, 0.040f, 0.48f, dirtRoadMat);
 
             Vector3 wbRedPre = KeepOnSideOfRiver(westBridge.Center + westBridge.CrossDir * 6.0f, 1f, 4.4f);
+            Vector3 redWestMid = KeepOnSideOfRiver(Vector3.Lerp(redStart, wbRedPre, 0.52f) - rDirW * Random.Range(3.5f, 7.5f), 1f, 4.8f);
             Vector3[] redQuarry =
             {
-                new Vector3(52f, 0f, 48.8f),
-                KeepOnSideOfRiver(new Vector3(38f, 0f, 54.5f + Random.Range(-2f, 2f)), 1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(22f, 0f, 54.0f + Random.Range(-2.5f, 2.5f)), 1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(8f - wobA, 0f, 42f - wobB), 1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(new Vector3(-3f, 0f, 34f), wbRedPre, 0.5f), 1f, 4.8f),
+                redStart,
+                KeepOnSideOfRiver(Vector3.Lerp(redStart, redWestMid, 0.48f), 1f, 4.8f),
+                redWestMid,
+                KeepOnSideOfRiver(Vector3.Lerp(redWestMid, wbRedPre, 0.52f), 1f, 4.8f),
                 wbRedPre,
                 westBridge.Center + westBridge.CrossDir * 2.95f
             };
             CreateRoadRibbon(roadRoot, "Road_RedQuarry", redQuarry, 1.80f, 0.040f, 0.48f, dirtRoadMat);
 
             Vector3 ebRedPre = KeepOnSideOfRiver(eastBridge.Center + eastBridge.CrossDir * 6.0f, 1f, 4.4f);
+            Vector3 redEastMid = KeepOnSideOfRiver(Vector3.Lerp(redStart, ebRedPre, 0.52f) + rDirW * Random.Range(3.5f, 7.5f), 1f, 4.8f);
             Vector3[] redForest =
             {
-                new Vector3(52f, 0f, 48.8f),
-                KeepOnSideOfRiver(new Vector3(56f + Random.Range(-2f, 2f), 0f, 38f), 1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(55.5f + Random.Range(-2.5f, 2.5f), 0f, 24f), 1f, 4.8f),
-                KeepOnSideOfRiver(new Vector3(54.5f - wobB, 0f, -1f - wobA), 1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(new Vector3(42f, 0f, -13f), ebRedPre, 0.5f), 1f, 4.8f),
+                redStart,
+                KeepOnSideOfRiver(Vector3.Lerp(redStart, redEastMid, 0.48f), 1f, 4.8f),
+                redEastMid,
+                KeepOnSideOfRiver(Vector3.Lerp(redEastMid, ebRedPre, 0.52f), 1f, 4.8f),
                 ebRedPre,
                 eastBridge.Center + eastBridge.CrossDir * 2.95f
             };
             CreateRoadRibbon(roadRoot, "Road_RedForest", redForest, 1.80f, 0.040f, 0.48f, dirtRoadMat);
 
-            // Organic cobblestone plazas under Blue & Red Town Hall approaches
+            // Organic cobblestone plazas under Blue & Red Town Hall approaches (grounded on rolling terrain)
             Mesh bluePlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(310, 4.6f, 3.8f, 0.046f, -0.02f, 20);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "BlueTownPlaza", bluePlaza, GameConfig.BlueTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "BlueTownPlaza", bluePlaza, Grounded(BlueTownHallPos + new Vector3(0f, 0f, -1.6f)), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
             Mesh redPlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(311, 4.6f, 3.8f, 0.046f, -0.02f, 20);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "RedTownPlaza", redPlaza, GameConfig.RedTownHallPos + new Vector3(0f, 0f, -1.6f), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "RedTownPlaza", redPlaza, Grounded(RedTownHallPos + new Vector3(0f, 0f, -1.6f)), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
 
-            // Handcrafted roadside milestones & wooden signposts
-            AddRoadSignpost(roadRoot, new Vector3(-20.5f, 0f, -30.2f), 38f, signWood, signBoard, cliffMid);
-            AddRoadSignpost(roadRoot, new Vector3(31.0f, 0f, 21.2f), -142f, signWood, signBoard, cliffMid);
+            // Handcrafted roadside milestones & wooden signposts along active highway
+            Vector3 signA = KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.65f) - rDirW * 2.4f, -1f, 5.0f);
+            Vector3 signB = KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.35f) + rDirW * 2.4f, 1f, 5.0f);
+            AddRoadSignpost(roadRoot, Grounded(signA), 38f, signWood, signBoard, cliffMid);
+            AddRoadSignpost(roadRoot, Grounded(signB), -142f, signWood, signBoard, cliffMid);
             Vector3[] milestones =
             {
-                new Vector3(-36.5f, 0f, -43.5f),
-                new Vector3(0.5f, 0f, 1.2f),
-                new Vector3(38.5f, 0f, 39.5f),
-                new Vector3(-22f, 0f, -55.8f),
-                new Vector3(22f, 0f, 55.8f)
+                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.34f) + rDirW * 2.0f, -1f, 4.6f),
+                Grounded(centerBridge.Center + centerBridge.RiverDir * 3.8f + centerBridge.CrossDir * 4.5f),
+                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.68f) - rDirW * 2.0f, 1f, 4.6f)
             };
             for (int m = 0; m < milestones.Length; m++)
             {
                 Mesh stonePost = ToyTerrainMeshFactory.CreateFacetedRockMesh(320 + m, 0.22f, 0.56f, 0.20f, 0.22f, 0.25f);
-                ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"RoadMilestone_{m}", stonePost, milestones[m], Quaternion.Euler(0f, m * 42f, 0f), m % 2 == 0 ? cliffMid : cliffSand);
+                ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"RoadMilestone_{m}", stonePost, Grounded(milestones[m]), Quaternion.Euler(0f, m * 42f, 0f), m % 2 == 0 ? cliffMid : cliffSand);
             }
 
-            // Sculpted organic Rocky Highland plateaus & craggy multi-peak granite cliffs on all neutral rocky zones
+            // Sculpted craggy multi-peak granite cliffs on all neutral rocky Voronoi zones
             Vector2Int[] rockyZones = GetRockyNeutralZones();
             for (int i = 0; i < rockyZones.Length; i++)
             {
@@ -918,31 +1165,38 @@ namespace SunnySettlers.World
                 Vector3 c = ZoneCenter(z);
                 int zSeed = 100 + z.x * 13 + z.y * 29;
 
-                Mesh apronMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(zSeed, 11.4f, 9.6f, 0.024f, -0.025f, 24);
-                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"HighlandApron_{z.x}_{z.y}", apronMesh, c, Quaternion.Euler(0f, i * 37f, 0f), highlandMat), ShadowCastingMode.Off, true);
-
-                Mesh shelfMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(zSeed + 7, 5.8f, 4.6f, 0.042f, -0.022f, 20);
-                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"LimestoneShelf_{z.x}_{z.y}", shelfMesh, c + new Vector3(2f, 0f, -2f), Quaternion.Euler(0f, i * 29f, 0f), cliffSand), ShadowCastingMode.Off, true);
-
-                // Craggy rocky cliff formation tucked cleanly into a safe corner away from zone center, river, and roads
+                // Pick cliff spot tucked cleanly toward outer corner inside Voronoi polygon away from center, river & roads
                 int cornerShift = Random.Range(0, 4);
-                Vector3[] cornerCandidates =
+                Vector3 cliffPos = Topology.ClampInsideZone(c + new Vector3(9.5f, 0f, 9.5f), z, 3.8f);
+                bool foundCliff = false;
+                for (int k = 0; k < 12; k++)
                 {
-                    c + new Vector3(8.6f, 0f, 8.6f),
-                    c + new Vector3(-8.6f, 0f, -8.6f),
-                    c + new Vector3(-8.6f, 0f, 8.6f),
-                    c + new Vector3(8.6f, 0f, -8.6f)
-                };
-                Vector3 cliffPos = cornerCandidates[cornerShift];
-                for (int k = 0; k < cornerCandidates.Length; k++)
-                {
-                    Vector3 cand = cornerCandidates[(k + cornerShift) % cornerCandidates.Length];
-                    if (!IsNearRiver(cand, 5.4f) && !IsNearRoad(cand, 4.4f))
+                    float ang = ((k + cornerShift) / 12f) * Mathf.PI * 2f;
+                    Vector3 cand = c + new Vector3(Mathf.Cos(ang) * 10.5f, 0f, Mathf.Sin(ang) * 10.5f);
+                    cand = Topology.ClampInsideZone(cand, z, 3.6f);
+                    if (PlanarDist(c, cand) < 7.5f) continue;
+                    if (!IsNearRiver(cand, 5.0f) && !IsNearRoad(cand, 4.2f) && IsInsidePlayableIsland(cand, 3.8f))
                     {
                         cliffPos = cand;
+                        foundCliff = true;
                         break;
                     }
                 }
+                if (!foundCliff)
+                {
+                    for (int k = 0; k < 12; k++)
+                    {
+                        float ang = ((k + cornerShift) / 12f) * Mathf.PI * 2f;
+                        Vector3 cand = Topology.ClampInsideZone(c + new Vector3(Mathf.Cos(ang) * 8.2f, 0f, Mathf.Sin(ang) * 8.2f), z, 3.2f);
+                        if (PlanarDist(c, cand) < 6.2f) continue;
+                        if (!IsNearRiver(cand, 3.6f) && IsInsidePlayableIsland(cand, 3.2f))
+                        {
+                            cliffPos = cand;
+                            break;
+                        }
+                    }
+                }
+                cliffPos.y = SampleHeight(cliffPos.x, cliffPos.z) - 0.24f;
 
                 float scaleH = z == new Vector2Int(2, 2) ? 1.32f : 1.0f;
                 var mound = new GameObject($"RockyCliff_{z.x}_{z.y}").transform;
@@ -953,24 +1207,26 @@ namespace SunnySettlers.World
                 ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffPeakMain", mainPeak, Vector3.zero, Quaternion.Euler(0f, i * 31f, 0f), cliffDark);
 
                 Mesh shoulderW = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 2, 1.75f, 2.05f * scaleH, 1.55f, 0.24f, 0.32f);
-                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffShoulderW", shoulderW, new Vector3(-1.35f, 0f, 0.55f), Quaternion.Euler(4f, i * 53f, -5f), cliffMid);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffShoulderW", shoulderW, new Vector3(-1.35f, -0.10f, 0.55f), Quaternion.Euler(4f, i * 53f, -5f), cliffMid);
 
                 Mesh shoulderE = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 3, 1.60f, 1.75f * scaleH, 1.48f, 0.24f, 0.30f);
-                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffShoulderE", shoulderE, new Vector3(1.28f, 0f, -0.62f), Quaternion.Euler(-4f, i * 19f, 6f), cliffSand);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffShoulderE", shoulderE, new Vector3(1.28f, -0.10f, -0.62f), Quaternion.Euler(-4f, i * 19f, 6f), cliffSand);
 
                 Mesh buttressN = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 4, 1.40f, 1.22f * scaleH, 1.32f, 0.26f, 0.33f);
-                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffMossButtress", buttressN, new Vector3(-0.35f, 0f, -1.45f), Quaternion.Euler(0f, 72f + i * 17f, 0f), cliffMoss);
+                ToyTerrainMeshFactory.CreateMeshObject(mound, "CliffMossButtress", buttressN, new Vector3(-0.35f, -0.12f, -1.45f), Quaternion.Euler(0f, 72f + i * 17f, 0f), cliffMoss);
 
                 for (int sc = 0; sc < 5; sc++)
                 {
                     float ang = (sc / 5f) * Mathf.PI * 2f + i * 0.4f;
                     float dist = 2.15f + (sc % 2) * 0.55f;
                     Mesh scree = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 20 + sc, 0.58f, 0.44f, 0.50f, 0.26f, 0.34f);
+                    Vector3 screeOff = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
+                    screeOff.y = SampleHeight(cliffPos.x + screeOff.x, cliffPos.z + screeOff.z) - cliffPos.y - 0.08f;
                     ToyTerrainMeshFactory.CreateMeshObject(
                         mound,
                         $"TalusBoulder_{sc}",
                         scree,
-                        new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist),
+                        screeOff,
                         Quaternion.Euler(0f, sc * 64f, 0f),
                         sc % 2 == 0 ? cliffMid : cliffDark);
                 }
@@ -978,12 +1234,15 @@ namespace SunnySettlers.World
                 BlockedLandmarks.Add(new Vector4(cliffPos.x, cliffPos.z, 3.8f, 2f));
             }
 
-            // Organic undulating meadow patches & wildflower clusters (no circular polka-dot pads)
+            // Organic undulating meadow patches & wildflower clusters grounded across 3D terrain
+            float rSpan = Topology.MaxPlayableRadius - 4f;
             for (int i = 0; i < 42; i++)
             {
-                Vector3 pos = new Vector3(Random.Range(-61f, 61f), 0f, Random.Range(-61f, 61f));
-                if (Vector3.Distance(pos, GameConfig.BlueTownHallPos) < 9f || Vector3.Distance(pos, GameConfig.RedTownHallPos) < 9f) continue;
-                if (IsNearRiver(pos, 3.8f)) continue;
+                Vector3 pos = new Vector3(Random.Range(-rSpan, rSpan), 0f, Random.Range(-rSpan, rSpan));
+                if (!IsInsidePlayableIsland(pos, 3.5f)) continue;
+                if (Vector3.Distance(pos, BlueTownHallPos) < 9f || Vector3.Distance(pos, RedTownHallPos) < 9f) continue;
+                if (IsNearRiver(pos, 4.2f)) continue;
+                pos.y = SampleHeight(pos.x, pos.z) + 0.01f;
 
                 float r = Random.Range(2.4f, 4.8f);
                 Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(700 + (i % 10), r, r * 0.84f, 0.022f, -0.02f, 18);
@@ -991,7 +1250,7 @@ namespace SunnySettlers.World
 
                 if (i % 2 == 0)
                 {
-                    AddFlowerCluster(roadRoot, pos + new Vector3(Random.Range(-1.8f, 1.8f), 0.02f, Random.Range(-1.8f, 1.8f)));
+                    AddFlowerCluster(roadRoot, Grounded(pos + new Vector3(Random.Range(-1.8f, 1.8f), 0f, Random.Range(-1.8f, 1.8f)), 0.02f));
                 }
             }
 
@@ -1009,18 +1268,34 @@ namespace SunnySettlers.World
                 for (int r = 0; r < rowCount; r++)
                 {
                     Vector3 c = verts[r * 5 + 2];
-                    if (IsOnBridge(c, out _, out _) || !IsInRiverWater(c)) continue;
+                    if (IsOnBridge(c, out float deckY, out _))
+                    {
+                        for (int k = 0; k < 5; k++)
+                        {
+                            verts[r * 5 + k].y += deckY;
+                        }
+                        continue;
+                    }
+                    if (IsInRiverWater(c))
+                    {
+                        Vector3 nudged = KeepOnSideOfRiver(c, bridgeSideSign, 3.2f);
+                        Vector3 shift = nudged - c;
+                        shift.y = 0f;
+                        for (int k = 0; k < 5; k++)
+                        {
+                            verts[r * 5 + k] += shift;
+                        }
+                    }
 
-                    // Nudge any curving non-bridge sample cleanly onto dry riverbank away from water
-                    Vector3 nudged = KeepOnSideOfRiver(c, bridgeSideSign, 3.2f);
-                    Vector3 shift = nudged - c;
-                    shift.y = 0f;
+                    // Drape all 5 cross-section vertices directly onto 3D rolling terrain height
                     for (int k = 0; k < 5; k++)
                     {
-                        verts[r * 5 + k] += shift;
+                        Vector3 wk = verts[r * 5 + k];
+                        verts[r * 5 + k].y += SampleHeight(wk.x, wk.z);
                     }
                 }
                 mesh.vertices = verts;
+                mesh.RecalculateNormals();
                 mesh.RecalculateBounds();
             }
 
@@ -1132,21 +1407,42 @@ namespace SunnySettlers.World
             int placed = 0;
             for (int k = 0; k < candidates.Count && placed < nodeAmounts.Length; k++)
             {
-                Vector3 pos = center + candidates[k] + new Vector3(Random.Range(-1.0f, 1.0f), 0f, Random.Range(-1.0f, 1.0f));
+                Vector3 pos = Topology.ClampInsideZone(center + candidates[k] + new Vector3(Random.Range(-1.0f, 1.0f), 0f, Random.Range(-1.0f, 1.0f)), zone, 3.0f);
                 if (!IsSpotClearForNode(pos, 3.6f) || IsNearRoad(pos, 2.1f)) continue;
-                SpawnStone(parent, pos, nodeAmounts[placed]);
+                SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
                 placed++;
             }
 
-            // Ring fallback guarantees every planned stone node always spawns on valid dry ground
-            for (int ring = 0; ring < 36 && placed < nodeAmounts.Length; ring++)
+            // Ring fallback guarantees every planned stone node always spawns on valid dry ground inside polygon
+            for (int ring = 0; ring < 48 && placed < nodeAmounts.Length; ring++)
             {
-                float ang = (ring / 18f) * Mathf.PI * 2f + Random.Range(-0.15f, 0.15f);
-                float rad = 5.4f + (ring / 18) * 3.6f;
-                Vector3 pos = center + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
-                if (!IsSpotClearForNode(pos, 3.4f)) continue;
-                SpawnStone(parent, pos, nodeAmounts[placed]);
+                float ang = (ring / 16f) * Mathf.PI * 2f + Random.Range(-0.15f, 0.15f);
+                float rad = 4.6f + (ring / 16) * 3.8f;
+                Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad), zone, 2.4f);
+                if (!IsSpotClearForNode(pos, 2.6f)) continue;
+                SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
                 placed++;
+            }
+
+            // Relaxed emergency fallback so exact zone stone budget is never truncated on irregular coastal cells
+            for (int ring = 0; ring < 72 && placed < nodeAmounts.Length; ring++)
+            {
+                float ang = (ring / 24f) * Mathf.PI * 2f;
+                float rad = 4.0f + (ring / 24) * 4.0f;
+                Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad), zone, 2.0f);
+                if (!IsInsidePlayableIsland(pos, 1.8f) || IsNearRiver(pos, 1.4f)) continue;
+                SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
+                placed++;
+            }
+
+            if (placed < nodeAmounts.Length)
+            {
+                Vector3 fallbackPos = Topology.ClampInsideZone(KeepOnSideOfRiver(center + new Vector3(4.2f, 0f, -4.2f), zone.x + zone.y < 4 ? -1f : 1f, 3.2f), zone, 1.8f);
+                while (placed < nodeAmounts.Length)
+                {
+                    SpawnStone(parent, Grounded(fallbackPos + new Vector3(placed * 1.4f, 0f, 0f)), nodeAmounts[placed]);
+                    placed++;
+                }
             }
         }
 
@@ -1159,42 +1455,44 @@ namespace SunnySettlers.World
             int blueStarter = 0;
             int starterAttempts = 0;
             int targetStarterTrees = Mathf.Max(2, _budget.HeartlandTrees);
-            while (blueStarter < targetStarterTrees && starterAttempts < 80)
+            Vector2Int blueHomeCoord = new Vector2Int(0, 0);
+            while (blueStarter < targetStarterTrees && starterAttempts < 100)
             {
                 starterAttempts++;
                 float ang = (blueStarter / (float)targetStarterTrees) * Mathf.PI * 2f + Random.Range(-0.35f, 0.35f);
-                float rad = Random.Range(7.9f, 11.2f);
+                float rad = Random.Range(7.8f, 11.5f);
                 Vector3 off = new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
-                Vector3 bluePos = GameConfig.BlueTownHallPos + off;
-                Vector3 redPos = GameConfig.RedTownHallPos - off;
+                Vector3 bluePos = Topology.ClampInsideZone(BlueTownHallPos + off, blueHomeCoord, 2.5f);
+                Vector3 redPos = new Vector3(-bluePos.x, 0f, -bluePos.z);
 
-                if (bluePos.x > -40.5f || bluePos.z > -40.5f) continue;
+                if (WorldToZoneCoord(bluePos) != blueHomeCoord) continue;
                 if (!IsSpotClearForNode(bluePos, 2.8f) || IsNearRoad(bluePos, 2.1f)) continue;
                 if (!IsSpotClearForNode(redPos, 2.8f) || IsNearRoad(redPos, 2.1f)) continue;
 
                 bool isPine = Random.value > 0.42f;
                 bool isAutumn = !isPine && Random.value > 0.70f;
                 float treeScale = Random.Range(0.92f, 1.22f);
-                SpawnTree(nodesRoot, bluePos, isPine, isAutumn, treeScale);
-                SpawnTree(nodesRoot, redPos, isPine, isAutumn, treeScale);
+                SpawnTree(nodesRoot, Grounded(bluePos), isPine, isAutumn, treeScale);
+                SpawnTree(nodesRoot, Grounded(redPos), isPine, isAutumn, treeScale);
                 blueStarter++;
             }
 
-            // Budget-driven mirrored forest grove pairs (~6 pairs -> ~60 trees total on 5x5; some tight lush groves vs sunny open plains)
+            // Budget-driven mirrored forest grove pairs across the organic island (~6 pairs -> ~60 trees)
             int grovePairs = 0;
             int targetGrovePairs = Mathf.Max(2, _budget.ForestGrovePairCount);
             int totalTreesPlaced = blueStarter * 2;
+            float rBound = Topology.MaxPlayableRadius - 3f;
             int attempts = 0;
-            while (grovePairs < targetGrovePairs && attempts < 260)
+            while (grovePairs < targetGrovePairs && attempts < 280)
             {
                 attempts++;
-                Vector3 centerA = new Vector3(Random.Range(-60f, 52f), 0f, Random.Range(-60f, 52f));
-                if (centerA.x + centerA.z > -10f) continue; // Keep grove cleanly on Blue half before 180-deg mirror
-                if (centerA.x < -38f && centerA.z < -38f) continue; // Keep Heartland zone exact at starter budget
-                if (!IsSpotClearForNode(centerA, 3.6f)) continue;
+                Vector3 centerA = new Vector3(Random.Range(-rBound, rBound), 0f, Random.Range(-rBound, rBound));
+                if (Vector2.Dot(new Vector2(centerA.x, centerA.z), -Topology.AxisDir) < 6.0f) continue;
+                if (WorldToZoneCoord(centerA) == blueHomeCoord) continue;
+                if (!IsInsidePlayableIsland(centerA, 3.2f) || !IsSpotClearForNode(centerA, 3.6f)) continue;
 
                 Vector3 centerB = -centerA;
-                if (!IsSpotClearForNode(centerB, 3.6f)) continue;
+                if (!IsInsidePlayableIsland(centerB, 3.2f) || !IsSpotClearForNode(centerB, 3.6f)) continue;
 
                 bool denseGrove = grovePairs < 2;
                 int groveTarget = denseGrove ? 6 : Random.Range(3, 5);
@@ -1211,10 +1509,9 @@ namespace SunnySettlers.World
                     Vector3 candA = centerA + delta;
                     Vector3 candB = centerB - delta;
 
-                    if (candA.x < -39f && candA.z < -39f) continue;
-                    if (candA.x + candA.z >= -2.5f) continue;
-                    if (Mathf.Abs(candA.x) > GameConfig.PlayableHalfExtent - 2f || Mathf.Abs(candA.z) > GameConfig.PlayableHalfExtent - 2f) continue;
-                    if (Mathf.Abs(candB.x) > GameConfig.PlayableHalfExtent - 2f || Mathf.Abs(candB.z) > GameConfig.PlayableHalfExtent - 2f) continue;
+                    if (WorldToZoneCoord(candA) == blueHomeCoord) continue;
+                    if (Vector2.Dot(new Vector2(candA.x, candA.z), -Topology.AxisDir) < 2.2f) continue;
+                    if (!IsInsidePlayableIsland(candA, 2.5f) || !IsInsidePlayableIsland(candB, 2.5f)) continue;
 
                     if (IsSpotClearForNode(candA, minSpacing) && !IsNearRoad(candA, 2.25f) &&
                         IsSpotClearForNode(candB, minSpacing) && !IsNearRoad(candB, 2.25f))
@@ -1222,8 +1519,8 @@ namespace SunnySettlers.World
                         bool isPine = Random.value > 0.40f;
                         bool isAutumn = !isPine && Random.value > 0.68f;
                         float treeScale = Random.Range(0.90f, 1.24f);
-                        SpawnTree(nodesRoot, candA, isPine, isAutumn, treeScale);
-                        SpawnTree(nodesRoot, candB, isPine, isAutumn, treeScale);
+                        SpawnTree(nodesRoot, Grounded(candA), isPine, isAutumn, treeScale);
+                        SpawnTree(nodesRoot, Grounded(candB), isPine, isAutumn, treeScale);
                         placedInGrove++;
                         totalTreesPlaced += 2;
                     }
@@ -1233,13 +1530,15 @@ namespace SunnySettlers.World
 
             // Mirrored pair top-up so every procedural seed hits the target map-size timber budget (~60 trees)
             int topUpAttempts = 0;
-            while (totalTreesPlaced < _budget.TargetTotalTrees && topUpAttempts < 160)
+            while (totalTreesPlaced < _budget.TargetTotalTrees && topUpAttempts < 180)
             {
                 topUpAttempts++;
-                Vector3 candA = new Vector3(Random.Range(-61f, 55f), 0f, Random.Range(-61f, 55f));
-                if (candA.x + candA.z >= -3.0f) continue;
-                if (candA.x < -39f && candA.z < -39f) continue;
+                Vector3 candA = new Vector3(Random.Range(-rBound, rBound), 0f, Random.Range(-rBound, rBound));
+                if (Vector2.Dot(new Vector2(candA.x, candA.z), -Topology.AxisDir) < 2.5f) continue;
+                if (WorldToZoneCoord(candA) == blueHomeCoord) continue;
+                if (!IsInsidePlayableIsland(candA, 2.5f)) continue;
                 Vector3 candB = -candA;
+                if (!IsInsidePlayableIsland(candB, 2.5f)) continue;
 
                 if (IsSpotClearForNode(candA, 2.6f) && !IsNearRoad(candA, 2.2f) &&
                     IsSpotClearForNode(candB, 2.6f) && !IsNearRoad(candB, 2.2f))
@@ -1247,8 +1546,8 @@ namespace SunnySettlers.World
                     bool isPine = Random.value > 0.40f;
                     bool isAutumn = !isPine && Random.value > 0.68f;
                     float treeScale = Random.Range(0.90f, 1.24f);
-                    SpawnTree(nodesRoot, candA, isPine, isAutumn, treeScale);
-                    SpawnTree(nodesRoot, candB, isPine, isAutumn, treeScale);
+                    SpawnTree(nodesRoot, Grounded(candA), isPine, isAutumn, treeScale);
+                    SpawnTree(nodesRoot, Grounded(candB), isPine, isAutumn, treeScale);
                     totalTreesPlaced += 2;
                 }
             }
@@ -1265,11 +1564,12 @@ namespace SunnySettlers.World
 
             int decorCount = 0;
             int decorAttempts = 0;
-            while (decorCount < 38 && decorAttempts < 200)
+            while (decorCount < 38 && decorAttempts < 240)
             {
                 decorAttempts++;
-                Vector3 p = new Vector3(Random.Range(-62f, 62f), 0f, Random.Range(-62f, 62f));
-                if (!IsSpotClearForNode(p, 2.4f) || IsNearRoad(p, 2.2f)) continue;
+                Vector3 p = new Vector3(Random.Range(-rBound, rBound), 0f, Random.Range(-rBound, rBound));
+                if (!IsInsidePlayableIsland(p, 2.0f) || !IsSpotClearForNode(p, 2.4f) || IsNearRoad(p, 2.2f)) continue;
+                p.y = SampleHeight(p.x, p.z);
 
                 int kind = decorCount % 4;
                 if (kind == 0)
@@ -1322,19 +1622,23 @@ namespace SunnySettlers.World
             int targetTufts = 1180;
             int placed = 0;
             int attempts = 0;
-            while (placed < targetTufts && attempts < 5500)
+            float grassBound = Topology.MaxPlayableRadius + 1.5f;
+            while (placed < targetTufts && attempts < 6000)
             {
                 attempts++;
-                Vector3 p = new Vector3(Random.Range(-69.5f, 69.5f), 0f, Random.Range(-69.5f, 69.5f));
-                if (Mathf.Abs(GetRiverSignedDistance(p)) < 3.15f) continue;
+                Vector3 p = new Vector3(Random.Range(-grassBound, grassBound), 0f, Random.Range(-grassBound, grassBound));
+                if (!IsInsidePlayableIsland(p, 1.2f)) continue;
+                if (Mathf.Abs(GetRiverSignedDistance(p)) < 3.25f) continue;
                 if (IsNearRoad(p, 1.75f)) continue;
-                if (Vector3.Distance(p, GameConfig.BlueTownHallPos + new Vector3(0f, 0f, -1.2f)) < 5.2f) continue;
-                if (Vector3.Distance(p, GameConfig.RedTownHallPos + new Vector3(0f, 0f, -1.2f)) < 5.2f) continue;
+                if (Vector3.Distance(p, BlueTownHallPos + new Vector3(0f, 0f, -1.2f)) < 5.2f) continue;
+                if (Vector3.Distance(p, RedTownHallPos + new Vector3(0f, 0f, -1.2f)) < 5.2f) continue;
                 if (IsBlockedByLandmark(p, 0.9f, out _)) continue;
 
                 // Natural organic meadow clumpiness (dense pastoral drifts + lighter open grass)
                 float drift = 0.5f + 0.5f * Mathf.Sin(p.x * 0.14f + Mathf.Cos(p.z * 0.12f) * 2.1f);
                 if (Random.value > 0.35f + drift * 0.65f) continue;
+
+                p.y = SampleHeight(p.x, p.z);
 
                 float sc = Random.Range(0.75f, 1.38f);
                 float yaw = Random.Range(0f, Mathf.PI * 2f);
@@ -1400,26 +1704,34 @@ namespace SunnySettlers.World
             return false;
         }
 
+        private static float PlanarDist(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         private bool IsSpotClearForNode(Vector3 pos, float minSpacing)
         {
-            if (Vector3.Distance(pos, GameConfig.BlueTownHallPos) < 7.8f) return false;
-            if (Vector3.Distance(pos, GameConfig.RedTownHallPos) < 7.8f) return false;
+            if (!IsInsidePlayableIsland(pos, 2.2f)) return false;
+            if (PlanarDist(pos, BlueTownHallPos) < 7.8f) return false;
+            if (PlanarDist(pos, RedTownHallPos) < 7.8f) return false;
             if (IsNearRiver(pos, 1.8f)) return false;
             if (IsBlockedByLandmark(pos, 1.8f, out _)) return false;
 
-            // Keep exact zone centers clear so Defense Towers and Houses snap neatly
+            // Keep exact Voronoi zone centroids clear so Defense Towers and Houses snap neatly
             for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
             {
                 for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
                 {
                     Vector3 zc = ZoneCenter(new Vector2Int(gx, gz));
-                    if (Vector3.Distance(pos, zc) < 3.4f) return false;
+                    if (PlanarDist(pos, zc) < 3.4f) return false;
                 }
             }
 
             for (int i = 0; i < ResourceNodes.Count; i++)
             {
-                if (Vector3.Distance(pos, ResourceNodes[i].transform.position) < minSpacing) return false;
+                if (PlanarDist(pos, ResourceNodes[i].transform.position) < minSpacing) return false;
             }
             return true;
         }
@@ -1431,16 +1743,18 @@ namespace SunnySettlers.World
             {
                 ResourceNode node = ResourceNodes[i];
                 if (node == null || node.Type != ResourceType.Wood) continue;
-                Vector3 pos = node.transform.position;
-                int gx = Mathf.Clamp(Mathf.FloorToInt((pos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
-                int gz = Mathf.Clamp(Mathf.FloorToInt((pos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
-                if (gx == zone.x && gz == zone.y) count++;
+                if (WorldToZoneCoord(node.transform.position) == zone) count++;
             }
             return count;
         }
 
-        private static Vector3 ZoneCenter(Vector2Int zone)
+        private Vector3 ZoneCenter(Vector2Int zone)
         {
+            if (Topology != null)
+            {
+                Vector2 c = Topology.GetZoneCentroidXZ(zone);
+                return new Vector3(c.x, SampleHeight(c.x, c.y), c.y);
+            }
             float cx = GameConfig.ZoneOrigin + (zone.x + 0.5f) * GameConfig.ZoneSize;
             float cz = GameConfig.ZoneOrigin + (zone.y + 0.5f) * GameConfig.ZoneSize;
             return new Vector3(cx, 0f, cz);
@@ -1481,10 +1795,7 @@ namespace SunnySettlers.World
                 Vector3 p = _riverSamples[i];
                 Vector2Int zone = WorldToZoneCoord(p);
                 if ((zone.x == 0 && zone.y == 0) || (zone.x == 4 && zone.y == 4)) continue;
-
-                Vector3 center = ZoneCenter(zone);
-                float halfInner = GameConfig.ZoneSize * 0.5f - 2.2f;
-                if (Mathf.Abs(p.x - center.x) > halfInner || Mathf.Abs(p.z - center.z) > halfInner) continue;
+                if (Topology.GetDistanceToZoneBorder(zone, p) < 2.2f) continue;
 
                 bool nearBridge = false;
                 for (int b = 0; b < Bridges.Count; b++)
@@ -1574,13 +1885,10 @@ namespace SunnySettlers.World
 
         private Vector3 ComputeSafeFishBankSpot(Vector3 waterCenter, Vector3 dirFromRiver, float preferredSideSign, Vector2Int zone)
         {
-            Vector3 center = ZoneCenter(zone);
-            float margin = GameConfig.ZoneSize * 0.5f - 1.6f;
             Vector3 cand = waterCenter + dirFromRiver * 2.95f;
-            cand.x = Mathf.Clamp(cand.x, center.x - margin, center.x + margin);
-            cand.z = Mathf.Clamp(cand.z, center.z - margin, center.z + margin);
+            cand = Topology.ClampInsideZone(cand, zone, 1.6f);
             cand = ClampOutOfRiverWater(cand, preferredSideSign);
-            cand.y = 0f;
+            cand.y = SampleHeight(cand.x, cand.z);
             return cand;
         }
 
@@ -1671,11 +1979,12 @@ namespace SunnySettlers.World
                 {
                     float ang = startAng + (step / 16f) * Mathf.PI * 2f;
                     Vector3 pos = center + new Vector3(Mathf.Cos(ang) * radii[ri], 0f, Mathf.Sin(ang) * radii[ri]);
-                    if (Mathf.Abs(pos.x - center.x) > GameConfig.ZoneSize * 0.5f - 4.0f) continue;
-                    if (Mathf.Abs(pos.z - center.z) > GameConfig.ZoneSize * 0.5f - 4.0f) continue;
+                    pos = Topology.ClampInsideZone(pos, zone, 3.8f);
+                    if (Topology.GetDistanceToZoneBorder(zone, pos) < 3.4f) continue;
+                    if (SampleSlopeDegrees(pos.x, pos.z) > 18f) continue;
                     if (!IsSpotClearForNode(pos, 3.6f) || IsNearRoad(pos, 3.3f)) continue;
 
-                    SpawnFertileField(root, zone, pos, ang * Mathf.Rad2Deg, seed);
+                    SpawnFertileField(root, zone, Grounded(pos), ang * Mathf.Rad2Deg, seed);
                     return true;
                 }
             }
@@ -1684,9 +1993,9 @@ namespace SunnySettlers.World
             for (int step = 0; step < 24; step++)
             {
                 float ang = startAng + (step / 24f) * Mathf.PI * 2f;
-                Vector3 pos = center + new Vector3(Mathf.Cos(ang) * 6.8f, 0f, Mathf.Sin(ang) * 6.8f);
+                Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * 6.8f, 0f, Mathf.Sin(ang) * 6.8f), zone, 3.4f);
                 if (!IsSpotClearForNode(pos, 3.3f)) continue;
-                SpawnFertileField(root, zone, pos, ang * Mathf.Rad2Deg, seed);
+                SpawnFertileField(root, zone, Grounded(pos), ang * Mathf.Rad2Deg, seed);
                 return true;
             }
             return false;
@@ -1712,8 +2021,10 @@ namespace SunnySettlers.World
             for (int i = 0; i < hDeer; i++)
             {
                 Vector3 off = new Vector3((i % 2 == 0 ? -5.5f : 5.5f) + Random.Range(-1.8f, 1.8f), 0f, (i % 2 == 0 ? 5.8f : -5.8f) + Random.Range(-1.8f, 1.8f));
-                SpawnDeer(deerRoot, GameConfig.BlueTownHallPos + off, -1f);
-                SpawnDeer(deerRoot, GameConfig.RedTownHallPos - off, 1f);
+                Vector3 pBlue = Topology.ClampInsideZone(BlueTownHallPos + off, new Vector2Int(0, 0), 2.0f);
+                Vector3 pRed = new Vector3(-pBlue.x, 0f, -pBlue.z);
+                SpawnDeer(deerRoot, pBlue, -1f);
+                SpawnDeer(deerRoot, pRed, 1f);
             }
 
             // Sparse neutral wildlife: budget-driven mirrored neutral deer zones
@@ -1754,16 +2065,21 @@ namespace SunnySettlers.World
             {
                 // Place one center-zone deer on the Blue river bank and one on the Red river bank (always 1:1 parity)
                 float lat0 = SampleRiverLat(0f);
-                Vector3 riverCenter22 = RiverPerp * lat0;
-                Vector3 cBlueBank = ClampToPlayableAndZone(riverCenter22 - RiverPerp * 4.2f, new Vector2Int(2, 2));
-                Vector3 cRedBank = ClampToPlayableAndZone(riverCenter22 + RiverPerp * 4.2f, new Vector2Int(2, 2));
+                Vector3 riverCenter22 = RiverPerpVec * lat0;
+                Vector3 cBlueBank = ClampToPlayableAndZone(riverCenter22 - RiverPerpVec * 4.2f, new Vector2Int(2, 2));
+                Vector3 cRedBank = ClampToPlayableAndZone(riverCenter22 + RiverPerpVec * 4.2f, new Vector2Int(2, 2));
                 SpawnDeer(deerRoot, cBlueBank, -1f);
                 SpawnDeer(deerRoot, cRedBank, 1f);
             }
         }
 
-        private static Vector3 ClampToPlayableAndZone(Vector3 pos, Vector2Int zone)
+        private Vector3 ClampToPlayableAndZone(Vector3 pos, Vector2Int zone)
         {
+            if (Topology != null)
+            {
+                Vector3 p = Topology.ClampInsideZone(pos, zone, 2.0f);
+                return Grounded(p);
+            }
             Vector3 c = ZoneCenter(zone);
             float margin = GameConfig.ZoneSize * 0.5f - 2.0f;
             pos.x = Mathf.Clamp(pos.x, c.x - margin, c.x + margin);
@@ -1780,8 +2096,8 @@ namespace SunnySettlers.World
                     (d == 0 ? -4.8f : 4.8f) + Random.Range(-2.2f, 2.2f),
                     0f,
                     (d == 0 ? 4.2f : -4.2f) + Random.Range(-2.2f, 2.2f));
-                Vector3 pA = ZoneCenter(zA) + jitter;
-                Vector3 pB = ZoneCenter(zB) - jitter;
+                Vector3 pA = Topology.ClampInsideZone(ZoneCenter(zA) + jitter, zA, 2.0f);
+                Vector3 pB = Topology.ClampInsideZone(-pA, zB, 2.0f);
                 SpawnDeer(deerRoot, pA, GetRiverSignedDistance(pA) >= 0f ? 1f : -1f);
                 SpawnDeer(deerRoot, pB, GetRiverSignedDistance(pB) >= 0f ? 1f : -1f);
             }
@@ -1790,6 +2106,7 @@ namespace SunnySettlers.World
         private void SpawnDeer(Transform root, Vector3 pos, float preferredBank)
         {
             pos = ClampOutOfRiverWater(pos, preferredBank);
+            pos.y = SampleHeight(pos.x, pos.z);
             var go = new GameObject($"ToyDeer_{Wildlife.Count}");
             go.transform.SetParent(root, false);
             var deer = go.AddComponent<WildlifeAgent>();

@@ -75,3 +75,15 @@ Computed cleanly in `GameConfig.ComputeMapResourceBudget(int gridCount = ZoneGri
   - **Standing Army Food Upkeep (`30s`)**: Each kingdom pays `ceil(soldiers * 0.5)` Food every `30s` (`1F`–`4F`); unfed armies lose passive friendly-zone HP regeneration (`Low Food!`).
   - **Kingdom Storage Cap**: Per-resource capacity scales with territory via `min(80, 20 + 5 * occupiedZones)` (`25` at start -> max `80`).
 - **Locked Siege Defender Roster**: When an assault begins on an enemy zone, the defending roster is strictly snapshotted from soldiers already in service at launch—freshly trained Barracks recruits never reinforce active sieges.
+
+### B10. Organic Point-Symmetric Island, Voronoi Zones & 3D Hills (v0.19.0)
+- **180° Point-Symmetric Organic Coastline (`r(theta + pi) == r(theta)`)**:
+  - Replaces the flat `130x130` square island with an even-harmonic Fourier radial contour spanning roughly `50m–80m` around a rotated SW–NE battle axis (`r(theta) = r0 + sum cos(2k*theta) / sin(2k*theta)`).
+  - Even harmonics guarantee exact `180°` point reflection about `(0, 0)`, giving Blue and Red identical bays, peninsulas, coastal shelves, and offshore islets.
+- **25 Mirrored Voronoi Polygon Zones (`Site[4-x, 4-y] == -Site[x, y]`)**:
+  - `5x5` logical grid indices are seeded along rotated diagonal lattice sites, jittered deterministically in point-symmetric pairs, Lloyd-relaxed with symmetric coast clipping (`5` iterations), and partitioned into irregular convex Voronoi polygons (`IslandTopology`).
+  - Mirroring every seed ensures exact `180°` Blue/Red equality across **polygon areas**, **neighbor adjacency topology**, and **BFS hop distances** from each kingdom's Heartland centroid (`BlueTownHallPos` vs `RedTownHallPos`).
+  - Zone borders, Fog of War cloud meshes, Pathfinder border vantage spots, and AI/player build gates operate directly on these Voronoi polygons and shared edges.
+- **Symmetric 3D Rolling Hills & Terrain Grounding (`f(-x, -z) == f(x, z)`)**:
+  - Elevates the island (`~0.15m–4.8m`) using phase-locked even-cosine Fourier hills plus smoothed plateau flattening around mirrored Heartland/zone centroids, paired with a carved river valley (`SampleHeight` / `SampleWalkHeight`) and curved bridge arches.
+  - Builds are gated at `slope <= 28 deg`, anchored with tapered stone/earth hillside plinth skirts to avoid floating corners, and terrain rays intersect the sculpted ground `MeshCollider`.

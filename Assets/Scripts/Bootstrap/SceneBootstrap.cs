@@ -40,6 +40,13 @@ namespace SunnySettlers.Bootstrap
             var world = worldObj.AddComponent<DioramaWorldBuilder>();
             world.BuildWorld();
 
+            Camera mainCam = Camera.main;
+            if (mainCam != null)
+            {
+                DioramaCameraController camCtrl = mainCam.GetComponent<DioramaCameraController>();
+                if (camCtrl != null) camCtrl.SetWorld(world);
+            }
+
             var terrObj = new GameObject("TerritorySystem");
             var terr = terrObj.AddComponent<TerritorySystem>();
             terr.Initialize(world);

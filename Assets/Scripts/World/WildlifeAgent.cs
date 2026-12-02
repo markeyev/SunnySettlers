@@ -44,13 +44,20 @@ namespace SunnySettlers.World
             transform.position = spawnPos;
             _phase = Random.Range(0f, 6.28f);
 
-            int gx = Mathf.Clamp(Mathf.FloorToInt((spawnPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
-            int gz = Mathf.Clamp(Mathf.FloorToInt((spawnPos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
-            HomeZone = new Vector2Int(gx, gz);
-            _zoneMinX = GameConfig.ZoneOrigin + gx * GameConfig.ZoneSize + 1.8f;
-            _zoneMaxX = GameConfig.ZoneOrigin + (gx + 1) * GameConfig.ZoneSize - 1.8f;
-            _zoneMinZ = GameConfig.ZoneOrigin + gz * GameConfig.ZoneSize + 1.8f;
-            _zoneMaxZ = GameConfig.ZoneOrigin + (gz + 1) * GameConfig.ZoneSize - 1.8f;
+            if (_world != null && _world.Topology != null)
+            {
+                HomeZone = _world.Topology.WorldToZone(spawnPos);
+            }
+            else
+            {
+                int gx = Mathf.Clamp(Mathf.FloorToInt((spawnPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+                int gz = Mathf.Clamp(Mathf.FloorToInt((spawnPos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize), 0, GameConfig.ZoneGridCount - 1);
+                HomeZone = new Vector2Int(gx, gz);
+                _zoneMinX = GameConfig.ZoneOrigin + gx * GameConfig.ZoneSize + 1.8f;
+                _zoneMaxX = GameConfig.ZoneOrigin + (gx + 1) * GameConfig.ZoneSize - 1.8f;
+                _zoneMinZ = GameConfig.ZoneOrigin + gz * GameConfig.ZoneSize + 1.8f;
+                _zoneMaxZ = GameConfig.ZoneOrigin + (gz + 1) * GameConfig.ZoneSize - 1.8f;
+            }
             _homeSideSign = _world != null && _world.GetRiverSignedDistance(spawnPos) >= 0f ? 1f : -1f;
 
             BuildDeerModel();
@@ -255,13 +262,7 @@ namespace SunnySettlers.World
 
             Vector3 dir = delta.normalized;
             Vector3 nextPos = transform.position + dir * (1.85f * dt);
-            nextPos.x = Mathf.Clamp(nextPos.x, _zoneMinX, _zoneMaxX);
-            nextPos.z = Mathf.Clamp(nextPos.z, _zoneMinZ, _zoneMaxZ);
-            if (_world != null)
-            {
-                nextPos = _world.ClampOutOfRiverWater(nextPos, _homeSideSign);
-            }
-            nextPos.y = 0f;
+            nextPos = ClampToHomeZone(nextPos);
             transform.position = nextPos;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), dt * 6f);
 
@@ -282,20 +283,37 @@ namespace SunnySettlers.World
             _legBR.localRotation = Quaternion.Slerp(_legBR.localRotation, Quaternion.identity, dt * 8f);
         }
 
+        private Vector3 ClampToHomeZone(Vector3 p)
+        {
+            if (_world != null && _world.Topology != null)
+            {
+                p = _world.Topology.ClampInsideZone(p, HomeZone, 1.8f);
+            }
+            else
+            {
+                p.x = Mathf.Clamp(p.x, _zoneMinX, _zoneMaxX);
+                p.z = Mathf.Clamp(p.z, _zoneMinZ, _zoneMaxZ);
+            }
+            if (_world != null)
+            {
+                p = _world.ClampOutOfRiverWater(p, _homeSideSign);
+                p.y = _world.SampleHeight(p.x, p.z);
+            }
+            else
+            {
+                p.y = 0f;
+            }
+            return p;
+        }
+
         private void PickNextWanderTarget()
         {
             Vector3 candidate = _homeOrigin;
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 Vector2 rnd = Random.insideUnitCircle * 8.5f;
-                Vector3 p = _homeOrigin + new Vector3(rnd.x, 0f, rnd.y);
-                p.x = Mathf.Clamp(p.x, _zoneMinX, _zoneMaxX);
-                p.z = Mathf.Clamp(p.z, _zoneMinZ, _zoneMaxZ);
-                if (_world != null)
-                {
-                    p = _world.ClampOutOfRiverWater(p, _homeSideSign);
-                    if (_world.GetRiverSignedDistance(p) * _homeSideSign < 0.2f) continue;
-                }
+                Vector3 p = ClampToHomeZone(_homeOrigin + new Vector3(rnd.x, 0f, rnd.y));
+                if (_world != null && _world.GetRiverSignedDistance(p) * _homeSideSign < 0.2f) continue;
                 candidate = p;
                 break;
             }
@@ -309,14 +327,8 @@ namespace SunnySettlers.World
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 Vector2 rnd = Random.insideUnitCircle * 5.5f;
-                Vector3 c = _homeOrigin + new Vector3(rnd.x, 0f, rnd.y);
-                c.x = Mathf.Clamp(c.x, _zoneMinX, _zoneMaxX);
-                c.z = Mathf.Clamp(c.z, _zoneMinZ, _zoneMaxZ);
-                if (_world != null)
-                {
-                    c = _world.ClampOutOfRiverWater(c, _homeSideSign);
-                    if (_world.GetRiverSignedDistance(c) * _homeSideSign < 0.2f) continue;
-                }
+                Vector3 c = ClampToHomeZone(_homeOrigin + new Vector3(rnd.x, 0f, rnd.y));
+                if (_world != null && _world.GetRiverSignedDistance(c) * _homeSideSign < 0.2f) continue;
                 p = c;
                 break;
             }

@@ -86,11 +86,14 @@ namespace SunnySettlers.World
             ProceduralMeshCombiner.CombineStaticHierarchy(transform, excluded);
         }
 
+        private DioramaWorldBuilder _cachedWorld;
+
         public Vector3 GetWorkPoint(int spotIndex)
         {
+            if (_cachedWorld == null) _cachedWorld = GetComponentInParent<DioramaWorldBuilder>();
             Vector3 local = LocalWorkOffsets[Mathf.Abs(spotIndex) % LocalWorkOffsets.Length];
             Vector3 wp = transform.TransformPoint(local);
-            wp.y = 0f;
+            wp.y = _cachedWorld != null ? _cachedWorld.SampleHeight(wp.x, wp.z) : transform.position.y;
             return wp;
         }
 

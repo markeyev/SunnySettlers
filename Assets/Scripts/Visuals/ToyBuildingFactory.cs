@@ -87,9 +87,30 @@ namespace SunnySettlers.Visuals
                 BuildAssaultSite(refs.AssaultFlagRoot.transform, teamColor, teamLight);
             }
 
+            AddHillsidePlinth(refs.Stage1Foundation.transform, r, usesStone);
+            AddHillsidePlinth(refs.Stage2Framing.transform, r, usesStone);
+            AddHillsidePlinth(refs.Stage3Complete.transform, r, usesStone);
+
             CombineBuildingStages(refs);
 
             return refs;
+        }
+
+        private static void AddHillsidePlinth(Transform parent, float r, bool usesStone)
+        {
+            Material plinthMat = usesStone
+                ? Palette.GetLit("HillsideStonePlinth", Palette.GraniteDark, 0.16f, 0f, "stone", null, new Vector2(2.2f, 1.0f))
+                : Palette.GetLit("HillsideEarthPlinth", Palette.CottageDirt, 0.12f, 0f, "gravel", null, new Vector2(2.2f, 1.0f));
+
+            GameObject skirt = AddPart(
+                parent,
+                PrimitiveType.Cylinder,
+                "HillsidePlinth",
+                new Vector3(0f, -0.58f, 0f),
+                new Vector3(r * 1.92f, 0.625f, r * 1.92f),
+                Vector3.zero,
+                plinthMat);
+            ProceduralMeshCombiner.SetShadowMode(skirt, ShadowCastingMode.Off, true);
         }
 
         private static void CombineBuildingStages(BuildingVisualRefs refs)

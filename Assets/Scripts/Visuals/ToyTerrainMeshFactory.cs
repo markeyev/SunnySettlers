@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -1086,6 +1087,155 @@ namespace SunnySettlers.Visuals
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             MeshCache[key] = mesh;
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds a continuous 3D sculpted island heightfield mesh covering meadow grass (submesh 0),
+        /// elevated rocky highland grass (submesh 1), and coastal beaches/sandy banks (submesh 2).
+        /// </summary>
+        public static Mesh CreateOrganicIslandTerrainMesh(
+            int gridRes,
+            float halfSpan,
+            Func<float, float> samplePlayableRadius,
+            Func<float, float> sampleShoalRadius,
+            Func<float, float, float> sampleHeight)
+        {
+            int vCountSide = gridRes + 1;
+            int totalVerts = vCountSide * vCountSide;
+            Vector3[] verts = new Vector3[totalVerts];
+            Vector2[] uvs = new Vector2[totalVerts];
+            float[] radii = new float[totalVerts];
+            float[] playRadii = new float[totalVerts];
+            float[] shoalRadii = new float[totalVerts];
+
+            for (int iz = 0; iz <= gridRes; iz++)
+            {
+                float tz = iz / (float)gridRes;
+                float pz = Mathf.Lerp(-halfSpan, halfSpan, tz);
+                for (int ix = 0; ix <= gridRes; ix++)
+                {
+                    float tx = ix / (float)gridRes;
+                    float px = Mathf.Lerp(-halfSpan, halfSpan, tx);
+                    int idx = iz * vCountSide + ix;
+                    float r = Mathf.Sqrt(px * px + pz * pz);
+                    float ang = r > 0.001f ? Mathf.Atan2(pz, px) : 0f;
+                    float py = sampleHeight(px, pz);
+
+                    verts[idx] = new Vector3(px, py, pz);
+                    uvs[idx] = new Vector2(px * 0.16f, pz * 0.16f);
+                    radii[idx] = r;
+                    playRadii[idx] = samplePlayableRadius(ang);
+                    shoalRadii[idx] = sampleShoalRadius(ang);
+                }
+            }
+
+            var meadowTris = new List<int>(gridRes * gridRes * 4);
+            var highlandTris = new List<int>(gridRes * gridRes);
+            var sandTris = new List<int>(gridRes * gridRes * 2);
+
+            for (int iz = 0; iz < gridRes; iz++)
+            {
+                for (int ix = 0; ix < gridRes; ix++)
+                {
+                    int a = iz * vCountSide + ix;
+                    int b = a + 1;
+                    int c = a + vCountSide;
+                    int d = c + 1;
+
+                    float maxShoal = Mathf.Max(Mathf.Max(shoalRadii[a], shoalRadii[b]), Mathf.Max(shoalRadii[c], shoalRadii[d]));
+                    float minR = Mathf.Min(Mathf.Min(radii[a], radii[b]), Mathf.Min(radii[c], radii[d]));
+                    if (minR > maxShoal + 5.0f) continue;
+
+                    AddClassifiedTerrainTri(a, c, b, verts, radii, playRadii, meadowTris, highlandTris, sandTris);
+                    AddClassifiedTerrainTri(b, c, d, verts, radii, playRadii, meadowTris, highlandTris, sandTris);
+                }
+            }
+
+            var mesh = new Mesh { name = "M_OrganicIslandTerrain" };
+            if (verts.Length > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.subMeshCount = 3;
+            mesh.SetTriangles(meadowTris, 0);
+            mesh.SetTriangles(highlandTris, 1);
+            mesh.SetTriangles(sandTris, 2);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static void AddClassifiedTerrainTri(
+            int i0, int i1, int i2,
+            Vector3[] verts, float[] radii, float[] playRadii,
+            List<int> meadowTris, List<int> highlandTris, List<int> sandTris)
+        {
+            float avgY = (verts[i0].y + verts[i1].y + verts[i2].y) / 3f;
+            float avgR = (radii[i0] + radii[i1] + radii[i2]) / 3f;
+            float avgPlay = (playRadii[i0] + playRadii[i1] + playRadii[i2]) / 3f;
+
+            List<int> target = (avgY < 0.25f || avgR > avgPlay - 0.85f) ? sandTris
+                : (avgY >= 2.55f ? highlandTris : meadowTris);
+
+            target.Add(i0);
+            target.Add(i1);
+            target.Add(i2);
+        }
+
+        /// <summary>
+        /// Builds a continuous wavy surf-foam ring tracing the organic shoreline contour.
+        /// </summary>
+        public static Mesh CreateOrganicCoastalFoamMesh(Func<float, float> sampleFoamRadius, float bandWidth, float height = 0.02f, int segments = 112)
+        {
+            Vector3[] loop = new Vector3[segments];
+            for (int i = 0; i < segments; i++)
+            {
+                float ang = (i / (float)segments) * Mathf.PI * 2f;
+                float wave = Mathf.Sin(ang * 14f) * 0.45f + Mathf.Cos(ang * 22f) * 0.25f;
+                float r = sampleFoamRadius(ang) + wave;
+                loop[i] = new Vector3(Mathf.Cos(ang) * r, 0f, Mathf.Sin(ang) * r);
+            }
+
+            float halfBand = bandWidth * 0.5f;
+            Vector3[] verts = new Vector3[(segments + 1) * 2];
+            Vector2[] uvs = new Vector2[(segments + 1) * 2];
+            int[] tris = new int[segments * 6];
+            float cumDist = 0f;
+
+            for (int i = 0; i <= segments; i++)
+            {
+                int cur = i % segments;
+                int prev = (cur - 1 + segments) % segments;
+                int next = (cur + 1) % segments;
+                if (i > 0) cumDist += Vector3.Distance(loop[prev], loop[cur]);
+
+                Vector3 tangent = (loop[next] - loop[prev]).normalized;
+                Vector3 outward = new Vector3(tangent.z, 0f, -tangent.x);
+
+                int row = i * 2;
+                verts[row + 0] = loop[cur] - outward * halfBand + Vector3.up * height;
+                verts[row + 1] = loop[cur] + outward * halfBand + Vector3.up * height;
+
+                float vCoord = cumDist * 0.12f;
+                uvs[row + 0] = new Vector2(0f, vCoord);
+                uvs[row + 1] = new Vector2(1f, vCoord);
+            }
+
+            int ti = 0;
+            for (int i = 0; i < segments; i++)
+            {
+                int r0 = i * 2;
+                int r1 = (i + 1) * 2;
+                tris[ti++] = r0; tris[ti++] = r1; tris[ti++] = r1 + 1;
+                tris[ti++] = r0; tris[ti++] = r1 + 1; tris[ti++] = r0 + 1;
+            }
+
+            var mesh = new Mesh { name = "M_OrganicCoastalFoam" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.uv = uvs;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
             return mesh;
         }
 

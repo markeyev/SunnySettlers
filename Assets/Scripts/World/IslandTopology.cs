@@ -1,0 +1,733 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using SunnySettlers.Core;
+
+namespace SunnySettlers.World
+{
+    /// <summary>
+    /// Procedural 180-degree point-symmetric organic island contour and 25-zone Voronoi partitioning.
+    /// Ensures non-square coastlines and organic polygon zones while preserving exact Blue vs Red balance
+    /// in zone areas, frontier adjacency hop distances, and landmass symmetry.
+    /// </summary>
+    public class IslandTopology
+    {
+        public struct SharedBorderEdge
+        {
+            public Vector2 A;
+            public Vector2 B;
+            public Vector2 Mid;
+            public Vector2 InwardNormal;
+        }
+
+        private class ZoneCellData
+        {
+            public Vector2Int Coord;
+            public Vector2 SiteXZ;
+            public Vector2 CentroidXZ;
+            public float Area;
+            public readonly List<Vector2> PolygonXZ = new List<Vector2>(24);
+            public readonly List<Vector2Int> Neighbors = new List<Vector2Int>(8);
+            public readonly Dictionary<Vector2Int, SharedBorderEdge> SharedEdges = new Dictionary<Vector2Int, SharedBorderEdge>();
+            public int HopBlue = 99;
+            public int HopRed = 99;
+        }
+
+        public Vector2 AxisDir { get; }
+        public Vector2 RiverDir { get; }
+        public float BasePlayableRadius { get; } = 67.5f;
+        public float MaxPlayableRadius { get; private set; }
+        public float MinPlayableRadius { get; private set; }
+
+        private readonly float _c2a, _c2b, _c4a, _c4b, _c6a, _c6b, _c8a, _c8b;
+        private readonly ZoneCellData[,] _cells = new ZoneCellData[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly Vector2Int[] _allCoords = new Vector2Int[GameConfig.TotalZones];
+
+        public IReadOnlyList<Vector2Int> AllZoneCoords => _allCoords;
+
+        public IslandTopology(int seed, Func<float, float> sampleRiverLat)
+        {
+            var prevState = UnityEngine.Random.state;
+            UnityEngine.Random.InitState(seed ^ 0x4F2A91B);
+
+            float axisOffset = UnityEngine.Random.Range(-0.36f, 0.36f);
+            float axisAngle = Mathf.PI * 0.25f + axisOffset;
+            AxisDir = new Vector2(Mathf.Cos(axisAngle), Mathf.Sin(axisAngle)).normalized;
+            RiverDir = new Vector2(-AxisDir.y, AxisDir.x).normalized;
+
+            // Even Fourier harmonics guarantee r(theta + PI) == r(theta) identically
+            _c2a = UnityEngine.Random.Range(-7.8f, 7.8f);
+            _c2b = UnityEngine.Random.Range(-7.8f, 7.8f);
+            _c4a = UnityEngine.Random.Range(-5.2f, 5.2f);
+            _c4b = UnityEngine.Random.Range(-5.2f, 5.2f);
+            _c6a = UnityEngine.Random.Range(-2.8f, 2.8f);
+            _c6b = UnityEngine.Random.Range(-2.8f, 2.8f);
+            _c8a = UnityEngine.Random.Range(-1.4f, 1.4f);
+            _c8b = UnityEngine.Random.Range(-1.4f, 1.4f);
+
+            ScanCoastExtremes();
+            float span = MaxPlayableRadius - MinPlayableRadius;
+            if (span < 15.0f)
+            {
+                float boost = 15.5f / Mathf.Max(0.5f, span);
+                _c2a *= boost; _c2b *= boost;
+                _c4a *= boost; _c4b *= boost;
+                _c6a *= boost; _c6b *= boost;
+                _c8a *= boost; _c8b *= boost;
+                ScanCoastExtremes();
+            }
+
+            int idx = 0;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    var z = new Vector2Int(gx, gz);
+                    _allCoords[idx++] = z;
+                    _cells[gx, gz] = new ZoneCellData { Coord = z };
+                }
+            }
+
+            SeedSymmetricSites(sampleRiverLat);
+            RunSymmetricLloydRelaxation(4, sampleRiverLat);
+            RebuildPolygonsAndAdjacency();
+            ComputeHopDistances();
+
+            UnityEngine.Random.state = prevState;
+        }
+
+        private void ScanCoastExtremes()
+        {
+            MinPlayableRadius = float.MaxValue;
+            MaxPlayableRadius = float.MinValue;
+            for (int i = 0; i < 128; i++)
+            {
+                float r = SamplePlayableRadius((i / 128f) * Mathf.PI * 2f);
+                if (r < MinPlayableRadius) MinPlayableRadius = r;
+                if (r > MaxPlayableRadius) MaxPlayableRadius = r;
+            }
+        }
+
+        public static Vector2Int MirrorZone(Vector2Int z) =>
+            new Vector2Int(GameConfig.ZoneGridCount - 1 - z.x, GameConfig.ZoneGridCount - 1 - z.y);
+
+        public float SamplePlayableRadius(float angleRad)
+        {
+            float mod =
+                _c2a * Mathf.Cos(2f * angleRad) + _c2b * Mathf.Sin(2f * angleRad) +
+                _c4a * Mathf.Cos(4f * angleRad) + _c4b * Mathf.Sin(4f * angleRad) +
+                _c6a * Mathf.Cos(6f * angleRad) + _c6b * Mathf.Sin(6f * angleRad) +
+                _c8a * Mathf.Cos(8f * angleRad) + _c8b * Mathf.Sin(8f * angleRad);
+            return Mathf.Clamp(BasePlayableRadius + mod, 50f, 80f);
+        }
+
+        public float SampleBeachRadius(float angleRad) => SamplePlayableRadius(angleRad) + 6.5f;
+        public float SampleShoalRadius(float angleRad) => SamplePlayableRadius(angleRad) + 15.0f;
+
+        public bool IsInsidePlayableIsland(Vector3 worldPos, float margin = 0f)
+        {
+            float r = Mathf.Sqrt(worldPos.x * worldPos.x + worldPos.z * worldPos.z);
+            if (r < 0.001f) return true;
+            float ang = Mathf.Atan2(worldPos.z, worldPos.x);
+            return r <= SamplePlayableRadius(ang) - margin;
+        }
+
+        public Vector3 ClampInsidePlayableIsland(Vector3 pos, float margin = 1.4f)
+        {
+            float r = Mathf.Sqrt(pos.x * pos.x + pos.z * pos.z);
+            if (r < 0.001f) return new Vector3(0f, pos.y, 0f);
+            float ang = Mathf.Atan2(pos.z, pos.x);
+            float maxR = Mathf.Max(4f, SamplePlayableRadius(ang) - margin);
+            if (r > maxR)
+            {
+                float scale = maxR / r;
+                pos.x *= scale;
+                pos.z *= scale;
+            }
+            return pos;
+        }
+
+        public float GetRiverSignedDistance(Vector2 pXZ, Func<float, float> sampleRiverLat)
+        {
+            float s = Vector2.Dot(pXZ, RiverDir);
+            float lat = Vector2.Dot(pXZ, AxisDir);
+            return lat - (sampleRiverLat != null ? sampleRiverLat(s) : 8.2f);
+        }
+
+        private void SeedSymmetricSites(Func<float, float> sampleRiverLat)
+        {
+            // Center zone (2,2) stays anchored at (0,0)
+            _cells[2, 2].SiteXZ = Vector2.zero;
+
+            // Blue Heartland (0,0) placed deep inside the SW organic lobe away from river
+            float blueAxisAng = Mathf.Atan2(-AxisDir.y, -AxisDir.x) + UnityEngine.Random.Range(-0.26f, 0.26f);
+            float hRad = SamplePlayableRadius(blueAxisAng) * UnityEngine.Random.Range(0.68f, 0.75f);
+            Vector2 blueHome = new Vector2(Mathf.Cos(blueAxisAng), Mathf.Sin(blueAxisAng)) * hRad;
+            blueHome = PushOffRiver(blueHome, -1f, 8.5f, sampleRiverLat);
+            blueHome = ClampXZToCoast(blueHome, 9.0f);
+            _cells[0, 0].SiteXZ = blueHome;
+            _cells[4, 4].SiteXZ = -blueHome;
+
+            var placedBlueHalf = new List<Vector2>(13) { Vector2.zero, blueHome };
+
+            // Distribute remaining 11 Blue-half zone pairs symmetrically across inner & outer frontier rings
+            for (int idx = 1; idx <= 11; idx++)
+            {
+                int gx = idx / GameConfig.ZoneGridCount;
+                int gz = idx % GameConfig.ZoneGridCount;
+                var z = new Vector2Int(gx, gz);
+                var mz = MirrorZone(z);
+
+                Vector2 bestCand = -AxisDir * (22f + idx * 2.5f);
+                float bestScore = float.MinValue;
+
+                // Stratified angular band spanning Blue side around -AxisDir
+                float centerAng = Mathf.Atan2(-AxisDir.y, -AxisDir.x);
+                for (int attempt = 0; attempt < 90; attempt++)
+                {
+                    float spread = idx <= 4 ? UnityEngine.Random.Range(-1.25f, 1.25f) : UnityEngine.Random.Range(-1.62f, 1.62f);
+                    float ang = centerAng + spread;
+                    float coastR = SamplePlayableRadius(ang);
+                    float minFrac = idx <= 4 ? 0.30f : 0.46f;
+                    float maxFrac = idx <= 4 ? 0.56f : 0.84f;
+                    float r = coastR * UnityEngine.Random.Range(minFrac, maxFrac);
+
+                    Vector2 cand = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * r;
+                    if (Vector2.Dot(cand, -AxisDir) < 4.5f) continue;
+
+                    cand = ClampXZToCoast(cand, 6.5f);
+                    float riverDist = Mathf.Abs(GetRiverSignedDistance(cand, sampleRiverLat));
+                    if (riverDist < 5.0f) continue;
+
+                    float minDist = float.MaxValue;
+                    for (int j = 0; j < placedBlueHalf.Count; j++)
+                    {
+                        float d1 = Vector2.Distance(cand, placedBlueHalf[j]);
+                        float d2 = Vector2.Distance(cand, -placedBlueHalf[j]);
+                        minDist = Mathf.Min(minDist, Mathf.Min(d1, d2));
+                    }
+                    // Also keep clear of its own 180-deg twin
+                    minDist = Mathf.Min(minDist, cand.magnitude * 2f);
+
+                    float targetIdeal = idx <= 4 ? 26f : 44f;
+                    float ringBias = -Mathf.Abs(cand.magnitude - targetIdeal) * 0.25f;
+                    float score = minDist + ringBias;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestCand = cand;
+                    }
+                }
+
+                placedBlueHalf.Add(bestCand);
+                _cells[gx, gz].SiteXZ = bestCand;
+                _cells[mz.x, mz.y].SiteXZ = -bestCand;
+            }
+        }
+
+        private void RunSymmetricLloydRelaxation(int passes, Func<float, float> sampleRiverLat)
+        {
+            for (int p = 0; p < passes; p++)
+            {
+                RebuildPolygonsOnly();
+
+                for (int idx = 0; idx < 12; idx++)
+                {
+                    int gx = idx / GameConfig.ZoneGridCount;
+                    int gz = idx % GameConfig.ZoneGridCount;
+                    var z = new Vector2Int(gx, gz);
+                    var mz = MirrorZone(z);
+                    ZoneCellData cell = _cells[gx, gz];
+
+                    Vector2 target = Vector2.Lerp(cell.SiteXZ, cell.CentroidXZ, 0.60f);
+                    if (idx == 0)
+                    {
+                        target = PushOffRiver(target, -1f, 8.5f, sampleRiverLat);
+                        target = ClampXZToCoast(target, 9.2f);
+                    }
+                    else
+                    {
+                        if (Vector2.Dot(target, -AxisDir) < 4.5f)
+                        {
+                            target = Vector2.Lerp(target, cell.SiteXZ, 0.7f);
+                        }
+                        float rSign = GetRiverSignedDistance(target, sampleRiverLat) >= 0f ? 1f : -1f;
+                        target = PushOffRiver(target, rSign, 6.0f, sampleRiverLat);
+                        target = ClampXZToCoast(target, 8.0f);
+                    }
+
+                    cell.SiteXZ = target;
+                    _cells[mz.x, mz.y].SiteXZ = -target;
+                }
+                _cells[2, 2].SiteXZ = Vector2.zero;
+            }
+        }
+
+        private Vector2 ClampXZToCoast(Vector2 p, float margin)
+        {
+            float r = p.magnitude;
+            if (r < 0.001f) return p;
+            float ang = Mathf.Atan2(p.y, p.x);
+            float maxR = Mathf.Max(6f, SamplePlayableRadius(ang) - margin);
+            return r > maxR ? p * (maxR / r) : p;
+        }
+
+        private Vector2 PushOffRiver(Vector2 p, float preferredSign, float minClear, Func<float, float> sampleRiverLat)
+        {
+            float sd = GetRiverSignedDistance(p, sampleRiverLat);
+            if (sd * preferredSign < minClear)
+            {
+                float s = Vector2.Dot(p, RiverDir);
+                float lat = (sampleRiverLat != null ? sampleRiverLat(s) : 8.2f) + preferredSign * minClear;
+                return RiverDir * s + AxisDir * lat;
+            }
+            return p;
+        }
+
+        private void RebuildPolygonsOnly()
+        {
+            var work = new List<Vector2>(32);
+            var clipped = new List<Vector2>(32);
+
+            // Compute Voronoi cells + curved coast rounding strictly for logical half + center (idx 0..12)
+            for (int i = 0; i <= 12; i++)
+            {
+                Vector2Int c = _allCoords[i];
+                ZoneCellData cell = _cells[c.x, c.y];
+                Vector2 site = cell.SiteXZ;
+
+                work.Clear();
+                work.Add(new Vector2(-95f, -95f));
+                work.Add(new Vector2( 95f, -95f));
+                work.Add(new Vector2( 95f,  95f));
+                work.Add(new Vector2(-95f,  95f));
+
+                for (int j = 0; j < _allCoords.Length; j++)
+                {
+                    if (i == j) continue;
+                    Vector2 other = _cells[_allCoords[j].x, _allCoords[j].y].SiteXZ;
+                    Vector2 mid = 0.5f * (site + other);
+                    Vector2 diff = other - site;
+                    if (diff.sqrMagnitude < 0.0001f) continue;
+                    Vector2 outwardNormal = diff.normalized;
+
+                    ClipPolygonAgainstHalfPlane(work, mid, outwardNormal, clipped);
+                    work.Clear();
+                    work.AddRange(clipped);
+                    if (work.Count < 3) break;
+                }
+
+                // Subdivide & project outer segments cleanly onto the organic curved coastline
+                RoundPolygonToCoast(work, cell.PolygonXZ);
+                ComputeCentroidAndArea(cell.PolygonXZ, site, out cell.CentroidXZ, out cell.Area);
+            }
+
+            _cells[2, 2].CentroidXZ = Vector2.zero;
+
+            // Mirror Red logical half cells (idx 13..24) directly via exact 180-deg reflection (-pt preserves CCW winding)
+            for (int i = 0; i < 12; i++)
+            {
+                Vector2Int z = _allCoords[i];
+                Vector2Int mz = MirrorZone(z);
+                ZoneCellData src = _cells[z.x, z.y];
+                ZoneCellData dst = _cells[mz.x, mz.y];
+                dst.PolygonXZ.Clear();
+                for (int v = 0; v < src.PolygonXZ.Count; v++)
+                {
+                    dst.PolygonXZ.Add(-src.PolygonXZ[v]);
+                }
+                dst.CentroidXZ = -src.CentroidXZ;
+                dst.Area = src.Area;
+            }
+        }
+
+        private void RebuildPolygonsAndAdjacency()
+        {
+            RebuildPolygonsOnly();
+
+            for (int i = 0; i < _allCoords.Length; i++)
+            {
+                ZoneCellData cell = _cells[_allCoords[i].x, _allCoords[i].y];
+                cell.Neighbors.Clear();
+                cell.SharedEdges.Clear();
+            }
+
+            // Detect shared interior Voronoi borders symmetrically
+            for (int i = 0; i < _allCoords.Length; i++)
+            {
+                Vector2Int aCoord = _allCoords[i];
+                ZoneCellData a = _cells[aCoord.x, aCoord.y];
+                for (int j = i + 1; j < _allCoords.Length; j++)
+                {
+                    Vector2Int bCoord = _allCoords[j];
+                    ZoneCellData b = _cells[bCoord.x, bCoord.y];
+
+                    if (TryExtractSharedSegment(a.PolygonXZ, b.PolygonXZ, a.CentroidXZ, b.CentroidXZ, out Vector2 segA, out Vector2 segB))
+                    {
+                        Vector2 mid = 0.5f * (segA + segB);
+                        Vector2 dirAB = (b.SiteXZ - a.SiteXZ).normalized;
+
+                        a.Neighbors.Add(bCoord);
+                        a.SharedEdges[bCoord] = new SharedBorderEdge
+                        {
+                            A = segA,
+                            B = segB,
+                            Mid = mid,
+                            InwardNormal = -dirAB
+                        };
+
+                        b.Neighbors.Add(aCoord);
+                        b.SharedEdges[aCoord] = new SharedBorderEdge
+                        {
+                            A = segB,
+                            B = segA,
+                            Mid = mid,
+                            InwardNormal = dirAB
+                        };
+                    }
+                }
+            }
+        }
+
+        private static bool TryExtractSharedSegment(
+            List<Vector2> polyA,
+            List<Vector2> polyB,
+            Vector2 centA,
+            Vector2 centB,
+            out Vector2 bestA,
+            out Vector2 bestB)
+        {
+            bestA = default;
+            bestB = default;
+            float bestLen = 0f;
+
+            for (int ia = 0; ia < polyA.Count; ia++)
+            {
+                Vector2 a0 = polyA[ia];
+                Vector2 a1 = polyA[(ia + 1) % polyA.Count];
+                Vector2 aDir = a1 - a0;
+                float aLen = aDir.magnitude;
+                if (aLen < 1.5f) continue;
+
+                for (int ib = 0; ib < polyB.Count; ib++)
+                {
+                    Vector2 b0 = polyB[ib];
+                    Vector2 b1 = polyB[(ib + 1) % polyB.Count];
+                    float bLen = (b1 - b0).magnitude;
+                    if (bLen < 1.5f) continue;
+
+                    // Check midpoint distance & collinearity/overlap
+                    Vector2 bDir = (b1 - b0) / bLen;
+                    Vector2 aUnit = aDir / aLen;
+                    if (Mathf.Abs(Vector2.Dot(aUnit, bDir)) < 0.96f) continue;
+
+                    float distLine = DistPointToInfiniteLine(b0, a0, aUnit);
+                    if (distLine > 0.35f) continue;
+
+                    float tB0 = Vector2.Dot(b0 - a0, aUnit);
+                    float tB1 = Vector2.Dot(b1 - a0, aUnit);
+                    float minOverlap = Mathf.Max(0f, Mathf.Min(tB0, tB1));
+                    float maxOverlap = Mathf.Min(aLen, Mathf.Max(tB0, tB1));
+                    float overlapLen = maxOverlap - minOverlap;
+
+                    if (overlapLen >= 2.2f && overlapLen > bestLen)
+                    {
+                        bestLen = overlapLen;
+                        bestA = a0 + aUnit * minOverlap;
+                        bestB = a0 + aUnit * maxOverlap;
+                    }
+                }
+            }
+
+            if (bestLen >= 2.2f)
+            {
+                // Order consistently around centroid A
+                Vector2 edgeMid = 0.5f * (bestA + bestB);
+                if (Vector2.Dot(centB - centA, edgeMid - centA) < 0f)
+                {
+                    Vector2 tmp = bestA; bestA = bestB; bestB = tmp;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private static float DistPointToInfiniteLine(Vector2 p, Vector2 lineOrigin, Vector2 unitDir)
+        {
+            Vector2 rel = p - lineOrigin;
+            Vector2 proj = unitDir * Vector2.Dot(rel, unitDir);
+            return (rel - proj).magnitude;
+        }
+
+        private void ComputeHopDistances()
+        {
+            for (int i = 0; i < _allCoords.Length; i++)
+            {
+                ZoneCellData c = _cells[_allCoords[i].x, _allCoords[i].y];
+                c.HopBlue = 99;
+                c.HopRed = 99;
+            }
+
+            RunBfs(new Vector2Int(0, 0), true);
+            RunBfs(new Vector2Int(4, 4), false);
+        }
+
+        private void RunBfs(Vector2Int start, bool isBlue)
+        {
+            var q = new Queue<Vector2Int>(25);
+            ZoneCellData startCell = _cells[start.x, start.y];
+            if (isBlue) startCell.HopBlue = 0;
+            else startCell.HopRed = 0;
+            q.Enqueue(start);
+
+            while (q.Count > 0)
+            {
+                Vector2Int cur = q.Dequeue();
+                ZoneCellData curCell = _cells[cur.x, cur.y];
+                int nextHop = (isBlue ? curCell.HopBlue : curCell.HopRed) + 1;
+
+                for (int k = 0; k < curCell.Neighbors.Count; k++)
+                {
+                    Vector2Int nb = curCell.Neighbors[k];
+                    ZoneCellData nbCell = _cells[nb.x, nb.y];
+                    int curNbHop = isBlue ? nbCell.HopBlue : nbCell.HopRed;
+                    if (nextHop < curNbHop)
+                    {
+                        if (isBlue) nbCell.HopBlue = nextHop;
+                        else nbCell.HopRed = nextHop;
+                        q.Enqueue(nb);
+                    }
+                }
+            }
+        }
+
+        private static void ClipPolygonAgainstHalfPlane(List<Vector2> poly, Vector2 planePt, Vector2 outwardNormal, List<Vector2> output)
+        {
+            output.Clear();
+            if (poly.Count == 0) return;
+
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 a = poly[i];
+                Vector2 b = poly[(i + 1) % poly.Count];
+                float da = Vector2.Dot(a - planePt, outwardNormal);
+                float db = Vector2.Dot(b - planePt, outwardNormal);
+                bool insideA = da <= 0f;
+                bool insideB = db <= 0f;
+
+                if (insideA && insideB)
+                {
+                    output.Add(b);
+                }
+                else if (insideA && !insideB)
+                {
+                    float t = (-da) / Mathf.Max(0.00001f, db - da);
+                    output.Add(Vector2.Lerp(a, b, t));
+                }
+                else if (!insideA && insideB)
+                {
+                    float t = da / Mathf.Max(0.00001f, da - db);
+                    output.Add(Vector2.Lerp(a, b, t));
+                    output.Add(b);
+                }
+            }
+        }
+
+        private void RoundPolygonToCoast(List<Vector2> poly, List<Vector2> outPoly)
+        {
+            outPoly.Clear();
+            if (poly.Count < 3) return;
+
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 a = poly[i];
+                Vector2 b = poly[(i + 1) % poly.Count];
+                float len = (b - a).magnitude;
+                float rA = a.magnitude;
+                float rB = b.magnitude;
+                float maxRA = rA > 0.001f ? SamplePlayableRadius(Mathf.Atan2(a.y, a.x)) : 100f;
+                float maxRB = rB > 0.001f ? SamplePlayableRadius(Mathf.Atan2(b.y, b.x)) : 100f;
+                Vector2 midPt = 0.5f * (a + b);
+                float rM = midPt.magnitude;
+                float maxRM = rM > 0.001f ? SamplePlayableRadius(Mathf.Atan2(midPt.y, midPt.x)) : 100f;
+                bool clipsCoast = (rA > maxRA - 0.05f) || (rB > maxRB - 0.05f) || (rM > maxRM - 0.05f);
+                int steps = clipsCoast ? Mathf.Clamp(Mathf.CeilToInt(len / 3.5f), 3, 14) : 1;
+
+                for (int s = 0; s < steps; s++)
+                {
+                    Vector2 pt = Vector2.Lerp(a, b, s / (float)steps);
+                    float r = pt.magnitude;
+                    if (r > 0.001f)
+                    {
+                        float maxR = SamplePlayableRadius(Mathf.Atan2(pt.y, pt.x));
+                        if (r > maxR) pt *= maxR / r;
+                    }
+                    if (outPoly.Count == 0 || (outPoly[outPoly.Count - 1] - pt).sqrMagnitude > 0.04f)
+                    {
+                        outPoly.Add(pt);
+                    }
+                }
+            }
+
+            if (outPoly.Count >= 2 && (outPoly[outPoly.Count - 1] - outPoly[0]).sqrMagnitude < 0.04f)
+            {
+                outPoly.RemoveAt(outPoly.Count - 1);
+            }
+        }
+
+        private static void ComputeCentroidAndArea(List<Vector2> poly, Vector2 fallback, out Vector2 centroid, out float area)
+        {
+            area = 0f;
+            centroid = Vector2.zero;
+            if (poly.Count < 3)
+            {
+                centroid = fallback;
+                return;
+            }
+
+            float signedArea = 0f;
+            Vector2 c = Vector2.zero;
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 p0 = poly[i];
+                Vector2 p1 = poly[(i + 1) % poly.Count];
+                float cross = p0.x * p1.y - p1.x * p0.y;
+                signedArea += cross;
+                c += (p0 + p1) * cross;
+            }
+
+            signedArea *= 0.5f;
+            area = Mathf.Abs(signedArea);
+            if (Mathf.Abs(signedArea) < 0.01f)
+            {
+                centroid = fallback;
+                return;
+            }
+            centroid = c / (6f * signedArea);
+        }
+
+        public Vector2Int WorldToZone(Vector3 worldPos)
+        {
+            Vector2 p = new Vector2(worldPos.x, worldPos.z);
+            Vector2Int best = default;
+            float bestDistSq = float.MaxValue;
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    float dSq = (_cells[gx, gz].SiteXZ - p).sqrMagnitude;
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        best = new Vector2Int(gx, gz);
+                    }
+                }
+            }
+            return best;
+        }
+
+        public Vector2 GetZoneCentroidXZ(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].CentroidXZ : Vector2.zero;
+        public Vector2 GetZoneSiteXZ(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].SiteXZ : Vector2.zero;
+        public float GetZoneArea(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].Area : 0f;
+        public IReadOnlyList<Vector2> GetZonePolygon(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].PolygonXZ : null;
+        public IReadOnlyList<Vector2Int> GetNeighbors(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].Neighbors : null;
+        public int GetHopFromBlue(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].HopBlue : 99;
+        public int GetHopFromRed(Vector2Int zone) => IsValidCoord(zone) ? _cells[zone.x, zone.y].HopRed : 99;
+
+        public bool AreNeighbors(Vector2Int a, Vector2Int b)
+        {
+            if (!IsValidCoord(a) || !IsValidCoord(b)) return false;
+            return _cells[a.x, a.y].SharedEdges.ContainsKey(b);
+        }
+
+        public bool TryGetSharedEdge(
+            Vector2Int fromZone,
+            Vector2Int toZone,
+            out Vector3 mid,
+            out Vector3 inwardNormal,
+            out Vector3 edgeA,
+            out Vector3 edgeB)
+        {
+            mid = default;
+            inwardNormal = default;
+            edgeA = default;
+            edgeB = default;
+            if (!IsValidCoord(fromZone) || !IsValidCoord(toZone)) return false;
+
+            if (_cells[fromZone.x, fromZone.y].SharedEdges.TryGetValue(toZone, out SharedBorderEdge e))
+            {
+                mid = new Vector3(e.Mid.x, 0f, e.Mid.y);
+                inwardNormal = new Vector3(e.InwardNormal.x, 0f, e.InwardNormal.y).normalized;
+                edgeA = new Vector3(e.A.x, 0f, e.A.y);
+                edgeB = new Vector3(e.B.x, 0f, e.B.y);
+                return true;
+            }
+            return false;
+        }
+
+        public float GetDistanceToZoneBorder(Vector2Int zone, Vector3 worldPos)
+        {
+            if (!IsValidCoord(zone)) return 0f;
+            List<Vector2> poly = _cells[zone.x, zone.y].PolygonXZ;
+            if (poly.Count < 3) return 0f;
+
+            Vector2 p = new Vector2(worldPos.x, worldPos.z);
+            float minDist = float.MaxValue;
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 a = poly[i];
+                Vector2 b = poly[(i + 1) % poly.Count];
+                float d = DistancePointToSegment(p, a, b);
+                if (d < minDist) minDist = d;
+            }
+            return minDist;
+        }
+
+        public Vector3 ClampInsideZone(Vector3 pos, Vector2Int zone, float margin = 1.6f)
+        {
+            if (!IsValidCoord(zone)) return pos;
+            ZoneCellData cell = _cells[zone.x, zone.y];
+            List<Vector2> poly = cell.PolygonXZ;
+            if (poly.Count < 3) return pos;
+
+            Vector2 c = cell.CentroidXZ;
+            Vector2 p = new Vector2(pos.x, pos.z);
+            Vector2 ray = p - c;
+            float rayLen = ray.magnitude;
+            if (rayLen < 0.05f) return new Vector3(c.x, pos.y, c.y);
+
+            float minT = 1.0f;
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 a = poly[i];
+                Vector2 b = poly[(i + 1) % poly.Count];
+                Vector2 edge = b - a;
+                Vector2 outNormal = new Vector2(edge.y, -edge.x).normalized;
+                if (Vector2.Dot(outNormal, 0.5f * (a + b) - c) < 0f) outNormal = -outNormal;
+
+                float planeDistFromC = Vector2.Dot(a - c, outNormal) - margin;
+                float proj = Vector2.Dot(ray, outNormal);
+                if (proj > 0.0001f)
+                {
+                    float tHit = Mathf.Max(0f, planeDistFromC) / proj;
+                    if (tHit < minT) minT = tHit;
+                }
+            }
+
+            Vector2 clamped = c + ray * minT;
+            return new Vector3(clamped.x, pos.y, clamped.y);
+        }
+
+        private static float DistancePointToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float lenSq = ab.sqrMagnitude;
+            if (lenSq < 0.0001f) return Vector2.Distance(p, a);
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSq);
+            return Vector2.Distance(p, a + ab * t);
+        }
+
+        private static bool IsValidCoord(Vector2Int z) =>
+            z.x >= 0 && z.y >= 0 && z.x < GameConfig.ZoneGridCount && z.y < GameConfig.ZoneGridCount;
+    }
+}

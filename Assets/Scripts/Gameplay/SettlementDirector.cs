@@ -73,8 +73,8 @@ namespace SunnySettlers.Gameplay
             BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingBlueWood, GameConfig.StartingBlueStone, GameConfig.StartingBlueFood);
             RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingRedWood, GameConfig.StartingRedStone, GameConfig.StartingRedFood);
 
-            SetupStarterKingdom(Faction.Blue, GameConfig.BlueTownHallPos);
-            SetupStarterKingdom(Faction.Red, GameConfig.RedTownHallPos);
+            SetupStarterKingdom(Faction.Blue, World != null ? World.BlueTownHallPos : GameConfig.BlueTownHallPos);
+            SetupStarterKingdom(Faction.Red, World != null ? World.RedTownHallPos : GameConfig.RedTownHallPos);
 
             Territory.Recalculate(Buildings, ActiveAssaults);
             RefreshFogVisibility();
@@ -148,7 +148,7 @@ namespace SunnySettlers.Gameplay
 
         public bool TryPlaceBuilding(Faction faction, BuildingType type, Vector3 pos, out string feedback)
         {
-            pos.y = 0f;
+            pos.y = World != null ? World.SampleHeight(pos.x, pos.z) : 0f;
             FactionEconomy econ = GetEconomy(faction);
             BuildingSpec spec = GameConfig.GetSpec(type);
 
@@ -247,6 +247,7 @@ namespace SunnySettlers.Gameplay
 
         public SettlerUnit SpawnUnit(UnitType type, Faction owner, Vector3 pos, BuildingInstance home, GathererRole gatherRole = GathererRole.Woodcutter)
         {
+            if (World != null) pos.y = World.SampleWalkHeight(pos.x, pos.z);
             var go = new GameObject($"Unit_{owner}_{type}_{Units.Count}");
             go.transform.SetParent(_unitsRoot, false);
             var unit = go.AddComponent<SettlerUnit>();
@@ -958,7 +959,7 @@ namespace SunnySettlers.Gameplay
                 if (node == null || node.Type != resType || !node.IsAvailable) continue;
                 if (Territory.WorldToZone(node.transform.position) != homeZone) continue;
 
-                float d = Vector3.Distance(fromPos, node.transform.position);
+                float d = PlanarDist(fromPos, node.transform.position);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -985,7 +986,7 @@ namespace SunnySettlers.Gameplay
                 WildlifeAgent deer = deerList[i];
                 if (deer == null || (!deer.IsAlive && !deer.HasMeatPickup)) continue;
                 if (!CanHuntAt(hunterFaction, homeZone, deer.transform.position)) continue;
-                float d = Vector3.Distance(fromPos, deer.transform.position);
+                float d = PlanarDist(fromPos, deer.transform.position);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -1033,7 +1034,7 @@ namespace SunnySettlers.Gameplay
                 SettlerUnit u = Units[i];
                 if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
                 if (ignoreAssaultParticipants && u.AssignedAssault != null) continue;
-                float d = Vector3.Distance(pos, u.transform.position);
+                float d = PlanarDist(pos, u.transform.position);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -1055,7 +1056,7 @@ namespace SunnySettlers.Gameplay
             {
                 SettlerUnit u = foes[i];
                 if (u == null || !u.IsAlive || u.AssignedAssault != op) continue;
-                float d = Vector3.Distance(myPos, u.transform.position);
+                float d = PlanarDist(myPos, u.transform.position);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -1063,6 +1064,13 @@ namespace SunnySettlers.Gameplay
                 }
             }
             return best;
+        }
+
+        private static float PlanarDist(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
         public SettlerUnit FindNearestEnemySoldierInZoneOrRange(Faction myFaction, Vector3 towerPos, Vector2Int towerZone, float maxRange)
@@ -1074,7 +1082,7 @@ namespace SunnySettlers.Gameplay
                 SettlerUnit u = Units[i];
                 if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
                 if (Territory.WorldToZone(u.transform.position) != towerZone) continue;
-                float d = Vector3.Distance(towerPos, u.transform.position);
+                float d = PlanarDist(towerPos, u.transform.position);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -1113,7 +1121,7 @@ namespace SunnySettlers.Gameplay
                 {
                     if (!besiegedZone)
                     {
-                        float d = Vector3.Distance(b.transform.position, enemyHallPos);
+                        float d = PlanarDist(b.transform.position, enemyHallPos);
                         if (d < bestDist)
                         {
                             bestDist = d;

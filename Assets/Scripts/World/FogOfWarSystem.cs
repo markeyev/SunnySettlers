@@ -26,6 +26,7 @@ namespace SunnySettlers.World
         private TerritorySystem _territory;
         private Transform _fogVisualRoot;
         private Mesh _sharedCloudMesh;
+        private readonly Mesh[,] _zoneCloudMeshes = new Mesh[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
 
         public void Initialize(DioramaWorldBuilder world, TerritorySystem territory)
         {
@@ -41,8 +42,8 @@ namespace SunnySettlers.World
                 }
             }
 
-            Vector2Int blueHome = WorldToZone(GameConfig.BlueTownHallPos);
-            Vector2Int redHome = WorldToZone(GameConfig.RedTownHallPos);
+            Vector2Int blueHome = WorldToZone(_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
+            Vector2Int redHome = WorldToZone(_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos);
             _blueExplored[blueHome.x, blueHome.y] = true;
             _redExplored[redHome.x, redHome.y] = true;
 
@@ -56,6 +57,19 @@ namespace SunnySettlers.World
                 if (Application.isPlaying) Destroy(_sharedCloudMesh);
                 else DestroyImmediate(_sharedCloudMesh);
                 _sharedCloudMesh = null;
+            }
+
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    if (_zoneCloudMeshes[x, z] != null)
+                    {
+                        if (Application.isPlaying) Destroy(_zoneCloudMeshes[x, z]);
+                        else DestroyImmediate(_zoneCloudMeshes[x, z]);
+                        _zoneCloudMeshes[x, z] = null;
+                    }
+                }
             }
         }
 
@@ -72,7 +86,10 @@ namespace SunnySettlers.World
 
         public bool IsPositionExplored(Faction faction, Vector3 worldPos)
         {
-            if (Mathf.Abs(worldPos.x) > GameConfig.PlayableHalfExtent || Mathf.Abs(worldPos.z) > GameConfig.PlayableHalfExtent)
+            bool inside = _world != null
+                ? _world.IsInsidePlayableIsland(worldPos)
+                : (Mathf.Abs(worldPos.x) <= GameConfig.PlayableHalfExtent && Mathf.Abs(worldPos.z) <= GameConfig.PlayableHalfExtent);
+            if (!inside)
             {
                 return true;
             }
@@ -151,21 +168,40 @@ namespace SunnySettlers.World
                     var cand = new Vector2Int(x, z);
                     if (IsZoneExplored(faction, cand)) continue;
 
-                    // Pick the closest explored orthogonal neighbor as the departure vantage zone
+                    // Pick the closest explored neighbor (Voronoi adjacency) as the departure vantage zone
                     Vector2Int bestNeighbor = default;
                     float bestNeighborDist = float.MaxValue;
                     bool hasExploredNeighbor = false;
 
-                    for (int k = 0; k < 4; k++)
+                    if (_world != null && _world.Topology != null)
                     {
-                        var nb = new Vector2Int(x + dx[k], z + dz[k]);
-                        if (!IsZoneExplored(faction, nb)) continue;
-                        float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
-                        if (d < bestNeighborDist)
+                        IReadOnlyList<Vector2Int> neighbors = _world.Topology.GetNeighbors(cand);
+                        for (int k = 0; k < neighbors.Count; k++)
                         {
-                            bestNeighborDist = d;
-                            bestNeighbor = nb;
-                            hasExploredNeighbor = true;
+                            Vector2Int nb = neighbors[k];
+                            if (!IsZoneExplored(faction, nb)) continue;
+                            float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
+                            if (d < bestNeighborDist)
+                            {
+                                bestNeighborDist = d;
+                                bestNeighbor = nb;
+                                hasExploredNeighbor = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int k = 0; k < 4; k++)
+                        {
+                            var nb = new Vector2Int(x + dx[k], z + dz[k]);
+                            if (!IsZoneExplored(faction, nb)) continue;
+                            float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
+                            if (d < bestNeighborDist)
+                            {
+                                bestNeighborDist = d;
+                                bestNeighbor = nb;
+                                hasExploredNeighbor = true;
+                            }
                         }
                     }
 
@@ -193,27 +229,39 @@ namespace SunnySettlers.World
         public Vector3 ComputeBorderVantagePoint(Vector2Int fromExploredZone, Vector2Int targetZone)
         {
             Vector3 fromCenter = GetZoneCenter(fromExploredZone);
-            Vector3 toCenter = GetZoneCenter(targetZone);
-            Vector3 dirToTarget = toCenter - fromCenter;
-            dirToTarget.y = 0f;
-            if (dirToTarget.sqrMagnitude < 0.01f) return fromCenter;
-            dirToTarget.Normalize();
+            Vector3 baseEdgeSpot;
+            Vector3 lateralDir;
 
-            Vector3 lateralDir = Vector3.Cross(Vector3.up, dirToTarget).normalized;
-            float half = GameConfig.ZoneSize * 0.5f;
+            if (_world != null && _world.Topology != null
+                && _world.Topology.TryGetSharedEdge(fromExploredZone, targetZone, out Vector3 mid, out Vector3 inwardNormal, out Vector3 edgeA, out Vector3 edgeB))
+            {
+                baseEdgeSpot = mid + inwardNormal * 3.4f;
+                lateralDir = edgeB - edgeA;
+                lateralDir.y = 0f;
+                if (lateralDir.sqrMagnitude > 0.001f) lateralDir.Normalize();
+                else lateralDir = Vector3.Cross(Vector3.up, inwardNormal).normalized;
+            }
+            else
+            {
+                Vector3 toCenter = GetZoneCenter(targetZone);
+                Vector3 dirToTarget = toCenter - fromCenter;
+                dirToTarget.y = 0f;
+                if (dirToTarget.sqrMagnitude < 0.01f) return fromCenter;
+                dirToTarget.Normalize();
+                lateralDir = Vector3.Cross(Vector3.up, dirToTarget).normalized;
+                baseEdgeSpot = fromCenter + dirToTarget * (GameConfig.ZoneSize * 0.5f - 3.4f);
+            }
 
-            // Stand ~3.4m inside the explored side of the shared border so the scout stands cleanly in sunlight outside the mist skirt
-            Vector3 baseEdgeSpot = fromCenter + dirToTarget * (half - 3.4f);
             float[] lateralOffsets = { 0f, 3.0f, -3.0f, 6.0f, -6.0f, 9.0f, -9.0f };
 
             for (int i = 0; i < lateralOffsets.Length; i++)
             {
-                Vector3 cand = baseEdgeSpot + lateralDir * lateralOffsets[i];
-                cand = ClampInsideZone(cand, fromExploredZone, 3.0f);
+                Vector3 cand = ClampInsideZone(baseEdgeSpot + lateralDir * lateralOffsets[i], fromExploredZone, 2.8f);
                 if (_world != null)
                 {
                     if (_world.IsInRiverWater(cand)) continue;
                     if (_world.IsBlockedByLandmark(cand, 0.9f, out _)) continue;
+                    cand.y = _world.SampleHeight(cand.x, cand.z);
                 }
                 return cand;
             }
@@ -221,9 +269,11 @@ namespace SunnySettlers.World
             if (_world != null)
             {
                 float preferredSide = _world.GetRiverSignedDistance(fromCenter) >= 0f ? 1f : -1f;
-                return ClampInsideZone(_world.ClampOutOfRiverWater(baseEdgeSpot, preferredSide), fromExploredZone, 3.0f);
+                Vector3 fallback = ClampInsideZone(_world.ClampOutOfRiverWater(baseEdgeSpot, preferredSide), fromExploredZone, 2.8f);
+                fallback.y = _world.SampleHeight(fallback.x, fallback.z);
+                return fallback;
             }
-            return ClampInsideZone(baseEdgeSpot, fromExploredZone, 3.0f);
+            return ClampInsideZone(baseEdgeSpot, fromExploredZone, 2.8f);
         }
 
         private void BuildFogBlanketVisuals(Vector2Int blueHome)
@@ -231,7 +281,6 @@ namespace SunnySettlers.World
             _fogVisualRoot = new GameObject("FogOfWarClouds").transform;
             _fogVisualRoot.SetParent(transform, false);
 
-            _sharedCloudMesh = CreateFogCloudTileMesh(GameConfig.ZoneSize, 2.0f, 3.8f, 1.45f);
             Material fogMat = Palette.GetLit(
                 "FogCloudBank",
                 Palette.FogCloudLight,
@@ -240,19 +289,42 @@ namespace SunnySettlers.World
                 null,
                 new Color(0.18f, 0.21f, 0.25f));
 
+            bool hasTopology = _world != null && _world.Topology != null;
+            if (!hasTopology)
+            {
+                _sharedCloudMesh = CreateFogCloudTileMesh(GameConfig.ZoneSize, 2.0f, 3.8f, 1.45f);
+            }
+
             for (int x = 0; x < GameConfig.ZoneGridCount; x++)
             {
                 for (int z = 0; z < GameConfig.ZoneGridCount; z++)
                 {
-                    Vector3 center = GetZoneCenter(new Vector2Int(x, z));
+                    Vector2Int coord = new Vector2Int(x, z);
                     var go = new GameObject($"FogTile_{x}_{z}");
                     go.transform.SetParent(_fogVisualRoot, false);
-                    go.transform.localPosition = center;
-                    // Stepped 90-deg rotations vary cumulus silhouettes across tiles without breaking border overlap
-                    go.transform.localRotation = Quaternion.Euler(0f, ((x * 3 + z * 5) % 4) * 90f, 0f);
 
                     var mf = go.AddComponent<MeshFilter>();
-                    mf.sharedMesh = _sharedCloudMesh;
+                    if (hasTopology)
+                    {
+                        Vector2 centroid = _world.Topology.GetZoneCentroidXZ(coord);
+                        Mesh polyMesh = CreatePolygonFogTileMesh(
+                            _world.Topology.GetZonePolygon(coord),
+                            centroid,
+                            _world.SampleHeight,
+                            x * 7 + z * 13);
+                        _zoneCloudMeshes[x, z] = polyMesh;
+                        mf.sharedMesh = polyMesh;
+                        go.transform.localPosition = new Vector3(centroid.x, 0f, centroid.y);
+                        go.transform.localRotation = Quaternion.identity;
+                    }
+                    else
+                    {
+                        Vector3 center = GetZoneCenter(coord);
+                        go.transform.localPosition = center;
+                        go.transform.localRotation = Quaternion.Euler(0f, ((x * 3 + z * 5) % 4) * 90f, 0f);
+                        mf.sharedMesh = _sharedCloudMesh;
+                    }
+
                     var mr = go.AddComponent<MeshRenderer>();
                     mr.sharedMaterial = fogMat;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
@@ -438,15 +510,163 @@ namespace SunnySettlers.World
             }
         }
 
+        private static Mesh CreatePolygonFogTileMesh(
+            IReadOnlyList<Vector2> polyXZ,
+            Vector2 centroidXZ,
+            Func<float, float, float> sampleHeight,
+            int seed)
+        {
+            if (polyXZ == null || polyXZ.Count < 3)
+                return CreateFogCloudTileMesh(GameConfig.ZoneSize, 2.0f, 3.8f, 1.45f);
+
+            var rim = new List<Vector2>(32);
+            for (int i = 0; i < polyXZ.Count; i++)
+            {
+                Vector2 a = polyXZ[i];
+                Vector2 b = polyXZ[(i + 1) % polyXZ.Count];
+                float segLen = Vector2.Distance(a, b);
+                if (segLen < 0.05f) continue;
+
+                int steps = Mathf.Max(2, Mathf.CeilToInt(segLen / 3.2f));
+                for (int s = 0; s < steps; s++)
+                {
+                    rim.Add(Vector2.Lerp(a, b, s / (float)steps));
+                }
+            }
+
+            if (rim.Count < 6)
+                return CreateFogCloudTileMesh(GameConfig.ZoneSize, 2.0f, 3.8f, 1.45f);
+
+            // Guarantee CCW order in (x, z) so upward +Y winding matches left-handed clockwise view from above
+            float signedArea = 0f;
+            for (int i = 0; i < rim.Count; i++)
+            {
+                Vector2 p0 = rim[i];
+                Vector2 p1 = rim[(i + 1) % rim.Count];
+                signedArea += p0.x * p1.y - p1.x * p0.y;
+            }
+            if (signedArea < 0f) rim.Reverse();
+
+            int count = rim.Count;
+            var verts = new List<Vector3>(1 + count * 3 + 320);
+            var uvs = new List<Vector2>(1 + count * 3 + 320);
+            var tris = new List<int>(count * 15 + 640);
+
+            float avgR = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                avgR += (rim[i] - centroidXZ).magnitude;
+            }
+            avgR /= count;
+
+            float centerRawH = sampleHeight != null ? sampleHeight(centroidXZ.x, centroidXZ.y) : 0f;
+            float centerY = Mathf.Max(centerRawH, 0.45f);
+            verts.Add(new Vector3(0f, centerY + 4.95f, 0f));
+            uvs.Add(new Vector2(0.5f, 0.5f));
+
+            int ring1Start = verts.Count;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 w = Vector2.Lerp(centroidXZ, rim[i], 0.55f);
+                float wave = 0.28f * Mathf.Sin(w.x * 0.28f + seed * 0.4f) * Mathf.Cos(w.y * 0.25f);
+                float rawH = sampleHeight != null ? sampleHeight(w.x, w.y) : 0f;
+                float h = Mathf.Max(rawH, 0.45f);
+                verts.Add(new Vector3(w.x - centroidXZ.x, h + 4.55f + wave, w.y - centroidXZ.y));
+                uvs.Add(new Vector2(0.5f, 0.72f));
+            }
+
+            int ring2Start = verts.Count;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 radial = rim[i] - centroidXZ;
+                float rLen = radial.magnitude;
+                Vector2 rDir = rLen > 0.001f ? radial / rLen : Vector2.right;
+                Vector2 w = rim[i] + rDir * 0.35f;
+                float wave = 0.22f * Mathf.Cos(w.x * 0.34f - w.y * 0.29f + seed);
+                float rawH = sampleHeight != null ? sampleHeight(w.x, w.y) : 0f;
+                float h = Mathf.Max(rawH, 0.45f);
+                verts.Add(new Vector3(w.x - centroidXZ.x, h + 3.65f + wave, w.y - centroidXZ.y));
+                uvs.Add(new Vector2(0.5f, 0.88f));
+            }
+
+            int ring3Start = verts.Count;
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 radial = rim[i] - centroidXZ;
+                float rLen = radial.magnitude;
+                Vector2 rDir = rLen > 0.001f ? radial / rLen : Vector2.right;
+                float wobble = 0.48f * Mathf.Sin(rim[i].x * 0.52f + rim[i].y * 0.35f + seed)
+                             + 0.28f * Mathf.Cos(rim[i].y * 0.78f - rim[i].x * 0.44f);
+                float push = Mathf.Max(1.10f, 1.85f + wobble);
+                Vector2 w = rim[i] + rDir * push;
+                float rawH = sampleHeight != null ? sampleHeight(w.x, w.y) : 0f;
+                float h = Mathf.Max(rawH, 0.0f);
+                verts.Add(new Vector3(w.x - centroidXZ.x, h - 0.18f, w.y - centroidXZ.y));
+                uvs.Add(new Vector2(0.5f, 1.0f));
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                int next = (i + 1) % count;
+
+                tris.Add(0);
+                tris.Add(ring1Start + next);
+                tris.Add(ring1Start + i);
+
+                tris.Add(ring1Start + i);
+                tris.Add(ring1Start + next);
+                tris.Add(ring2Start + next);
+                tris.Add(ring1Start + i);
+                tris.Add(ring2Start + next);
+                tris.Add(ring2Start + i);
+
+                tris.Add(ring2Start + i);
+                tris.Add(ring2Start + next);
+                tris.Add(ring3Start + next);
+                tris.Add(ring2Start + i);
+                tris.Add(ring3Start + next);
+                tris.Add(ring3Start + i);
+            }
+
+            float centerDomeR = Mathf.Clamp(avgR * 0.52f, 5.5f, 9.5f);
+            AddCloudPuffDome(verts, uvs, tris, new Vector3(0f, centerY + 4.65f, 0f), centerDomeR, 2.25f);
+            for (int k = 0; k < 8; k++)
+            {
+                int rimIdx = (k * count) / 8;
+                Vector2 domeW = Vector2.Lerp(centroidXZ, rim[rimIdx], 0.62f);
+                float radialDist = (rim[rimIdx] - centroidXZ).magnitude;
+                float rawDomeH = sampleHeight != null ? sampleHeight(domeW.x, domeW.y) : 0f;
+                float domeH = Mathf.Max(rawDomeH, 0.45f);
+                float baseRad = Mathf.Clamp(radialDist * 0.34f, 3.4f, 5.4f);
+                float radXZ = baseRad + 0.85f * Mathf.Abs(Mathf.Sin(seed * 1.3f + k * 2.1f));
+                float htY = 1.75f + 0.55f * Mathf.Abs(Mathf.Cos(seed + k * 1.7f));
+                AddCloudPuffDome(verts, uvs, tris, new Vector3(domeW.x - centroidXZ.x, domeH + 4.15f, domeW.y - centroidXZ.y), radXZ, htY);
+            }
+
+            var mesh = new Mesh { name = "FogCloudPolygonTileMesh" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private Vector2Int WorldToZone(Vector3 pos)
         {
             if (_territory != null) return _territory.WorldToZone(pos);
-            return DioramaWorldBuilder.WorldToZoneCoord(pos);
+            if (_world != null && _world.Topology != null) return _world.Topology.WorldToZone(pos);
+            return DioramaWorldBuilder.WorldToZoneCoordFallback(pos);
         }
 
         private Vector3 GetZoneCenter(Vector2Int zone)
         {
             if (_territory != null) return _territory.GetZoneCenter(zone);
+            if (_world != null && _world.Topology != null)
+            {
+                Vector2 c = _world.Topology.GetZoneCentroidXZ(zone);
+                return new Vector3(c.x, _world.SampleHeight(c.x, c.y), c.y);
+            }
             float cx = GameConfig.ZoneOrigin + (zone.x + 0.5f) * GameConfig.ZoneSize;
             float cz = GameConfig.ZoneOrigin + (zone.y + 0.5f) * GameConfig.ZoneSize;
             return new Vector3(cx, 0f, cz);
@@ -454,6 +674,12 @@ namespace SunnySettlers.World
 
         private Vector3 ClampInsideZone(Vector3 pos, Vector2Int zone, float margin)
         {
+            if (_world != null && _world.Topology != null)
+            {
+                Vector3 p = _world.Topology.ClampInsideZone(pos, zone, margin);
+                p.y = _world.SampleHeight(p.x, p.z);
+                return p;
+            }
             Vector3 c = GetZoneCenter(zone);
             float bound = GameConfig.ZoneSize * 0.5f - margin;
             pos.x = Mathf.Clamp(pos.x, c.x - bound, c.x + bound);

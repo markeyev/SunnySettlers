@@ -317,10 +317,17 @@ namespace SunnySettlers.Gameplay
 
             for (int idx = 0; idx < candidates.Count; idx++)
             {
-                Vector3 center = _director.Territory.GetZoneCenter(candidates[idx].zone);
-                for (int attempt = 0; attempt < 20; attempt++)
+                Vector2Int zone = candidates[idx].zone;
+                Vector3 center = _director.Territory.GetZoneCenter(zone);
+                float minMargin = GameConfig.GetSpec(type).FootprintRadius + 0.5f;
+                for (int attempt = 0; attempt < 24; attempt++)
                 {
-                    Vector3 candidate = center + new Vector3(Random.Range(-9f, 9f), 0f, Random.Range(-9f, 9f));
+                    Vector3 candidate = center + new Vector3(Random.Range(-11f, 11f), 0f, Random.Range(-11f, 11f));
+                    if (_director.World != null && _director.World.Topology != null)
+                    {
+                        candidate = _director.World.Topology.ClampInsideZone(candidate, zone, minMargin);
+                        candidate.y = _director.World.SampleHeight(candidate.x, candidate.z);
+                    }
                     if (_director.TryPlaceBuilding(Faction.Red, type, candidate, out _))
                     {
                         return true;
@@ -413,9 +420,15 @@ namespace SunnySettlers.Gameplay
             {
                 return true;
             }
-            for (int attempt = 0; attempt < 12; attempt++)
+            for (int attempt = 0; attempt < 16; attempt++)
             {
-                Vector3 candidate = bestCenter + new Vector3(Random.Range(-6f, 6f), 0f, Random.Range(-6f, 6f));
+                Vector3 candidate = bestCenter + new Vector3(Random.Range(-9f, 9f), 0f, Random.Range(-9f, 9f));
+                if (_director.World != null && _director.World.Topology != null)
+                {
+                    float margin = GameConfig.GetSpec(BuildingType.DefenseTower).FootprintRadius + 0.5f;
+                    candidate = _director.World.Topology.ClampInsideZone(candidate, bestZone, margin);
+                    candidate.y = _director.World.SampleHeight(candidate.x, candidate.z);
+                }
                 if (_director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, candidate, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out _)
                     && !isAssault && _director.TryPlaceBuilding(Faction.Red, BuildingType.DefenseTower, candidate, out _))
                 {

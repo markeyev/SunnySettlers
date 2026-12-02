@@ -139,6 +139,9 @@ namespace SunnySettlers.World
 
         public Vector2Int WorldToZone(Vector3 worldPos)
         {
+            if (_world != null && _world.Topology != null)
+                return _world.Topology.WorldToZone(worldPos);
+
             int gx = Mathf.FloorToInt((worldPos.x - GameConfig.ZoneOrigin) / GameConfig.ZoneSize);
             int gz = Mathf.FloorToInt((worldPos.z - GameConfig.ZoneOrigin) / GameConfig.ZoneSize);
             gx = Mathf.Clamp(gx, 0, GameConfig.ZoneGridCount - 1);
@@ -148,12 +151,21 @@ namespace SunnySettlers.World
 
         public bool IsInsidePlayableZones(Vector3 worldPos)
         {
+            if (_world != null)
+                return _world.IsInsidePlayableIsland(worldPos);
+
             return Mathf.Abs(worldPos.x) <= GameConfig.PlayableHalfExtent
                 && Mathf.Abs(worldPos.z) <= GameConfig.PlayableHalfExtent;
         }
 
         public Vector3 GetZoneCenter(Vector2Int zone)
         {
+            if (_world != null && _world.Topology != null)
+            {
+                Vector2 c = _world.Topology.GetZoneCentroidXZ(zone);
+                return new Vector3(c.x, _world.SampleHeight(c.x, c.y), c.y);
+            }
+
             float cx = GameConfig.ZoneOrigin + (zone.x + 0.5f) * GameConfig.ZoneSize;
             float cz = GameConfig.ZoneOrigin + (zone.y + 0.5f) * GameConfig.ZoneSize;
             return new Vector3(cx, 0f, cz);
@@ -185,6 +197,18 @@ namespace SunnySettlers.World
 
         public bool IsZoneAdjacentToFaction(Vector2Int zone, Faction faction)
         {
+            if (_world != null && _world.Topology != null)
+            {
+                IReadOnlyList<Vector2Int> neighbors = _world.Topology.GetNeighbors(zone);
+                for (int i = 0; i < neighbors.Count; i++)
+                {
+                    Vector2Int nb = neighbors[i];
+                    if (nb.x < 0 || nb.y < 0 || nb.x >= GameConfig.ZoneGridCount || nb.y >= GameConfig.ZoneGridCount) continue;
+                    if (_zoneOwners[nb.x, nb.y] == faction) return true;
+                }
+                return false;
+            }
+
             int[] dx = { -1, 1, 0, 0 };
             int[] dz = { 0, 0, -1, 1 };
             for (int i = 0; i < 4; i++)
@@ -269,19 +293,47 @@ namespace SunnySettlers.World
             reason = "";
 
             BuildingSpec spec = GameConfig.GetSpec(type);
-            float outerBound = GameConfig.PlayableHalfExtent - spec.FootprintRadius - 0.5f;
-            if (Mathf.Abs(worldPos.x) > outerBound || Mathf.Abs(worldPos.z) > outerBound)
+            if (_world != null && _world.Topology != null)
             {
-                reason = "Too close to island coast!";
-                return false;
+                if (!_world.IsInsidePlayableIsland(worldPos, spec.FootprintRadius + 1.2f))
+                {
+                    reason = "Too close to island coast!";
+                    return false;
+                }
+            }
+            else
+            {
+                float outerBound = GameConfig.PlayableHalfExtent - spec.FootprintRadius - 0.5f;
+                if (Mathf.Abs(worldPos.x) > outerBound || Mathf.Abs(worldPos.z) > outerBound)
+                {
+                    reason = "Too close to island coast!";
+                    return false;
+                }
             }
 
             Vector2Int zone = WorldToZone(worldPos);
-            Vector3 zCenter = GetZoneCenter(zone);
-            float halfZone = GameConfig.ZoneSize * 0.5f - spec.FootprintRadius - 0.6f;
-            if (Mathf.Abs(worldPos.x - zCenter.x) > halfZone || Mathf.Abs(worldPos.z - zCenter.z) > halfZone)
+            if (_world != null && _world.Topology != null)
             {
-                reason = "Keep inside zone borders (away from seam)!";
+                if (_world.Topology.GetDistanceToZoneBorder(zone, worldPos) < spec.FootprintRadius + 0.35f)
+                {
+                    reason = "Keep inside zone borders (away from seam)!";
+                    return false;
+                }
+            }
+            else
+            {
+                Vector3 zCenter = GetZoneCenter(zone);
+                float halfZone = GameConfig.ZoneSize * 0.5f - spec.FootprintRadius - 0.6f;
+                if (Mathf.Abs(worldPos.x - zCenter.x) > halfZone || Mathf.Abs(worldPos.z - zCenter.z) > halfZone)
+                {
+                    reason = "Keep inside zone borders (away from seam)!";
+                    return false;
+                }
+            }
+
+            if (_world != null && _world.SampleSlopeDegrees(worldPos.x, worldPos.z) > 28f)
+            {
+                reason = "Slope is too steep here!";
                 return false;
             }
 
@@ -474,39 +526,146 @@ namespace SunnySettlers.World
             Material postMat = Palette.GetLit("BorderPost", Palette.TimberDark, 0.2f, 0f, "wood");
 
             int n = GameConfig.ZoneGridCount;
-            float size = GameConfig.ZoneSize;
-            float half = size * 0.5f;
+            bool hasTopology = _world != null && _world.Topology != null;
 
-            // Draw crisp inner grid lines for neutral vs owned zones
-            for (int x = 0; x < n; x++)
+            if (hasTopology)
             {
-                for (int z = 0; z < n; z++)
+                for (int x = 0; x < n; x++)
                 {
-                    Vector2Int coord = new Vector2Int(x, z);
-                    Vector3 center = GetZoneCenter(coord);
-                    bool blueSeen = _fog == null || _fog.IsZoneExplored(Faction.Blue, coord);
-                    Faction owner = blueSeen ? _zoneOwners[x, z] : Faction.None;
-                    bool contested = blueSeen && _zoneContested[x, z];
+                    for (int z = 0; z < n; z++)
+                    {
+                        Vector2Int coord = new Vector2Int(x, z);
+                        bool blueSeen = _fog == null || _fog.IsZoneExplored(Faction.Blue, coord);
+                        Faction owner = blueSeen ? _zoneOwners[x, z] : Faction.None;
+                        bool contested = blueSeen && _zoneContested[x, z];
 
-                    Material bandMat = contested ? contestedBand
-                        : owner == Faction.Blue ? blueBand
-                        : owner == Faction.Red ? redBand
-                        : neutralBand;
+                        Material bandMat = contested ? contestedBand
+                            : owner == Faction.Blue ? blueBand
+                            : owner == Faction.Red ? redBand
+                            : neutralBand;
 
-                    float inset = owner == Faction.None && !contested ? 0.0f : 0.22f;
-                    float edgeThickness = owner == Faction.None && !contested ? 0.14f : 0.24f;
-                    float edgeHeight = owner == Faction.None && !contested ? 0.04f : 0.12f;
-                    float edgeLen = size - inset * 2f;
+                        bool ownedOrContested = owner != Faction.None || contested;
+                        AddVoronoiPolygonBorders(coord, bandMat, postMat, ownedOrContested);
+                    }
+                }
+            }
+            else
+            {
+                float size = GameConfig.ZoneSize;
+                float half = size * 0.5f;
 
-                    // North, South, East, West edges of this zone
-                    AddZoneEdge(center + new Vector3(0f, edgeHeight * 0.5f, half - inset), new Vector3(edgeLen, edgeHeight, edgeThickness), bandMat, postMat, owner != Faction.None || contested, true);
-                    AddZoneEdge(center + new Vector3(0f, edgeHeight * 0.5f, -half + inset), new Vector3(edgeLen, edgeHeight, edgeThickness), bandMat, postMat, owner != Faction.None || contested, true);
-                    AddZoneEdge(center + new Vector3(half - inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
-                    AddZoneEdge(center + new Vector3(-half + inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
+                // Draw crisp inner grid lines for neutral vs owned zones
+                for (int x = 0; x < n; x++)
+                {
+                    for (int z = 0; z < n; z++)
+                    {
+                        Vector2Int coord = new Vector2Int(x, z);
+                        Vector3 center = GetZoneCenter(coord);
+                        bool blueSeen = _fog == null || _fog.IsZoneExplored(Faction.Blue, coord);
+                        Faction owner = blueSeen ? _zoneOwners[x, z] : Faction.None;
+                        bool contested = blueSeen && _zoneContested[x, z];
+
+                        Material bandMat = contested ? contestedBand
+                            : owner == Faction.Blue ? blueBand
+                            : owner == Faction.Red ? redBand
+                            : neutralBand;
+
+                        float inset = owner == Faction.None && !contested ? 0.0f : 0.22f;
+                        float edgeThickness = owner == Faction.None && !contested ? 0.14f : 0.24f;
+                        float edgeHeight = owner == Faction.None && !contested ? 0.04f : 0.12f;
+                        float edgeLen = size - inset * 2f;
+
+                        // North, South, East, West edges of this zone
+                        AddZoneEdge(center + new Vector3(0f, edgeHeight * 0.5f, half - inset), new Vector3(edgeLen, edgeHeight, edgeThickness), bandMat, postMat, owner != Faction.None || contested, true);
+                        AddZoneEdge(center + new Vector3(0f, edgeHeight * 0.5f, -half + inset), new Vector3(edgeLen, edgeHeight, edgeThickness), bandMat, postMat, owner != Faction.None || contested, true);
+                        AddZoneEdge(center + new Vector3(half - inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
+                        AddZoneEdge(center + new Vector3(-half + inset, edgeHeight * 0.5f, 0f), new Vector3(edgeThickness, edgeHeight, edgeLen), bandMat, postMat, owner != Faction.None || contested, false);
+                    }
                 }
             }
 
             ProceduralMeshCombiner.CombineStaticHierarchy(_borderVisualRoot, null, false, _ownedBorderMeshes);
+        }
+
+        private void AddVoronoiPolygonBorders(Vector2Int coord, Material bandMat, Material postMat, bool ownedOrContested)
+        {
+            IReadOnlyList<Vector2> poly = _world.Topology.GetZonePolygon(coord);
+            if (poly == null || poly.Count < 3) return;
+
+            Vector2 centroid = _world.Topology.GetZoneCentroidXZ(coord);
+            float inset = ownedOrContested ? 0.24f : 0.0f;
+            float edgeThickness = ownedOrContested ? 0.24f : 0.14f;
+            float edgeHeight = ownedOrContested ? 0.13f : 0.05f;
+
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 rawA = poly[i];
+                Vector2 rawB = poly[(i + 1) % poly.Count];
+
+                Vector2 a = inset > 0.001f ? rawA + (centroid - rawA).normalized * inset : rawA;
+                Vector2 b = inset > 0.001f ? rawB + (centroid - rawB).normalized * inset : rawB;
+
+                float segLen = Vector2.Distance(a, b);
+                if (segLen < 0.22f) continue;
+
+                int steps = Mathf.Max(1, Mathf.CeilToInt(segLen / 5.2f));
+                for (int s = 0; s < steps; s++)
+                {
+                    Vector2 p0 = Vector2.Lerp(a, b, s / (float)steps);
+                    Vector2 p1 = Vector2.Lerp(a, b, (s + 1) / (float)steps);
+                    float y0 = _world.SampleHeight(p0.x, p0.y);
+                    float y1 = _world.SampleHeight(p1.x, p1.y);
+                    Vector3 v0 = new Vector3(p0.x, y0 + edgeHeight * 0.5f + 0.02f, p0.y);
+                    Vector3 v1 = new Vector3(p1.x, y1 + edgeHeight * 0.5f + 0.02f, p1.y);
+                    Vector3 delta = v1 - v0;
+                    float len3 = delta.magnitude;
+                    if (len3 < 0.05f) continue;
+
+                    Quaternion rot = Quaternion.LookRotation(delta / len3, Vector3.up);
+                    GameObject band = ToyBuildingFactory.AddPart(
+                        _borderVisualRoot,
+                        PrimitiveType.Cube,
+                        "ZoneBorder",
+                        (v0 + v1) * 0.5f,
+                        new Vector3(edgeThickness, edgeHeight, len3 + 0.08f),
+                        rot.eulerAngles,
+                        bandMat);
+                    ProceduralMeshCombiner.SetShadowMode(band, UnityEngine.Rendering.ShadowCastingMode.Off, true);
+                }
+
+                if (ownedOrContested)
+                {
+                    AddBorderPostAt(a, postMat, bandMat);
+                    if (segLen > 12f)
+                    {
+                        AddBorderPostAt((a + b) * 0.5f, postMat, bandMat);
+                    }
+                }
+            }
+        }
+
+        private void AddBorderPostAt(Vector2 xz, Material postMat, Material bandMat)
+        {
+            float y = _world.SampleHeight(xz.x, xz.y);
+            Vector3 ground = new Vector3(xz.x, y, xz.y);
+            GameObject post = ToyBuildingFactory.AddPart(
+                _borderVisualRoot,
+                PrimitiveType.Cube,
+                "BorderPost",
+                ground + Vector3.up * 0.28f,
+                new Vector3(0.16f, 0.56f, 0.16f),
+                Vector3.zero,
+                postMat);
+            ProceduralMeshCombiner.SetShadowMode(post, UnityEngine.Rendering.ShadowCastingMode.Off, true);
+            GameObject cap = ToyBuildingFactory.AddPart(
+                _borderVisualRoot,
+                PrimitiveType.Cube,
+                "BorderCap",
+                ground + Vector3.up * 0.62f,
+                Vector3.one * 0.22f,
+                new Vector3(45f, 45f, 0f),
+                bandMat);
+            ProceduralMeshCombiner.SetShadowMode(cap, UnityEngine.Rendering.ShadowCastingMode.Off, true);
         }
 
         private void AddZoneEdge(Vector3 centerPos, Vector3 scale, Material bandMat, Material postMat, bool addPosts, bool alongX)

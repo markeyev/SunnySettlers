@@ -17,8 +17,8 @@ namespace SunnySettlers.Core
         public const float ZoneOrigin = -65f;
         public const int TotalZones = ZoneGridCount * ZoneGridCount;
 
-        public static readonly Vector3 BlueTownHallPos = new Vector3(-52f, 0f, -52f);
-        public static readonly Vector3 RedTownHallPos = new Vector3(52f, 0f, 52f);
+        public static Vector3 BlueTownHallPos = new Vector3(-52f, 0f, -52f);
+        public static Vector3 RedTownHallPos = new Vector3(52f, 0f, 52f);
 
         public const int StartingWood = 12;
         public const int StartingStone = 6;
