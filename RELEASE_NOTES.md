@@ -1,5 +1,14 @@
 # Sunny Settlers — Release Notes
 
+## v0.19.2 (2026-12-03)
+### Natural Terrain-Seated Buildings & Removal of Artificial Foundations
+- **Removed All Artificial Foundations, Plinths & Clearing Pads (`ToyBuildingFactory.cs`)**:
+  - Removed `AddHillsidePlinth` across all construction and completed building stages so no circular stone or gravel cylinders appear beneath buildings.
+  - Removed all artificial flat ground discs (`CobbleClearing`, `EarthClearing`, `QuarryEarthPad`, `FarmEarthYard`, `ShorePad`, `YardPad`, `FloorGuide`) so structures, stairs, posts, and yard props sit directly on the natural grassy island terrain.
+- **Lowest-Corner Hillside Embedding (`DioramaWorldBuilder.cs`, `SettlementDirector.cs`, `BuildPlacementController.cs`)**:
+  - Added `DioramaWorldBuilder.SampleBuildingBaseHeight` sampling terrain elevation across the center, inner ring, and wall-corner perimeter (`outerR = max(0.85, footprintRadius * 0.58)`) minus a `0.06m` margin so downhill corners rest solidly on ground while uphill walls naturally embed underground into sloped hillsides with zero floating corners.
+  - Applied `SampleBuildingBaseHeight` consistently to Town Hall starter placements, player/AI/assault building spawns, and the live placement preview ghost.
+
 ## v0.19.1 (2026-12-03)
 ### Bridge Navigation, River Estuaries & Seamless Blended Island Terrain
 - **Fixed Units & Pathfinders Getting Stuck on Bridges (`SettlerUnit.cs`, `DioramaWorldBuilder.cs`, `FogOfWarSystem.cs`)**:

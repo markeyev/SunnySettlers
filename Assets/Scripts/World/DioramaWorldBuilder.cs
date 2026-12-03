@@ -124,8 +124,9 @@ namespace SunnySettlers.World
             // Set dynamic Town Hall placements at the symmetric Voronoi Heartland centroids
             Vector2 blueHomeXZ = Topology.GetZoneCentroidXZ(new Vector2Int(0, 0));
             Vector2 redHomeXZ = Topology.GetZoneCentroidXZ(new Vector2Int(4, 4));
-            float blueHomeY = SampleHeight(blueHomeXZ.x, blueHomeXZ.y);
-            float redHomeY = SampleHeight(redHomeXZ.x, redHomeXZ.y);
+            float thRadius = GameConfig.GetSpec(BuildingType.TownHall).FootprintRadius;
+            float blueHomeY = SampleBuildingBaseHeight(blueHomeXZ.x, blueHomeXZ.y, thRadius);
+            float redHomeY = SampleBuildingBaseHeight(redHomeXZ.x, redHomeXZ.y, thRadius);
             BlueTownHallPos = new Vector3(blueHomeXZ.x, blueHomeY, blueHomeXZ.y);
             RedTownHallPos = new Vector3(redHomeXZ.x, redHomeY, redHomeXZ.y);
             GameConfig.BlueTownHallPos = BlueTownHallPos;
@@ -494,6 +495,29 @@ namespace SunnySettlers.World
             }
 
             return y;
+        }
+
+        /// <summary>
+        /// Returns the lowest terrain elevation across the building's footprint center, inner ring,
+        /// and outer perimeter corners minus a small burial margin, so downhill corners touch ground
+        /// while uphill corners embed naturally into slopes with zero floating gaps or artificial plinths.
+        /// </summary>
+        public float SampleBuildingBaseHeight(float x, float z, float footprintRadius)
+        {
+            float minY = SampleHeight(x, z);
+            if (Topology == null) return minY - 0.06f;
+
+            float outerR = Mathf.Max(0.85f, footprintRadius * 0.58f);
+            float innerR = outerR * 0.55f;
+            for (int i = 0; i < 8; i++)
+            {
+                float ang = i * (Mathf.PI * 0.25f);
+                float cs = Mathf.Cos(ang);
+                float sn = Mathf.Sin(ang);
+                minY = Mathf.Min(minY, SampleHeight(x + cs * outerR, z + sn * outerR));
+                minY = Mathf.Min(minY, SampleHeight(x + cs * innerR, z + sn * innerR));
+            }
+            return minY - 0.06f;
         }
 
         public float SampleWalkHeight(float x, float z)

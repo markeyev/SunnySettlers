@@ -148,9 +148,9 @@ namespace SunnySettlers.Gameplay
 
         public bool TryPlaceBuilding(Faction faction, BuildingType type, Vector3 pos, out string feedback)
         {
-            pos.y = World != null ? World.SampleHeight(pos.x, pos.z) : 0f;
             FactionEconomy econ = GetEconomy(faction);
             BuildingSpec spec = GameConfig.GetSpec(type);
+            pos.y = World != null ? World.SampleBuildingBaseHeight(pos.x, pos.z, spec.FootprintRadius) : 0f;
 
             if (!Territory.IsValidBuildSpot(type, faction, pos, Buildings, ActiveAssaults, out bool isEnemyLandAssault, out string reason))
             {
@@ -232,6 +232,10 @@ namespace SunnySettlers.Gameplay
 
         private BuildingInstance SpawnBuildingInternal(BuildingType type, Faction owner, BuildingState state, Vector3 pos)
         {
+            if (World != null)
+            {
+                pos.y = World.SampleBuildingBaseHeight(pos.x, pos.z, GameConfig.GetSpec(type).FootprintRadius);
+            }
             var go = new GameObject($"Bldg_{owner}_{type}_{Buildings.Count}");
             go.transform.SetParent(_buildingsRoot, false);
             var inst = go.AddComponent<BuildingInstance>();

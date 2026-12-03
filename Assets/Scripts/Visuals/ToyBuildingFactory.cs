@@ -87,30 +87,9 @@ namespace SunnySettlers.Visuals
                 BuildAssaultSite(refs.AssaultFlagRoot.transform, teamColor, teamLight);
             }
 
-            AddHillsidePlinth(refs.Stage1Foundation.transform, r, usesStone);
-            AddHillsidePlinth(refs.Stage2Framing.transform, r, usesStone);
-            AddHillsidePlinth(refs.Stage3Complete.transform, r, usesStone);
-
             CombineBuildingStages(refs);
 
             return refs;
-        }
-
-        private static void AddHillsidePlinth(Transform parent, float r, bool usesStone)
-        {
-            Material plinthMat = usesStone
-                ? Palette.GetLit("HillsideStonePlinth", Palette.GraniteDark, 0.16f, 0f, "stone", null, new Vector2(2.2f, 1.0f))
-                : Palette.GetLit("HillsideEarthPlinth", Palette.CottageDirt, 0.12f, 0f, "gravel", null, new Vector2(2.2f, 1.0f));
-
-            GameObject skirt = AddPart(
-                parent,
-                PrimitiveType.Cylinder,
-                "HillsidePlinth",
-                new Vector3(0f, -0.58f, 0f),
-                new Vector3(r * 1.92f, 0.625f, r * 1.92f),
-                Vector3.zero,
-                plinthMat);
-            ProceduralMeshCombiner.SetShadowMode(skirt, ShadowCastingMode.Off, true);
         }
 
         private static void CombineBuildingStages(BuildingVisualRefs refs)
@@ -162,11 +141,8 @@ namespace SunnySettlers.Visuals
             float d = r * 0.64f;
             Material twineMat = Palette.GetUnlit("BlueprintRope", Palette.AccentGold);
             Material stakeMat = Palette.GetLit("StakeOak", Palette.OakBeamDark, 0.22f, 0f, "timber_beam");
-            Material padMat = Palette.GetTransparent("BlueprintPad", new Color(teamColor.r, teamColor.g, teamColor.b, 0.20f));
 
-            ProceduralMeshCombiner.SetShadowMode(AddPart(parent, PrimitiveType.Cube, "FloorGuide", Vector3.up * 0.02f, new Vector3(d * 2f, 0.025f, d * 2f), Vector3.zero, padMat), ShadowCastingMode.Off, false);
-
-            Mesh stakeMesh = MedievalBuildingMeshFactory.CreateBeveledBlockMesh(0.10f, 0.76f, 0.10f, 0.025f);
+            Mesh stakeMesh = MedievalBuildingMeshFactory.CreateBeveledBlockMesh(0.10f, 0.90f, 0.10f, 0.025f);
             Mesh pegMesh = MedievalBuildingMeshFactory.CreateBeveledBlockMesh(0.14f, 0.09f, 0.14f, 0.02f);
 
             Vector3[] corners =
@@ -179,7 +155,7 @@ namespace SunnySettlers.Visuals
 
             for (int i = 0; i < 4; i++)
             {
-                MedievalBuildingMeshFactory.CreateMeshObject(parent, $"Stake_{i}", stakeMesh, corners[i] + Vector3.up * 0.35f, Quaternion.identity, stakeMat);
+                MedievalBuildingMeshFactory.CreateMeshObject(parent, $"Stake_{i}", stakeMesh, corners[i] + Vector3.up * 0.28f, Quaternion.identity, stakeMat);
                 MedievalBuildingMeshFactory.CreateMeshObject(parent, $"StakeCap_{i}", pegMesh, corners[i] + Vector3.up * 0.72f, Quaternion.identity, twineMat);
             }
 
@@ -193,15 +169,8 @@ namespace SunnySettlers.Visuals
         {
             float w = r * 1.16f;
             float d = r * 1.06f;
-            Material dirtMat = Palette.GetLit("StageDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material oakMat = Palette.GetLit("FrameOak", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
             Material plankMat = Palette.GetLit("PlankFloor", Palette.OakPlankWarm, 0.26f, 0f, "wood");
-
-            // Organic earth clearing pad (never a grey slab)
-            GameObject pad = MedievalBuildingMeshFactory.CreateMeshObject(parent, "EarthClearing",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(w * 0.72f, d * 0.72f, 0.04f, 16, (int)type + 3),
-                Vector3.zero, Quaternion.identity, dirtMat);
-            ProceduralMeshCombiner.SetShadowMode(pad, ShadowCastingMode.Off, true);
 
             // Laid heavy oak sill-beams + plank deck (shortened E/W sill beams prevent coplanar corner overlap)
             AddPart(parent, PrimitiveType.Cube, "SillBeamN", new Vector3(0f, 0.10f, d * 0.44f), new Vector3(w, 0.16f, 0.18f), Vector3.zero, oakMat);
@@ -233,17 +202,11 @@ namespace SunnySettlers.Visuals
             float d = r * 1.02f;
             float h = type == BuildingType.DefenseTower ? 2.9f : (type == BuildingType.TownHall ? 2.6f : 1.75f);
 
-            Material dirtMat = Palette.GetLit("StageDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material timberMat = Palette.GetLit("FrameOak", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
             Material plankMat = Palette.GetLit("PlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
             Material partialWallMat = usesStone
                 ? Palette.GetLit("StoneFoundation", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.4f, 1.0f))
                 : plankMat;
-
-            GameObject pad = MedievalBuildingMeshFactory.CreateMeshObject(parent, "EarthClearing",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(w * 0.72f, d * 0.72f, 0.04f, 16, (int)type + 11),
-                Vector3.zero, Quaternion.identity, dirtMat);
-            ProceduralMeshCombiner.SetShadowMode(pad, ShadowCastingMode.Off, true);
 
             if (type == BuildingType.DefenseTower)
             {
@@ -312,7 +275,6 @@ namespace SunnySettlers.Visuals
             Transform p = refs.Stage3Complete.transform;
             Material stoneMat = Palette.GetLit("StoneLight", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.6f, 1.2f));
             Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone", null, new Vector2(1.5f, 1.1f));
-            Material cobbleMat = Palette.GetLit("CourtyardCobble", Palette.RoadCobble, 0.18f, 0f, "stone", null, new Vector2(2.4f, 2.4f));
             Material plasterMat = Palette.GetLit("WattleDaub", Palette.WattleDaub, 0.18f, 0f, "plaster", null, new Vector2(1.5f, 1.5f));
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.22f, 0f, "timber_beam");
             Material oakPlank = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
@@ -323,12 +285,6 @@ namespace SunnySettlers.Visuals
             Material bronzeMat = Palette.GetLit("BronzeBell", Palette.BronzeAged, 0.56f, 0.70f);
             Material goldMat = Palette.GetLit("GoldTrim", Palette.AccentGold, 0.55f, 0.55f);
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
-
-            // Organic rounded cobblestone yard pad blending softly into meadow (replaces boxy stone pedestal)
-            GameObject pad = MedievalBuildingMeshFactory.CreateMeshObject(p, "CobbleClearing",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(3.25f, 2.75f, 0.06f, 20, 42),
-                Vector3.zero, Quaternion.identity, cobbleMat);
-            ProceduralMeshCombiner.SetShadowMode(pad, ShadowCastingMode.Off, true);
 
             // Main Hall Wing centered slightly left-back (-0.34, 0, 0.18) with compact ashlar footing
             Vector3 hallCenter = new Vector3(-0.34f, 0f, 0.18f);
@@ -442,7 +398,6 @@ namespace SunnySettlers.Visuals
         private static void BuildWoodcutterComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material dirtMat = Palette.GetLit("WoodDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material logMat = Palette.GetLit("WoodcutterLog", Palette.OakPlankWarm, 0.24f, 0f, "wood");
             Material darkTimber = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
             Material weatheredLog = Palette.GetLit("WeatheredLog", Palette.WeatheredLog, 0.22f, 0f, "bark");
@@ -454,11 +409,6 @@ namespace SunnySettlers.Visuals
             Material wattleMat = Palette.GetLit("WattleFence", Palette.MossyOak, 0.20f, 0f, "wattle_fence");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
-
-            // Organic earth clearing (NO stone plinth!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "EarthClearing",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(1.96f, 1.74f, 0.04f, 18, 21),
-                Vector3.zero, Quaternion.identity, dirtMat), ShadowCastingMode.Off, true);
 
             // Compact notched round-log forester cabin offset left (-0.28, 0, 0.12) sitting on heavy oak sill logs
             Vector3 cab = new Vector3(-0.28f, 0f, 0.12f);
@@ -535,7 +485,6 @@ namespace SunnySettlers.Visuals
         private static void BuildStoneQuarryComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material gravelMat = Palette.GetLit("QuarryGravel", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
             Material plankMat = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
             Material boardMat = Palette.GetLit("QuarryBoards", Palette.OakWeathered, 0.24f, 0f, "rough_boards");
@@ -545,11 +494,6 @@ namespace SunnySettlers.Visuals
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
-
-            // Organic earth & gravel quarry yard (NO stone foundation slab!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "QuarryEarthPad",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(2.08f, 1.88f, 0.04f, 18, 37),
-                Vector3.zero, Quaternion.identity, gravelMat), ShadowCastingMode.Off, true);
 
             // Open-sided 100% Wooden Carpenter/Mason Shelter Pavilion on left (-0.72, 0, 0.22)
             Vector3 sh = new Vector3(-0.72f, 0f, 0.22f);
@@ -585,11 +529,11 @@ namespace SunnySettlers.Visuals
 
             // Heavy Medieval Oak Treadwheel Swivel Crane (CranePivot animated) hoisting raw granite
             var craneObj = CreateChild(p, "CranePivot");
-            craneObj.transform.localPosition = new Vector3(0.74f, 0.04f, 0.56f);
+            craneObj.transform.localPosition = new Vector3(0.74f, 0f, 0.56f);
             refs.CranePivot = craneObj.transform;
 
-            AddPart(craneObj.transform, PrimitiveType.Cube, "CraneCrossBaseA", new Vector3(0f, 0.08f, 0f), new Vector3(0.86f, 0.12f, 0.14f), Vector3.zero, timberMat);
-            AddPart(craneObj.transform, PrimitiveType.Cube, "CraneCrossBaseB", new Vector3(0f, 0.08f, 0f), new Vector3(0.14f, 0.12f, 0.86f), Vector3.zero, timberMat);
+            AddPart(craneObj.transform, PrimitiveType.Cube, "CraneCrossBaseA", new Vector3(0f, 0.06f, 0f), new Vector3(0.86f, 0.16f, 0.14f), Vector3.zero, timberMat);
+            AddPart(craneObj.transform, PrimitiveType.Cube, "CraneCrossBaseB", new Vector3(0f, 0.06f, 0f), new Vector3(0.14f, 0.16f, 0.86f), Vector3.zero, timberMat);
             AddPart(craneObj.transform, PrimitiveType.Cylinder, "CraneMast", new Vector3(0f, 1.32f, 0f), new Vector3(0.20f, 1.28f, 0.20f), Vector3.zero, timberMat);
             AddPart(craneObj.transform, PrimitiveType.Cube, "CraneJib", new Vector3(0.62f, 2.42f, 0f), new Vector3(1.66f, 0.15f, 0.15f), new Vector3(0f, 0f, 14f), plankMat);
             AddPart(craneObj.transform, PrimitiveType.Cube, "CraneStrut", new Vector3(0.40f, 1.98f, 0f), new Vector3(0.92f, 0.11f, 0.11f), new Vector3(0f, 0f, 45f), timberMat);
@@ -610,7 +554,6 @@ namespace SunnySettlers.Visuals
         private static void BuildHunterLodgeComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material dirtMat = Palette.GetLit("HunterDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone");
             Material plasterMat = Palette.GetLit("WattleDaub", Palette.WattleDaub, 0.18f, 0f, "plaster");
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
@@ -623,11 +566,6 @@ namespace SunnySettlers.Visuals
             Material wattleMat = Palette.GetLit("WattleFence", Palette.MossyOak, 0.20f, 0f, "wattle_fence");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
-
-            // Organic earth clearing + oak sill deck (NO big square grey plinth!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "EarthClearing",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(2.02f, 1.78f, 0.04f, 18, 53),
-                Vector3.zero, Quaternion.identity, dirtMat), ShadowCastingMode.Off, true);
 
             Vector3 cab = new Vector3(-0.08f, 0f, 0.16f);
             float cw = 1.96f, cd = 1.66f;
@@ -713,7 +651,6 @@ namespace SunnySettlers.Visuals
         private static void BuildFarmComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material dirtMat = Palette.GetLit("FarmDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone");
             Material cobbleMat = Palette.GetLit("FieldCobble", Palette.RiverCobble, 0.18f, 0f, "rock");
             Material plasterMat = Palette.GetLit("WattleDaub", Palette.WattleDaub, 0.18f, 0f, "plaster");
@@ -727,11 +664,6 @@ namespace SunnySettlers.Visuals
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
-
-            // Organic earth farmyard (NO grey rectangle slab!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "FarmEarthYard",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(2.28f, 2.04f, 0.045f, 18, 67),
-                Vector3.zero, Quaternion.identity, dirtMat), ShadowCastingMode.Off, true);
 
             // Compact Half-Timbered Farmhouse & Threshing Barn offset slightly left (-0.28, 0, 0.12)
             Vector3 barn = new Vector3(-0.28f, 0f, 0.12f);
@@ -801,7 +733,6 @@ namespace SunnySettlers.Visuals
         private static void BuildFishermanHutComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material dirtMat = Palette.GetLit("ShoreSand", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material cobbleMat = Palette.GetLit("RiverCobbles", Palette.RiverCobble, 0.16f, 0f, "rock");
             Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone");
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
@@ -816,11 +747,6 @@ namespace SunnySettlers.Visuals
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
-
-            // Organic sandy shore pad (NO concrete slab!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "ShorePad",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(1.94f, 1.72f, 0.04f, 18, 79),
-                Vector3.zero, Quaternion.identity, dirtMat), ShadowCastingMode.Off, true);
 
             // Elevated Oak Stilt Deck anchored with modest natural river cobbles (`1 Stone`)
             Vector3 cab = new Vector3(-0.24f, 0f, 0.14f);
@@ -903,7 +829,6 @@ namespace SunnySettlers.Visuals
         private static void BuildBarracksComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material cobbleDirt = Palette.GetLit("BarracksYard", Palette.CottageDirt, 0.16f, 0f, "gravel");
             Material stoneLight = Palette.GetLit("StoneLight", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.5f, 1.1f));
             Material stoneDark = Palette.GetLit("StoneDark", Palette.GraniteDark, 0.18f, 0f, "stone", null, new Vector2(1.4f, 1.1f));
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
@@ -917,11 +842,6 @@ namespace SunnySettlers.Visuals
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
             Material slitMat = Palette.GetLit("ArrowSlit", Palette.EyeInk, 0.1f, 0f);
             Material winMat = Palette.GetLit("WindowWarm", Palette.WindowWarm, 0.58f, 0f, null, Palette.WindowWarm * 0.45f);
-
-            // Organic earth-and-gravel garrison yard (NO giant grey rectangle slab!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "YardPad",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(2.42f, 2.04f, 0.045f, 18, 91),
-                Vector3.zero, Quaternion.identity, cobbleDirt), ShadowCastingMode.Off, true);
 
             // Balanced Stone Lower Keep (`2S`) + Heavy Overhanging Timber Upper Loft (`3W`)
             Vector3 keep = new Vector3(-0.34f, 0f, 0.16f);
@@ -1082,7 +1002,6 @@ namespace SunnySettlers.Visuals
         private static void BuildPathfinderLodgeComplete(BuildingVisualRefs refs, Color teamColor)
         {
             Transform p = refs.Stage3Complete.transform;
-            Material dirtMat = Palette.GetLit("ScoutDirt", Palette.CottageDirt, 0.14f, 0f, "gravel");
             Material plankMat = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
             Material logMat = Palette.GetLit("ScoutLogs", Palette.WeatheredLog, 0.22f, 0f, "bark");
@@ -1095,11 +1014,6 @@ namespace SunnySettlers.Visuals
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
-
-            // Organic earth trailhead clearing (100% wood, zero stone!)
-            ProceduralMeshCombiner.SetShadowMode(MedievalBuildingMeshFactory.CreateMeshObject(p, "EarthClearing",
-                MedievalBuildingMeshFactory.CreateOrganicDirtPadMesh(2.04f, 1.78f, 0.04f, 18, 107),
-                Vector3.zero, Quaternion.identity, dirtMat), ShadowCastingMode.Off, true);
 
             // Main Scout Cabin on Left (-0.42, 0, 0.14)
             Vector3 cab = new Vector3(-0.42f, 0f, 0.14f);

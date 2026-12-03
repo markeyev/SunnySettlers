@@ -644,14 +644,20 @@ namespace SunnySettlers.Gameplay
                 return false;
             }
 
+            BuildingType bType = SelectedType.Value;
+            BuildingSpec spec = GameConfig.GetSpec(bType);
+
             if (_previewRoot != null)
             {
                 _previewRoot.SetActive(true);
-                _previewRoot.transform.position = hitPos;
+                Vector3 previewPos = hitPos;
+                if (_director != null && _director.World != null)
+                {
+                    previewPos.y = _director.World.SampleBuildingBaseHeight(hitPos.x, hitPos.z, spec.FootprintRadius);
+                }
+                _previewRoot.transform.position = previewPos;
             }
 
-            BuildingType bType = SelectedType.Value;
-            BuildingSpec spec = GameConfig.GetSpec(bType);
             Vector2Int zone = _director.Territory.WorldToZone(hitPos);
 
             bool validSpot = _director.Territory.IsValidBuildSpot(bType, Faction.Blue, hitPos, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out string reason);
