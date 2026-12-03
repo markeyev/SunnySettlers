@@ -224,17 +224,19 @@ namespace SunnySettlers.World
 
         /// <summary>
         /// Computes a dry, unblocked vantage spot standing cleanly on the border edge inside fromExploredZone
-        /// just outside the cloud mist skirt, facing straight toward targetZone.
+        /// just outside the cloud mist skirt, facing straight toward targetZone. Never selects bridges or river water.
         /// </summary>
-        public Vector3 ComputeBorderVantagePoint(Vector2Int fromExploredZone, Vector2Int targetZone)
+        public Vector3 ComputeBorderVantagePoint(Vector2Int fromExploredZone, Vector2Int targetZone, Vector3? scoutPos = null)
         {
             Vector3 fromCenter = GetZoneCenter(fromExploredZone);
             Vector3 baseEdgeSpot;
             Vector3 lateralDir;
+            Vector3 inwardDir;
 
             if (_world != null && _world.Topology != null
                 && _world.Topology.TryGetSharedEdge(fromExploredZone, targetZone, out Vector3 mid, out Vector3 inwardNormal, out Vector3 edgeA, out Vector3 edgeB))
             {
+                inwardDir = inwardNormal;
                 baseEdgeSpot = mid + inwardNormal * 3.4f;
                 lateralDir = edgeB - edgeA;
                 lateralDir.y = 0f;
@@ -248,30 +250,55 @@ namespace SunnySettlers.World
                 dirToTarget.y = 0f;
                 if (dirToTarget.sqrMagnitude < 0.01f) return fromCenter;
                 dirToTarget.Normalize();
+                inwardDir = -dirToTarget;
                 lateralDir = Vector3.Cross(Vector3.up, dirToTarget).normalized;
                 baseEdgeSpot = fromCenter + dirToTarget * (GameConfig.ZoneSize * 0.5f - 3.4f);
             }
 
             float[] lateralOffsets = { 0f, 3.0f, -3.0f, 6.0f, -6.0f, 9.0f, -9.0f };
+            float[] inwardPulls = { 0f, 2.8f, 5.4f };
 
-            for (int i = 0; i < lateralOffsets.Length; i++)
+            float scoutSide = 0f;
+            if (scoutPos.HasValue && _world != null)
             {
-                Vector3 cand = ClampInsideZone(baseEdgeSpot + lateralDir * lateralOffsets[i], fromExploredZone, 2.8f);
-                if (_world != null)
+                float s = _world.GetRiverSignedDistance(scoutPos.Value);
+                if (Mathf.Abs(s) > 1.0f) scoutSide = Mathf.Sign(s);
+            }
+
+            // Pass 0 prefers scout's current river bank so pathfinders don't cross bridges unnecessarily; Pass 1 allows either bank
+            for (int sidePass = 0; sidePass < 2; sidePass++)
+            {
+                if (sidePass == 0 && scoutSide == 0f) continue;
+
+                for (int r = 0; r < inwardPulls.Length; r++)
                 {
-                    if (_world.IsInRiverWater(cand)) continue;
-                    if (_world.IsBlockedByLandmark(cand, 0.9f, out _)) continue;
-                    cand.y = _world.SampleHeight(cand.x, cand.z);
+                    Vector3 rowOrigin = baseEdgeSpot + inwardDir * inwardPulls[r];
+                    for (int i = 0; i < lateralOffsets.Length; i++)
+                    {
+                        Vector3 cand = ClampInsideZone(rowOrigin + lateralDir * lateralOffsets[i], fromExploredZone, 2.8f);
+                        if (_world != null)
+                        {
+                            float rivSigned = _world.GetRiverSignedDistance(cand);
+                            if (Mathf.Abs(rivSigned) < 3.4f) continue; // Keep clear of river channel AND bridges
+                            if (sidePass == 0 && Mathf.Sign(rivSigned) != scoutSide) continue;
+                            if (_world.IsBlockedByLandmark(cand, 1.1f, out _)) continue;
+                            cand.y = _world.SampleHeight(cand.x, cand.z);
+                        }
+                        return cand;
+                    }
                 }
-                return cand;
             }
 
             if (_world != null)
             {
-                float preferredSide = _world.GetRiverSignedDistance(fromCenter) >= 0f ? 1f : -1f;
-                Vector3 fallback = ClampInsideZone(_world.ClampOutOfRiverWater(baseEdgeSpot, preferredSide), fromExploredZone, 2.8f);
-                fallback.y = _world.SampleHeight(fallback.x, fallback.z);
-                return fallback;
+                float preferredSide = scoutSide != 0f ? scoutSide : (_world.GetRiverSignedDistance(fromCenter) >= 0f ? 1f : -1f);
+                Vector3 dryCenter = ClampInsideZone(_world.ClampOutOfRiverWater(fromCenter, preferredSide), fromExploredZone, 2.8f);
+                if (Mathf.Abs(_world.GetRiverSignedDistance(dryCenter)) < 3.4f)
+                {
+                    dryCenter = ClampInsideZone(_world.ClampOutOfRiverWater(dryCenter + inwardDir * 4.0f, preferredSide), fromExploredZone, 2.8f);
+                }
+                dryCenter.y = _world.SampleHeight(dryCenter.x, dryCenter.z);
+                return dryCenter;
             }
             return ClampInsideZone(baseEdgeSpot, fromExploredZone, 2.8f);
         }

@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.19.1 (2026-12-03)
+### Bridge Navigation, River Estuaries & Seamless Blended Island Terrain
+- **Fixed Units & Pathfinders Getting Stuck on Bridges (`SettlerUnit.cs`, `DioramaWorldBuilder.cs`, `FogOfWarSystem.cs`)**:
+  - Expanded `BridgeInfo` deck/entry bounds (`HalfWidth = 1.80f`, `HalfLength = 3.95f`, `Blue/RedBankEntry = 4.45m`), disabled lateral crowd separation while crossing (`sepWeight = 0f`), clamped crossing settlers onto bridge deck rails until clearing the destination abutment, and added automatic stall recovery (`_stuckTimer` / `_scoutStallTimer`).
+  - Updated `FogOfWarSystem.ComputeBorderVantagePoint` to exclude river channels and bridges (`|GetRiverSignedDistance| < 3.4m`) and prefer the scout's current riverbank first so Pathfinders never wedge on bridge approaches.
+- **Borderless Natural Riverbanks & Smooth Ocean Estuaries (`DioramaWorldBuilder.cs`, `ToyTerrainMeshFactory.cs`)**:
+  - Clipped river geometry strictly to each curved bay/coastline (`[sMin, sMax]`), submerged the riverbed liner cleanly beneath banks, tapered water edges into terrain (`edgeY = -0.02m`), sloped and flared river mouths softly beneath the `-1.04m` ocean surface (`estuaryT`), and kept reeds/cattails/stones inside dry playable shores.
+- **Seamless Blended Terrain Albedo & Hill-Hugging Borders (`ToyTerrainMeshFactory.cs`, `DioramaWorldBuilder.cs`, `TerritorySystem.cs`)**:
+  - Replaced discrete 3-submesh triangle classification with a single high-resolution sculpted terrain mesh (`gridRes = 112`) textured by a `1024×1024` bilinearly filtered procedural albedo map (`CreateOrganicIslandAlbedoTexture`) smoothly blending wet seabed sand, coastal beach sand, riverbank pebbles/silt, meadow grass, olive highland peaks, steep rock slopes, and micro-grain with zero sawtooth breaks.
+  - Subdivided Voronoi border segments every `3.0m` with crest-clamped elevation (`AddVoronoiPolygonBorders`) so territory strips remain cleanly visible across hilly terrain.
+
 ## v0.19.0 (2026-12-02)
 ### Organic 180°-Symmetric Island, Voronoi Zones & 3D Rolling Hills
 - **Random 180° Point-Symmetric Organic Coastline (`IslandTopology.cs`, `ToyTerrainMeshFactory.cs`)**:

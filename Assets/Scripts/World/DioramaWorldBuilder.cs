@@ -48,6 +48,11 @@ namespace SunnySettlers.World
         private Transform _coastalFoamTransform;
         private Mesh _terrainMesh;
         private Mesh _coastalFoamMesh;
+        private Mesh _riverBedMesh;
+        private Mesh _riverSurfaceMesh;
+        private Mesh _riverShimmerMesh;
+        private Texture2D _terrainAlbedoTex;
+        private Material _terrainMat;
         private Material _riverSurfaceMat;
         private Material _riverShimmerMat;
         private Material _oceanSurfaceMat;
@@ -130,24 +135,32 @@ namespace SunnySettlers.World
             worldRoot.SetParent(transform, false);
             _worldRoot = worldRoot;
 
-            // Continuous 3D sculpted organic island mesh with meadow grass, highland grass & coastal sand submeshes
-            Material grassMat = Palette.GetLit("MeadowGrass", Palette.MeadowGrass, 0.10f, 0f, "grass", null, new Vector2(1.0f, 1.0f));
-            Material highlandMat = Palette.GetLit("HighlandGrass", Palette.HighlandGrass, 0.12f, 0f, "grass", null, new Vector2(1.0f, 1.0f));
+            // Single seamless sculpted 3D organic island mesh + continuous bilinear blended terrain texture
             Material sandMat = Palette.GetLit("SandCoast", Palette.SandCoast, 0.15f, 0f, "gravel", null, new Vector2(1.0f, 1.0f));
 
             _terrainMesh = ToyTerrainMeshFactory.CreateOrganicIslandTerrainMesh(
-                84,
+                112,
                 96f,
                 Topology.SamplePlayableRadius,
                 Topology.SampleShoalRadius,
                 SampleHeight);
+            _terrainAlbedoTex = ToyTerrainMeshFactory.CreateOrganicIslandAlbedoTexture(
+                1024,
+                96f,
+                Topology.SamplePlayableRadius,
+                SampleHeight,
+                (x, z) => Mathf.Abs(GetRiverSignedDistance(new Vector3(x, 0f, z))),
+                CurrentSeed);
+            _terrainMat = new Material(Palette.GetLit("OrganicIslandBase", Color.white, 0.10f, 0f));
+            _terrainMat.name = "M_OrganicIslandSurface";
+            _terrainMat.SetTexture("_BaseMap", _terrainAlbedoTex);
 
             GroundObject = new GameObject("IslandMeadowGround");
             GroundObject.transform.SetParent(worldRoot, false);
             var groundMf = GroundObject.AddComponent<MeshFilter>();
             groundMf.sharedMesh = _terrainMesh;
             var groundMr = GroundObject.AddComponent<MeshRenderer>();
-            groundMr.sharedMaterials = new[] { grassMat, highlandMat, sandMat };
+            groundMr.sharedMaterial = _terrainMat;
             groundMr.shadowCastingMode = ShadowCastingMode.Off;
             groundMr.receiveShadows = true;
             var groundCol = GroundObject.AddComponent<MeshCollider>();
@@ -190,18 +203,21 @@ namespace SunnySettlers.World
 
         private void DestroyProceduralWorldMeshes()
         {
-            if (_terrainMesh != null)
-            {
-                if (Application.isPlaying) Destroy(_terrainMesh);
-                else DestroyImmediate(_terrainMesh);
-                _terrainMesh = null;
-            }
-            if (_coastalFoamMesh != null)
-            {
-                if (Application.isPlaying) Destroy(_coastalFoamMesh);
-                else DestroyImmediate(_coastalFoamMesh);
-                _coastalFoamMesh = null;
-            }
+            DestroyUnityObj(ref _terrainMesh);
+            DestroyUnityObj(ref _coastalFoamMesh);
+            DestroyUnityObj(ref _riverBedMesh);
+            DestroyUnityObj(ref _riverSurfaceMesh);
+            DestroyUnityObj(ref _riverShimmerMesh);
+            DestroyUnityObj(ref _terrainAlbedoTex);
+            DestroyUnityObj(ref _terrainMat);
+        }
+
+        private static void DestroyUnityObj<T>(ref T obj) where T : UnityEngine.Object
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) Destroy(obj);
+            else DestroyImmediate(obj);
+            obj = null;
         }
 
         private void ClearWorldState()
@@ -439,16 +455,18 @@ namespace SunnySettlers.World
             float beachR = Topology.SampleBeachRadius(ang);
             float shoalR = Topology.SampleShoalRadius(ang);
 
-            // Smooth river valley carving so river flows cleanly inside gentle banks
-            if (r < playR + 3.0f)
+            // Smooth river valley carving extending cleanly down into ocean beach estuaries
+            if (r < beachR + 3.0f)
             {
                 float absRiv = Mathf.Abs(GetRiverSignedDistance(new Vector3(x, 0f, z)));
                 if (absRiv < 13.8f)
                 {
-                    float bankFloor = 0.50f;
+                    float estuaryDrop = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((r - (playR - 4.0f)) / Mathf.Max(1f, (beachR + 2.5f) - (playR - 4.0f))));
+                    float bedFloor = Mathf.Lerp(-0.38f, -1.28f, estuaryDrop);
+                    float bankFloor = Mathf.Lerp(0.50f, -0.55f, estuaryDrop);
                     float targetRivY = absRiv <= 1.95f
-                        ? -0.38f
-                        : Mathf.Lerp(-0.38f, bankFloor, Mathf.SmoothStep(0f, 1f, (absRiv - 1.95f) / 1.55f));
+                        ? bedFloor
+                        : Mathf.Lerp(bedFloor, bankFloor, Mathf.SmoothStep(0f, 1f, (absRiv - 1.95f) / 1.55f));
                     float valleyBlend = absRiv <= 3.5f ? 0f : Mathf.SmoothStep(0f, 1f, (absRiv - 3.5f) / 10.3f);
                     y = Mathf.Lerp(targetRivY, y, valleyBlend);
                 }
@@ -870,23 +888,61 @@ namespace SunnySettlers.World
             Material stoneMat = Palette.GetLit("BridgeStone", Palette.GraniteDark, 0.20f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
             Material stoneCapMat = Palette.GetLit("BridgeStoneCap", Palette.GraniteLight, 0.22f, 0f, "stone", null, new Vector2(1.4f, 1.0f));
 
-            // Sample continuous procedural centerline along rotated RiverDir across the full organic island
+            // Sample continuous procedural centerline along rotated RiverDir clipped strictly to the organic beach mouths
             Vector3 perp = RiverPerpVec;
             Vector3 rDirVec = RiverDirVec;
-            float span = Topology.MaxPlayableRadius + 12f;
+            float sMin = 0f;
+            float sMax = 0f;
+            for (float probe = 0f; probe <= 110f; probe += 0.5f)
+            {
+                Vector3 p = rDirVec * (-probe) + perp * SampleRiverLat(-probe);
+                float r = Mathf.Sqrt(p.x * p.x + p.z * p.z);
+                float ang = r > 0.001f ? Mathf.Atan2(p.z, p.x) : 0f;
+                if (r > Topology.SampleBeachRadius(ang) + 2.2f) break;
+                sMin = -probe;
+            }
+            for (float probe = 0f; probe <= 110f; probe += 0.5f)
+            {
+                Vector3 p = rDirVec * probe + perp * SampleRiverLat(probe);
+                float r = Mathf.Sqrt(p.x * p.x + p.z * p.z);
+                float ang = r > 0.001f ? Mathf.Atan2(p.z, p.x) : 0f;
+                if (r > Topology.SampleBeachRadius(ang) + 2.2f) break;
+                sMax = probe;
+            }
+
             int segments = 96;
             Vector3[] riverPoints = new Vector3[segments + 1];
+            float[] riverWidthScales = new float[segments + 1];
             _riverSamples.Clear();
             for (int i = 0; i <= segments; i++)
             {
                 float t = i / (float)segments;
-                float s = Mathf.Lerp(-span, span, t);
+                float s = Mathf.Lerp(sMin, sMax, t);
                 float lat = SampleRiverLat(s);
                 Vector3 pos = rDirVec * s + perp * lat;
+                float r = Mathf.Sqrt(pos.x * pos.x + pos.z * pos.z);
+                float ang = r > 0.001f ? Mathf.Atan2(pos.z, pos.x) : 0f;
+                float playR = Topology.SamplePlayableRadius(ang);
+                float beachR = Topology.SampleBeachRadius(ang);
+
+                float estuaryStart = playR - 5.5f;
+                float estuaryEnd = beachR + 2.2f;
+                if (r > estuaryStart)
+                {
+                    float estuaryT = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((r - estuaryStart) / Mathf.Max(1f, estuaryEnd - estuaryStart)));
+                    pos.y = Mathf.Lerp(0f, -1.18f, estuaryT);
+                    riverWidthScales[i] = Mathf.Lerp(1.0f, 1.36f, estuaryT);
+                }
+                else
+                {
+                    pos.y = 0f;
+                    riverWidthScales[i] = 1.0f;
+                }
+
                 riverPoints[i] = pos;
                 if (IsInsidePlayableIsland(pos, 0f))
                 {
-                    _riverSamples.Add(pos);
+                    _riverSamples.Add(new Vector3(pos.x, 0f, pos.z));
                     if (i % 2 == 0)
                     {
                         BlockedLandmarks.Add(new Vector4(pos.x, pos.z, 2.5f, 1f));
@@ -894,16 +950,16 @@ namespace SunnySettlers.World
                 }
             }
 
-            // 1. Continuous sandy banks & stony river channel bed (opaque)
-            Mesh bedMesh = ToyTerrainMeshFactory.CreateRiverChannelMesh(riverPoints, 3.30f, 2.55f, 1.85f, 0.026f, -0.045f);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverBed", bedMesh, Vector3.zero, Quaternion.identity, riverBedMat), ShadowCastingMode.Off, true);
+            // 1. Submerged stony river channel liner tucked softly beneath the sculpted terrain banks (zero proud borders)
+            _riverBedMesh = ToyTerrainMeshFactory.CreateRiverChannelMesh(riverPoints, 2.18f, 1.92f, 1.62f, -0.05f, -0.22f);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverBed", _riverBedMesh, Vector3.zero, Quaternion.identity, riverBedMat), ShadowCastingMode.Off, true);
 
-            // 2. Translucent animated flowing river water & specular caustic shimmer overlay
-            Mesh surfaceMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 2.26f, 0.048f, 0.014f, 0.20f);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverSurface", surfaceMesh, Vector3.zero, Quaternion.identity, _riverSurfaceMat), ShadowCastingMode.Off, false);
+            // 2. Translucent animated flowing river water & shimmer tucked cleanly into banks and flaring beneath ocean at mouths
+            _riverSurfaceMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 2.18f, 0.045f, -0.020f, 0.20f, riverWidthScales);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverSurface", _riverSurfaceMesh, Vector3.zero, Quaternion.identity, _riverSurfaceMat), ShadowCastingMode.Off, false);
 
-            Mesh shimmerMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 1.92f, 0.056f, 0.020f, 0.15f);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", shimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat), ShadowCastingMode.Off, false);
+            _riverShimmerMesh = ToyTerrainMeshFactory.CreateRiverWaterMesh(riverPoints, 1.85f, 0.054f, 0.00f, 0.15f, riverWidthScales);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", _riverShimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat), ShadowCastingMode.Off, false);
 
             // 5 Handcrafted Wooden Arch Bridges placed dynamically within playable span with >= 16m spacing
             Bridges.Clear();
@@ -932,12 +988,12 @@ namespace SunnySettlers.World
                 Bridges.Add(new BridgeInfo
                 {
                     Center = center,
-                    BlueBankEntry = Grounded(center - crossDir * 4.2f),
-                    RedBankEntry = Grounded(center + crossDir * 4.2f),
+                    BlueBankEntry = Grounded(center - crossDir * 4.45f),
+                    RedBankEntry = Grounded(center + crossDir * 4.45f),
                     CrossDir = crossDir,
                     RiverDir = riverDir,
-                    HalfWidth = 1.65f,
-                    HalfLength = 3.65f
+                    HalfWidth = 1.80f,
+                    HalfLength = 3.95f
                 });
 
                 var bridge = new GameObject($"WoodenBridge_{b}").transform;
@@ -1001,10 +1057,14 @@ namespace SunnySettlers.World
                 }
                 if (nearBridge) continue;
 
-                Vector3 tan = (riverPoints[i + 1] - riverPoints[i - 1]).normalized;
+                Vector3 tan = (riverPoints[i + 1] - riverPoints[i - 1]);
+                tan.y = 0f;
+                tan.Normalize();
                 Vector3 sideVec = new Vector3(tan.z, 0f, -tan.x);
                 float sideSign = (i % 8 == 0) ? 1f : -1f;
-                Vector3 bankSpot = c + sideVec * (sideSign * 2.42f);
+                Vector3 bankSpot = new Vector3(c.x, 0f, c.z) + sideVec * (sideSign * 2.42f);
+                if (!IsInsidePlayableIsland(bankSpot, 3.0f)) continue;
+                bankSpot.y = SampleHeight(bankSpot.x, bankSpot.z) - 0.04f;
 
                 Mesh reedMesh = ToyTerrainMeshFactory.CreateReedClumpMesh(820 + (i % 6), 0.34f, 0.78f, 7);
                 ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"ReedClump_{i}", reedMesh, bankSpot, Quaternion.Euler(0f, i * 47f, 0f), reedMat), ShadowCastingMode.Off, true);
@@ -1014,8 +1074,11 @@ namespace SunnySettlers.World
                 }
                 if (i % 12 == 0)
                 {
+                    Vector3 stoneSpot = new Vector3(c.x, 0f, c.z) - sideVec * (sideSign * 2.08f);
+                    if (!IsInsidePlayableIsland(stoneSpot, 3.0f)) continue;
+                    stoneSpot.y = SampleHeight(stoneSpot.x, stoneSpot.z) - 0.02f;
                     Mesh wetStone = ToyTerrainMeshFactory.CreateFacetedRockMesh(840 + (i % 4), 0.34f, 0.22f, 0.30f, 0.28f, 0.30f);
-                    ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"RiverStone_{i}", wetStone, c - sideVec * (sideSign * 2.08f), Quaternion.Euler(0f, i * 33f, 0f), wetRockMat), ShadowCastingMode.Off, true);
+                    ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, $"RiverStone_{i}", wetStone, stoneSpot, Quaternion.Euler(0f, i * 33f, 0f), wetRockMat), ShadowCastingMode.Off, true);
                 }
             }
 

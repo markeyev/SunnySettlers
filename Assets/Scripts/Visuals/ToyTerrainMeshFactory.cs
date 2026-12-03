@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using SunnySettlers.Core;
 
 namespace SunnySettlers.Visuals
 {
@@ -895,14 +896,16 @@ namespace SunnySettlers.Visuals
         }
 
         /// <summary>
-        /// Builds a continuous translucent river surface ribbon whose UVs scroll smoothly downstream.
+        /// Builds a continuous translucent river surface ribbon whose UVs scroll smoothly downstream,
+        /// with optional per-station width multipliers for flaring estuaries at river mouths.
         /// </summary>
         public static Mesh CreateRiverWaterMesh(
             Vector3[] centerline,
             float waterHalfW,
             float centerY = 0.048f,
             float edgeY = 0.015f,
-            float uvLengthScale = 0.18f)
+            float uvLengthScale = 0.18f,
+            float[] widthScales = null)
         {
             int n = centerline.Length;
             float[] arcDist = ComputeArcDistances(centerline);
@@ -915,13 +918,14 @@ namespace SunnySettlers.Visuals
             {
                 Vector3 right = ComputeRibbonRight(centerline, i);
                 Vector3 c = centerline[i];
+                float halfW = waterHalfW * (widthScales != null && i < widthScales.Length ? widthScales[i] : 1f);
                 int row = i * 5;
 
-                verts[row + 0] = c - right * waterHalfW + Vector3.up * edgeY;
-                verts[row + 1] = c - right * (waterHalfW * 0.55f) + Vector3.up * (centerY * 0.88f);
+                verts[row + 0] = c - right * halfW + Vector3.up * edgeY;
+                verts[row + 1] = c - right * (halfW * 0.55f) + Vector3.up * (centerY * 0.88f);
                 verts[row + 2] = c + Vector3.up * centerY;
-                verts[row + 3] = c + right * (waterHalfW * 0.55f) + Vector3.up * (centerY * 0.88f);
-                verts[row + 4] = c + right * waterHalfW + Vector3.up * edgeY;
+                verts[row + 3] = c + right * (halfW * 0.55f) + Vector3.up * (centerY * 0.88f);
+                verts[row + 4] = c + right * halfW + Vector3.up * edgeY;
 
                 float vCoord = arcDist[i] * uvLengthScale;
                 uvs[row + 0] = new Vector2(0.00f, vCoord);
@@ -1106,8 +1110,8 @@ namespace SunnySettlers.Visuals
             Vector3[] verts = new Vector3[totalVerts];
             Vector2[] uvs = new Vector2[totalVerts];
             float[] radii = new float[totalVerts];
-            float[] playRadii = new float[totalVerts];
             float[] shoalRadii = new float[totalVerts];
+            float invSpan = 1f / (halfSpan * 2f);
 
             for (int iz = 0; iz <= gridRes; iz++)
             {
@@ -1123,17 +1127,13 @@ namespace SunnySettlers.Visuals
                     float py = sampleHeight(px, pz);
 
                     verts[idx] = new Vector3(px, py, pz);
-                    uvs[idx] = new Vector2(px * 0.16f, pz * 0.16f);
+                    uvs[idx] = new Vector2((px + halfSpan) * invSpan, (pz + halfSpan) * invSpan);
                     radii[idx] = r;
-                    playRadii[idx] = samplePlayableRadius(ang);
                     shoalRadii[idx] = sampleShoalRadius(ang);
                 }
             }
 
-            var meadowTris = new List<int>(gridRes * gridRes * 4);
-            var highlandTris = new List<int>(gridRes * gridRes);
-            var sandTris = new List<int>(gridRes * gridRes * 2);
-
+            var tris = new List<int>(gridRes * gridRes * 6);
             for (int iz = 0; iz < gridRes; iz++)
             {
                 for (int ix = 0; ix < gridRes; ix++)
@@ -1147,8 +1147,8 @@ namespace SunnySettlers.Visuals
                     float minR = Mathf.Min(Mathf.Min(radii[a], radii[b]), Mathf.Min(radii[c], radii[d]));
                     if (minR > maxShoal + 5.0f) continue;
 
-                    AddClassifiedTerrainTri(a, c, b, verts, radii, playRadii, meadowTris, highlandTris, sandTris);
-                    AddClassifiedTerrainTri(b, c, d, verts, radii, playRadii, meadowTris, highlandTris, sandTris);
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
                 }
             }
 
@@ -1156,30 +1156,161 @@ namespace SunnySettlers.Visuals
             if (verts.Length > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.vertices = verts;
             mesh.uv = uvs;
-            mesh.subMeshCount = 3;
-            mesh.SetTriangles(meadowTris, 0);
-            mesh.SetTriangles(highlandTris, 1);
-            mesh.SetTriangles(sandTris, 2);
+            mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
         }
 
-        private static void AddClassifiedTerrainTri(
-            int i0, int i1, int i2,
-            Vector3[] verts, float[] radii, float[] playRadii,
-            List<int> meadowTris, List<int> highlandTris, List<int> sandTris)
+        /// <summary>
+        /// Generates a smooth bilinearly filtered world-space terrain albedo texture blending seabed/coastal sand,
+        /// riverbank pebbles, meadow grass, olive highland peaks, and rocky steep slopes with crisp micro-grain.
+        /// Eliminates hard discrete submesh triangle sawtooth boundaries on curved beaches and slopes.
+        /// </summary>
+        public static Texture2D CreateOrganicIslandAlbedoTexture(
+            int texSize,
+            float halfSpan,
+            Func<float, float> samplePlayableRadius,
+            Func<float, float, float> sampleHeight,
+            Func<float, float, float> sampleAbsRiverDist,
+            int seed)
         {
-            float avgY = (verts[i0].y + verts[i1].y + verts[i2].y) / 3f;
-            float avgR = (radii[i0] + radii[i1] + radii[i2]) / 3f;
-            float avgPlay = (playRadii[i0] + playRadii[i1] + playRadii[i2]) / 3f;
+            const int gRes = 160;
+            int gSide = gRes + 1;
+            float[] gridH = new float[gSide * gSide];
+            float[] gridRiv = new float[gSide * gSide];
+            float[] gridSlope = new float[gSide * gSide];
+            float step = (halfSpan * 2f) / gRes;
 
-            List<int> target = (avgY < 0.25f || avgR > avgPlay - 0.85f) ? sandTris
-                : (avgY >= 2.55f ? highlandTris : meadowTris);
+            for (int iz = 0; iz <= gRes; iz++)
+            {
+                float pz = -halfSpan + iz * step;
+                for (int ix = 0; ix <= gRes; ix++)
+                {
+                    float px = -halfSpan + ix * step;
+                    int idx = iz * gSide + ix;
+                    gridH[idx] = sampleHeight(px, pz);
+                    gridRiv[idx] = sampleAbsRiverDist(px, pz);
+                }
+            }
 
-            target.Add(i0);
-            target.Add(i1);
-            target.Add(i2);
+            float invTwoStep = 1f / (2f * step);
+            for (int iz = 0; iz <= gRes; iz++)
+            {
+                int zm = Mathf.Max(0, iz - 1);
+                int zp = Mathf.Min(gRes, iz + 1);
+                for (int ix = 0; ix <= gRes; ix++)
+                {
+                    int xm = Mathf.Max(0, ix - 1);
+                    int xp = Mathf.Min(gRes, ix + 1);
+                    float dx = (gridH[iz * gSide + xp] - gridH[iz * gSide + xm]) * invTwoStep;
+                    float dz = (gridH[zp * gSide + ix] - gridH[zm * gSide + ix]) * invTwoStep;
+                    gridSlope[iz * gSide + ix] = Mathf.Atan(Mathf.Sqrt(dx * dx + dz * dz)) * Mathf.Rad2Deg;
+                }
+            }
+
+            Color colSandDry = Palette.SandCoast;
+            Color colSandWet = Palette.SandCoast * 0.78f;
+            Color colRiverPebble = Palette.RiverBedSand;
+            Color colRiverSilt = Palette.RiverBedDark;
+            Color colMeadow = Palette.MeadowGrass;
+            Color colMeadowAlt = Palette.MeadowAlt;
+            Color colMeadowSun = Palette.MeadowHighlight;
+            Color colHighland = Palette.HighlandGrass;
+            Color colSlopeRock = Color.Lerp(Palette.GraniteMoss, Palette.SandstoneWarm, 0.45f);
+
+            var pixels = new Color32[texSize * texSize];
+            float offX = HashFloat(seed, 101) * 37.3f;
+            float offZ = HashFloat(seed, 102) * 41.7f;
+
+            for (int iy = 0; iy < texSize; iy++)
+            {
+                float v = (iy + 0.5f) / texSize;
+                float pz = Mathf.Lerp(-halfSpan, halfSpan, v);
+                float fz = Mathf.Clamp(v * gRes, 0f, gRes - 0.001f);
+                int z0 = (int)fz;
+                float tz = fz - z0;
+                int row0 = z0 * gSide;
+                int row1 = (z0 + 1) * gSide;
+
+                for (int ix = 0; ix < texSize; ix++)
+                {
+                    float u = (ix + 0.5f) / texSize;
+                    float px = Mathf.Lerp(-halfSpan, halfSpan, u);
+                    float fx = Mathf.Clamp(u * gRes, 0f, gRes - 0.001f);
+                    int x0 = (int)fx;
+                    float tx = fx - x0;
+
+                    int i00 = row0 + x0;
+                    int i10 = i00 + 1;
+                    int i01 = row1 + x0;
+                    int i11 = i01 + 1;
+
+                    float h = Mathf.Lerp(Mathf.Lerp(gridH[i00], gridH[i10], tx), Mathf.Lerp(gridH[i01], gridH[i11], tx), tz);
+                    float absRiv = Mathf.Lerp(Mathf.Lerp(gridRiv[i00], gridRiv[i10], tx), Mathf.Lerp(gridRiv[i01], gridRiv[i11], tx), tz);
+                    float slope = Mathf.Lerp(Mathf.Lerp(gridSlope[i00], gridSlope[i10], tx), Mathf.Lerp(gridSlope[i01], gridSlope[i11], tx), tz);
+
+                    float r = Mathf.Sqrt(px * px + pz * pz);
+                    float ang = r > 0.001f ? Mathf.Atan2(pz, px) : 0f;
+                    float playR = samplePlayableRadius(ang);
+
+                    // Multi-scale organic warp + high-frequency micro-grain
+                    float nCoarse = Mathf.Sin(px * 0.14f + offX) * Mathf.Cos(pz * 0.15f + offZ)
+                                  + 0.5f * Mathf.Cos((px - pz) * 0.24f - offX);
+                    float nFine = Mathf.PerlinNoise(px * 0.28f + offX, pz * 0.28f + offZ) - 0.5f;
+                    float grain = (HashFloat(ix * 73856 + iy * 19349, seed) - 0.5f) * 0.045f;
+
+                    float meadowVar = Mathf.Clamp01(0.5f + nFine * 0.85f + nCoarse * 0.18f);
+                    Color meadowCol = meadowVar < 0.55f
+                        ? Color.Lerp(colMeadowAlt, colMeadow, meadowVar / 0.55f)
+                        : Color.Lerp(colMeadow, colMeadowSun, (meadowVar - 0.55f) / 0.45f);
+
+                    float highT = SmoothRange(1.95f, 3.15f, h + nFine * 0.35f);
+                    Color turfCol = Color.Lerp(meadowCol, colHighland, highT);
+
+                    // Subtle earthen/mossy mineral tint on steep hillsides
+                    float slopeT = SmoothRange(21f, 35f, slope + nFine * 2.5f) * 0.42f;
+                    turfCol = Color.Lerp(turfCol, colSlopeRock, slopeT);
+
+                    // Smooth organic coastal beach transition
+                    float coastEdge = r + nCoarse * 0.95f + nFine * 1.15f;
+                    float landFromCoast = SmoothRange(playR + 0.55f, playR - 3.65f, coastEdge)
+                                        * SmoothRange(0.14f, 0.70f, h + nFine * 0.08f);
+
+                    // Smooth riverbank sand -> pebble -> turf blend (zero hard curb lines)
+                    float rivJitter = absRiv + nFine * 0.55f;
+                    float landFromRiver = SmoothRange(1.95f, 4.45f, rivJitter);
+                    float landMask = landFromCoast * landFromRiver;
+
+                    float wetT = SmoothRange(-1.10f, 0.15f, h);
+                    Color sandCol = Color.Lerp(colSandWet, colSandDry, wetT);
+                    if (absRiv < 3.6f && r < playR + 2.5f)
+                    {
+                        float bedSiltT = SmoothRange(2.35f, 0.85f, absRiv);
+                        Color bankTone = Color.Lerp(colSandDry, colRiverPebble, SmoothRange(3.8f, 1.9f, absRiv));
+                        bankTone = Color.Lerp(bankTone, colRiverSilt, bedSiltT * 0.65f);
+                        sandCol = Color.Lerp(sandCol, bankTone, SmoothRange(playR + 2.5f, playR - 2.0f, r));
+                    }
+
+                    Color finalCol = Color.Lerp(sandCol, turfCol, landMask);
+                    finalCol.r = Mathf.Clamp01(finalCol.r + grain);
+                    finalCol.g = Mathf.Clamp01(finalCol.g + grain);
+                    finalCol.b = Mathf.Clamp01(finalCol.b + grain * 0.7f);
+                    finalCol.a = 1f;
+                    pixels[iy * texSize + ix] = finalCol;
+                }
+            }
+
+            var tex = new Texture2D(texSize, texSize, TextureFormat.RGBA32, true)
+            {
+                name = "T_OrganicIslandAlbedo",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 8
+            };
+            tex.SetPixels32(pixels);
+            tex.Apply(true, true);
+            return tex;
         }
 
         /// <summary>
@@ -1823,6 +1954,14 @@ namespace SunnySettlers.Visuals
                 h ^= h >> 22;
                 return (h & 0x00FFFFFFu) / 16777215f;
             }
+        }
+
+        private static float SmoothRange(float edge0, float edge1, float x)
+        {
+            float denom = edge1 - edge0;
+            if (Mathf.Abs(denom) < 1e-5f) return x >= edge1 ? 1f : 0f;
+            float t = Mathf.Clamp01((x - edge0) / denom);
+            return t * t * (3f - 2f * t);
         }
 
         private static float HashSigned(int seed, int salt) => HashFloat(seed, salt) * 2f - 1f;

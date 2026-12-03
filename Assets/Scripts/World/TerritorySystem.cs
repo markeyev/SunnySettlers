@@ -595,7 +595,7 @@ namespace SunnySettlers.World
             Vector2 centroid = _world.Topology.GetZoneCentroidXZ(coord);
             float inset = ownedOrContested ? 0.24f : 0.0f;
             float edgeThickness = ownedOrContested ? 0.24f : 0.14f;
-            float edgeHeight = ownedOrContested ? 0.13f : 0.05f;
+            float edgeHeight = ownedOrContested ? 0.17f : 0.08f;
 
             for (int i = 0; i < poly.Count; i++)
             {
@@ -608,15 +608,17 @@ namespace SunnySettlers.World
                 float segLen = Vector2.Distance(a, b);
                 if (segLen < 0.22f) continue;
 
-                int steps = Mathf.Max(1, Mathf.CeilToInt(segLen / 5.2f));
+                int steps = Mathf.Max(1, Mathf.CeilToInt(segLen / 3.0f));
                 for (int s = 0; s < steps; s++)
                 {
                     Vector2 p0 = Vector2.Lerp(a, b, s / (float)steps);
                     Vector2 p1 = Vector2.Lerp(a, b, (s + 1) / (float)steps);
+                    Vector2 midXZ = (p0 + p1) * 0.5f;
                     float y0 = _world.SampleHeight(p0.x, p0.y);
                     float y1 = _world.SampleHeight(p1.x, p1.y);
-                    Vector3 v0 = new Vector3(p0.x, y0 + edgeHeight * 0.5f + 0.02f, p0.y);
-                    Vector3 v1 = new Vector3(p1.x, y1 + edgeHeight * 0.5f + 0.02f, p1.y);
+                    float yMid = _world.SampleHeight(midXZ.x, midXZ.y);
+                    Vector3 v0 = new Vector3(p0.x, Mathf.Max(y0, yMid - 0.02f) + edgeHeight * 0.5f + 0.09f, p0.y);
+                    Vector3 v1 = new Vector3(p1.x, Mathf.Max(y1, yMid - 0.02f) + edgeHeight * 0.5f + 0.09f, p1.y);
                     Vector3 delta = v1 - v0;
                     float len3 = delta.magnitude;
                     if (len3 < 0.05f) continue;
@@ -627,7 +629,7 @@ namespace SunnySettlers.World
                         PrimitiveType.Cube,
                         "ZoneBorder",
                         (v0 + v1) * 0.5f,
-                        new Vector3(edgeThickness, edgeHeight, len3 + 0.08f),
+                        new Vector3(edgeThickness, edgeHeight, len3 + 0.10f),
                         rot.eulerAngles,
                         bandMat);
                     ProceduralMeshCombiner.SetShadowMode(band, UnityEngine.Rendering.ShadowCastingMode.Off, true);
@@ -652,8 +654,8 @@ namespace SunnySettlers.World
                 _borderVisualRoot,
                 PrimitiveType.Cube,
                 "BorderPost",
-                ground + Vector3.up * 0.28f,
-                new Vector3(0.16f, 0.56f, 0.16f),
+                ground + Vector3.up * 0.20f,
+                new Vector3(0.16f, 0.68f, 0.16f),
                 Vector3.zero,
                 postMat);
             ProceduralMeshCombiner.SetShadowMode(post, UnityEngine.Rendering.ShadowCastingMode.Off, true);
@@ -661,7 +663,7 @@ namespace SunnySettlers.World
                 _borderVisualRoot,
                 PrimitiveType.Cube,
                 "BorderCap",
-                ground + Vector3.up * 0.62f,
+                ground + Vector3.up * 0.60f,
                 Vector3.one * 0.22f,
                 new Vector3(45f, 45f, 0f),
                 bandMat);

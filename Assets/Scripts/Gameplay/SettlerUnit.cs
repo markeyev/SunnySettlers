@@ -44,6 +44,10 @@ namespace SunnySettlers.Gameplay
         private float _jobTimer;
         private float _attackCooldown;
         private float _patrolWait;
+        private float _stuckTimer;
+        private Vector3 _stuckAnchorPos;
+        private float _scoutStallTimer;
+        private Vector3 _scoutStallAnchor;
 
         // Carrier job state
         private BuildingInstance _haulSourceBuilding;
@@ -789,8 +793,10 @@ namespace SunnySettlers.Gameplay
                     _scoutTargetZone = targetZone;
                     _scoutFromZone = fromZone;
                     _scoutLookTarget = _director.Territory.GetZoneCenter(targetZone);
-                    _moveTarget = _director.Fog.ComputeBorderVantagePoint(fromZone, targetZone);
+                    _moveTarget = _director.Fog.ComputeBorderVantagePoint(fromZone, targetZone, transform.position);
                     _hasScoutTarget = true;
+                    _scoutStallTimer = 0f;
+                    _scoutStallAnchor = transform.position;
                     _phase = SubPhase.MoveToTarget;
                     return;
                 }
@@ -806,6 +812,30 @@ namespace SunnySettlers.Gameplay
                     _hasScoutTarget = false;
                     _phase = SubPhase.Idle;
                     return;
+                }
+
+                if (PlanarDist(transform.position, _scoutStallAnchor) < 0.45f)
+                {
+                    _scoutStallTimer += dt;
+                    if (_scoutStallTimer >= 5.8f && _director.World != null)
+                    {
+                        float side = _director.World.GetRiverSignedDistance(transform.position) >= 0f ? 1f : -1f;
+                        Vector3 safe = _director.World.ClampOutOfRiverWater(_director.Territory.GetZoneCenter(_scoutFromZone), side);
+                        safe.y = _director.World.SampleHeight(safe.x, safe.z);
+                        _moveTarget = safe;
+                        _scoutStallTimer = 0f;
+                        _scoutStallAnchor = transform.position;
+                    }
+                    else if (_scoutStallTimer >= 3.2f)
+                    {
+                        _moveTarget = _director.Fog.ComputeBorderVantagePoint(_scoutFromZone, _scoutTargetZone, transform.position);
+                        _scoutStallAnchor = transform.position;
+                    }
+                }
+                else
+                {
+                    _scoutStallTimer = 0f;
+                    _scoutStallAnchor = transform.position;
                 }
 
                 if (MoveTowards(_moveTarget, GameConfig.PathfinderMoveSpeed, dt, UnitActionAnim.Walk))
@@ -1023,10 +1053,22 @@ namespace SunnySettlers.Gameplay
                 return true;
             }
 
+            if (PlanarDist(transform.position, _stuckAnchorPos) < 0.45f)
+            {
+                _stuckTimer += dt;
+            }
+            else
+            {
+                _stuckAnchorPos = transform.position;
+                _stuckTimer = 0f;
+            }
+
             DioramaWorldBuilder world = _director != null ? _director.World : null;
             Vector3 navTarget = target;
             float mySide = 0f;
             float sepWeight = 0.85f;
+            bool lockBridgeDeck = false;
+            BridgeInfo crossingBridge = default;
 
             if (world != null)
             {
@@ -1035,11 +1077,19 @@ namespace SunnySettlers.Gameplay
 
                 if (world.IsOnBridge(transform.position, out _, out BridgeInfo activeBridge))
                 {
-                    sepWeight = 0.15f;
+                    sepWeight = 0f;
+                    bool wantRed = Mathf.Abs(targetSide) >= 0.4f
+                        ? (targetSide > 0f)
+                        : (Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir) >= 0f);
                     float along = Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir);
-                    if (Mathf.Abs(along) < activeBridge.HalfLength - 0.35f)
+                    bool stillCrossing = wantRed
+                        ? (along < activeBridge.HalfLength - 0.20f)
+                        : (along > -(activeBridge.HalfLength - 0.20f));
+                    if (stillCrossing)
                     {
-                        navTarget = targetSide >= 0f ? activeBridge.RedBankEntry : activeBridge.BlueBankEntry;
+                        navTarget = wantRed ? activeBridge.RedBankEntry : activeBridge.BlueBankEntry;
+                        lockBridgeDeck = true;
+                        crossingBridge = activeBridge;
                     }
                 }
                 else if ((mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f))
@@ -1051,19 +1101,52 @@ namespace SunnySettlers.Gameplay
                     Vector3 rel = transform.position - bridge.Center;
                     rel.y = 0f;
                     float sideOff = Mathf.Abs(Vector3.Dot(rel, bridge.RiverDir));
-                    float alongOff = Mathf.Abs(Vector3.Dot(rel, bridge.CrossDir));
-                    float entryDist = Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z), new Vector3(entry.x, 0f, entry.z));
+                    float alongSigned = Vector3.Dot(rel, bridge.CrossDir);
+                    float alongOff = Mathf.Abs(alongSigned);
+                    float entryDist = PlanarDist(transform.position, entry);
+                    bool onEntrySide = (mySide < 0f && alongSigned <= 0.5f) || (mySide > 0f && alongSigned >= -0.5f);
 
-                    if (entryDist <= 1.85f || (sideOff <= 1.25f && alongOff <= 4.6f))
+                    if (entryDist <= 1.35f || (onEntrySide && sideOff <= 1.25f && alongOff <= bridge.HalfLength + 0.85f))
                     {
                         navTarget = exit;
-                        sepWeight = 0.15f;
+                        sepWeight = 0f;
                     }
                     else
                     {
                         navTarget = entry;
-                        if (entryDist <= 6.0f) sepWeight = 0.35f;
+                        sepWeight = entryDist <= 5.5f ? 0.20f : 0.65f;
                     }
+                }
+
+                // Recover immediately if a settler wedges against an abutment, corner, or crowd near the river
+                if (_stuckTimer >= 2.2f && Mathf.Abs(mySide) < 5.0f)
+                {
+                    bool crossNeeded = (mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f);
+                    if (lockBridgeDeck || crossNeeded)
+                    {
+                        BridgeInfo recBridge = lockBridgeDeck ? crossingBridge : world.FindBestBridge(transform.position, target);
+                        float along = Mathf.Clamp(Vector3.Dot(transform.position - recBridge.Center, recBridge.CrossDir), -recBridge.HalfLength + 0.4f, recBridge.HalfLength - 0.4f);
+                        Vector3 recPos = recBridge.Center + recBridge.CrossDir * along;
+                        recPos.y = world.SampleWalkHeight(recPos.x, recPos.z);
+                        transform.position = recPos;
+                        navTarget = (targetSide >= 0f) ? recBridge.RedBankEntry : recBridge.BlueBankEntry;
+                    }
+                    else
+                    {
+                        float prefSign = mySide >= 0f ? 1f : -1f;
+                        BridgeInfo nearBridge = world.FindBestBridge(transform.position, target);
+                        Vector3 outDir = nearBridge.CrossDir.sqrMagnitude > 0.01f ? nearBridge.CrossDir : Vector3.forward;
+                        Vector3 recPos = world.ClampOutOfRiverWater(transform.position + outDir * (prefSign * 1.4f), prefSign);
+                        if (Mathf.Abs(world.GetRiverSignedDistance(recPos)) < 2.8f)
+                        {
+                            recPos += outDir * (prefSign * 2.2f);
+                        }
+                        recPos = world.ClampInsidePlayableIsland(recPos, 1.4f);
+                        recPos.y = world.SampleWalkHeight(recPos.x, recPos.z);
+                        transform.position = recPos;
+                    }
+                    _stuckTimer = 0f;
+                    _stuckAnchorPos = transform.position;
                 }
             }
 
@@ -1081,6 +1164,15 @@ namespace SunnySettlers.Gameplay
             Vector3 nextPos = transform.position + steer * (speed * dt);
             if (world != null)
             {
+                if (lockBridgeDeck)
+                {
+                    Vector3 bRel = nextPos - crossingBridge.Center;
+                    bRel.y = 0f;
+                    float alongB = Vector3.Dot(bRel, crossingBridge.CrossDir);
+                    float maxLat = Mathf.Max(0.4f, crossingBridge.HalfWidth - 0.18f);
+                    float latB = Mathf.Clamp(Vector3.Dot(bRel, crossingBridge.RiverDir), -maxLat, maxLat);
+                    nextPos = crossingBridge.Center + crossingBridge.CrossDir * alongB + crossingBridge.RiverDir * latB;
+                }
                 nextPos = world.ClampInsidePlayableIsland(nextPos, 1.4f);
                 nextPos = world.ClampOutOfRiverWater(nextPos, mySide);
                 nextPos.y = world.SampleWalkHeight(nextPos.x, nextPos.z);
