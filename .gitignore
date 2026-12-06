@@ -9,9 +9,12 @@
 [Mm]emoryCaptures/
 [Rr]ecordings/
 
-# Verification captures
+# Verification captures & test artifacts
 Assets/Captures/
 Assets/Captures.meta
+test-results.xml
+TestResults/
+CodeCoverage/
 
 # IDE / build files
 *.csproj

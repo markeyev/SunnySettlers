@@ -19,3 +19,17 @@ At the end of every implementation:
 3. Close Unity Editor cleanly (if running), then run:
    `pwsh -File Scripts/package-release.ps1`
    This builds `Builds/Windows/SunnySettlers.exe`, bundles `RELEASE_NOTES.md` alongside the game (excluding `DontShip` / `.pdb` / `.provenance.json` files), and writes `Builds/Releases/SunnySettlers-v<semver>-win64.zip`.
+
+## Automated Testing & Verification (3 Tiers)
+1. **Tier 1 — Fast EditMode Unit Tests (`Assets/Tests/EditMode/`)**:
+   - Covers `IslandTopology` symmetry/Voronoi parity, `FactionEconomy` & `GameConfig` rules/caps, and procedural mesh/albedo/pad/collider integrity.
+   - Run in open Editor: `unity command --project-path . test run --mode editor`
+   - Run headless: `unity test . --mode EditMode -- -nographics`
+2. **Tier 2 — PlayMode Regression Tests (`Assets/Tests/PlayMode/`)**:
+   - Covers `MainGame` boot parity, hillside lowest-corner grounding & Pathfinder cap, Siege Defender Lock, Zone Capture worker cleanup & bounded border triangles, and Fog vantage / bridge continuity.
+   - Run in open Editor: `unity command --project-path . test run --mode playmode --async-tests true` (poll `unity command --project-path . test status`)
+   - Run headless or changed-only: `unity test . --mode PlayMode -- -nographics` (or `unity test . --affected`)
+3. **Tier 3 — Visual Snapshot Script (`Scripts/CaptureViews.cs`, outside `Assets/`)**:
+   - Only run for visual/model/terrain changes; compiles in memory with zero asset import or domain reload.
+   - Example: `unity command --project-path . script run --file Scripts/CaptureViews.cs --entry CaptureViews.Capture --args '["townhall,hillside",""]'`
+   - Supported presets: `townhall`, `overview`, `river`, `hillside`.
