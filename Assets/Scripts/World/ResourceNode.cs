@@ -302,7 +302,7 @@ namespace SunnySettlers.World
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.4f, Palette.FoliageBright, 10, 3.0f, 0.16f);
             if (_visualRoot != null) _visualRoot.gameObject.SetActive(false);
             _isFelling = false;
-            _regrowTimer = 95f;
+            _regrowTimer = GameConfig.TreeRegrowDuration;
         }
     }
 }

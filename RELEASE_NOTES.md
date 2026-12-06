@@ -1,5 +1,14 @@
 # Sunny Settlers — Release Notes
 
+## v0.21.0 (2026-12-06)
+### Pathfinder Wilderness Foraging After Full Exploration
+- **Wilderness Resource Foraging (`SettlerUnit.cs`, `GameConfig.cs`)**:
+  - Once all `25` map zones are explored, the Pathfinder scout leaves the lodge every standard deer-respawn cycle (`46s` — centralized alongside `TreeRegrowDuration = 95s` in `GameConfig`), journeys to a random dry wilderness spot across the island, searches (`4.2s`), and has a **50% chance** to find `1` random `Wood`, `Stone`, or `Food` and physically carry it back to deposit at Town Hall.
+- **Cleared Obsolete Lodge Exhausted Alert (`SettlementDirector.cs`)**:
+  - Removed the `All zones explored — consider [X] Removing` exhausted alert from `PathfinderLodge` so the lodge remains active unless zone control is lost.
+- **Automated Tests (`EconomyAndConfigTests.cs`, `GameplayRegressionTests.cs`)**:
+  - Added EditMode and PlayMode coverage verifying respawn timing constants, 50% roll math, alert clearing, river-free forage targeting, and Town Hall resource delivery.
+
 ## v0.20.0 (2026-12-06)
 ### Resource Presence Gating, Per-Zone Food Caps & Zone-Center Building Rotation
 - **Strict Active-Resource Gating (`TerritorySystem.cs`)**:

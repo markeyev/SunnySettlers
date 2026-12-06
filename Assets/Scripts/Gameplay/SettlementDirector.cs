@@ -817,8 +817,6 @@ namespace SunnySettlers.Gameplay
                     case BuildingType.PathfinderLodge:
                         if (!ownsZone)
                             b.SetResourceAlert(BuildingAlertKind.Exhausted, "Zone lost! Pathfinder's Lodge needs zone control.");
-                        else if (Fog != null && Fog.GetExploredCount(b.Owner) >= GameConfig.TotalZones)
-                            b.SetResourceAlert(BuildingAlertKind.Exhausted, $"All {GameConfig.TotalZones} zones explored! Pathfinder is finished — consider [X] Removing.");
                         else
                             b.SetResourceAlert(BuildingAlertKind.None);
                         break;

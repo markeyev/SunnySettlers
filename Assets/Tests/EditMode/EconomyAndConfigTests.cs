@@ -112,5 +112,24 @@ namespace SunnySettlers.Tests.EditMode
                 Assert.Greater(Vector3.Dot(doorDir, expected), 0.999f, $"Front door -Z mismatch for offset {offsets[i]}");
             }
         }
+
+        [Test]
+        public void PathfinderForage_ConfigAndRollHelper_EnforceRespawnPeriodAnd50PercentChance()
+        {
+            Assert.AreEqual(95f, GameConfig.TreeRegrowDuration, 0.001f);
+            Assert.AreEqual(46f, GameConfig.DeerBaseRespawnDuration, 0.001f);
+            Assert.AreEqual(GameConfig.DeerBaseRespawnDuration, GameConfig.PathfinderForageInterval, 0.001f);
+            Assert.AreEqual(0.50f, GameConfig.PathfinderForageSuccessChance, 0.001f);
+
+            Assert.IsTrue(GameConfig.TryRollPathfinderForage(0.00f, 0, out ResourceType r0));
+            Assert.AreEqual(ResourceType.Wood, r0);
+            Assert.IsTrue(GameConfig.TryRollPathfinderForage(0.49f, 1, out ResourceType r1));
+            Assert.AreEqual(ResourceType.Stone, r1);
+            Assert.IsTrue(GameConfig.TryRollPathfinderForage(0.25f, 2, out ResourceType r2));
+            Assert.AreEqual(ResourceType.Food, r2);
+
+            Assert.IsFalse(GameConfig.TryRollPathfinderForage(0.50f, 0, out _));
+            Assert.IsFalse(GameConfig.TryRollPathfinderForage(0.99f, 1, out _));
+        }
     }
 }

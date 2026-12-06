@@ -200,9 +200,29 @@ namespace SunnySettlers.Core
         public const float CarrierMoveSpeed = 6.0f;
         public const float PathfinderMoveSpeed = 5.2f;
         public const float PathfinderInvestigateDuration = 6.5f;
+        public const float TreeRegrowDuration = 95f;
+        public const float DeerBaseRespawnDuration = 46f;
+        public const float PathfinderForageInterval = DeerBaseRespawnDuration;
+        public const float PathfinderForageSearchDuration = 4.2f;
+        public const float PathfinderForageSuccessChance = 0.50f;
         public const float HunterStalkRange = 8.0f;
         public const float StoneGatherMaxRange = 30.0f;
         public const float WoodGatherMaxRange = 28.0f;
+
+        /// <summary>
+        /// Evaluates one post-exploration Pathfinder forage attempt (50% chance to find 1 random Wood/Stone/Food).
+        /// </summary>
+        public static bool TryRollPathfinderForage(float roll01, int resourceIndex, out ResourceType found)
+        {
+            if (roll01 >= PathfinderForageSuccessChance)
+            {
+                found = ResourceType.Wood;
+                return false;
+            }
+            int idx = ((resourceIndex % 3) + 3) % 3;
+            found = idx == 0 ? ResourceType.Wood : (idx == 1 ? ResourceType.Stone : ResourceType.Food);
+            return true;
+        }
 
         /// <summary>
         /// Pathfinder's Lodge is capped at 1 per faction; every other buildable type is capped at the faction's occupied zone count.
@@ -386,7 +406,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.0f,
                     MaxHp = 140f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Max 1. Sends a Pathfinder to scout & reveal unexplored fogged zones one by one."
+                    ShortSummary = "Max 1. Scouts fogged zones; once all explored, forages 1 random resource every 46s (50% chance) to Town Hall."
                 }
             }
         };

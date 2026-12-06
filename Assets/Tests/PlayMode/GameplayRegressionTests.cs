@@ -96,9 +96,9 @@ namespace SunnySettlers.Tests.PlayMode
             Vector3 center = territory.GetZoneCenter(zone);
 
             var candidates = new List<KeyValuePair<Vector3, float>>();
-            for (float dz = -18f; dz <= 18f; dz += 1.5f)
+            for (float dz = -26f; dz <= 26f; dz += 1.2f)
             {
-                for (float dx = -18f; dx <= 18f; dx += 1.5f)
+                for (float dx = -26f; dx <= 26f; dx += 1.2f)
                 {
                     Vector3 cand = new Vector3(center.x + dx, 0f, center.z + dz);
                     if (territory.WorldToZone(cand) != zone) continue;
@@ -545,7 +545,7 @@ namespace SunnySettlers.Tests.PlayMode
             Vector2Int home = new Vector2Int(0, 0);
             Vector3 zoneCenter = director.Territory.GetZoneCenter(home);
 
-            BuildingType[] types = { BuildingType.Barracks, BuildingType.Woodcutter };
+            BuildingType[] types = { BuildingType.PathfinderLodge, BuildingType.Woodcutter };
             for (int t = 0; t < types.Length; t++)
             {
                 Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, types[t], home, false, out Vector3 spot));
@@ -571,6 +571,64 @@ namespace SunnySettlers.Tests.PlayMode
             }
         }
 
+        [UnityTest]
+        public IEnumerator PathfinderForaging_AfterMapExplored_ClearsLodgeAlert_AndDeliversResourceToTownHall()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    director.Fog.RevealZone(Faction.Blue, new Vector2Int(gx, gz));
+                }
+            }
+            Assert.AreEqual(GameConfig.TotalZones, director.Fog.GetExploredCount(Faction.Blue));
+
+            Vector2Int home = new Vector2Int(0, 0);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.PathfinderLodge, home, false, out Vector3 lodgeSpot));
+            BuildingInstance lodge = PlaceAndComplete(director, Faction.Blue, BuildingType.PathfinderLodge, lodgeSpot);
+
+            SettlerUnit scout = null;
+            for (int i = 0; i < director.Units.Count; i++)
+            {
+                SettlerUnit u = director.Units[i];
+                if (u != null && u.Owner == Faction.Blue && u.Type == UnitType.Pathfinder)
+                {
+                    scout = u;
+                    break;
+                }
+            }
+            Assert.IsNotNull(scout, "Completed Pathfinder's Lodge should spawn a Pathfinder scout");
+
+            yield return new WaitForSeconds(0.65f);
+
+            Assert.AreEqual(BuildingAlertKind.None, lodge.AlertKind, "Lodge must not show Exhausted alert once map is explored");
+            Assert.IsTrue(scout.IsPathfinderForaging, "Pathfinder should enter wilderness foraging mode after exploring all 25 zones");
+            Assert.IsFalse(director.World.IsInRiverWater(scout.CurrentMoveTarget), "Wilderness forage spot must not be in river water");
+
+            // Failed 50% roll yields nothing and sets standard 46s cooldown
+            Assert.IsFalse(scout.ResolveForageSearch(0.75f, 0));
+            Assert.IsNull(scout.ForagedResource);
+            Assert.IsFalse(scout.IsPathfinderForaging);
+            Assert.Greater(scout.ForageCooldown, 40f);
+
+            // Successful 50% roll equips resource and delivers +1 to Town Hall
+            int stoneBefore = director.BlueEconomy.Stone;
+            Assert.IsTrue(scout.ResolveForageSearch(0.25f, 1));
+            Assert.AreEqual(ResourceType.Stone, scout.ForagedResource);
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            scout.transform.position = blueHall.GetFrontEntryPoint();
+            yield return null;
+            yield return null;
+
+            Assert.AreEqual(stoneBefore + 1, director.BlueEconomy.Stone, "Pathfinder should deposit 1 Stone at Town Hall");
+            Assert.IsNull(scout.ForagedResource);
+            Assert.IsFalse(scout.IsPathfinderForaging);
+        }
+
         private static void ClaimZoneChainForBlue(SettlementDirector director, Vector2Int start, Vector2Int targetZone)
         {
             List<Vector2Int> chain = FindZonePath(director.World.Topology, start, targetZone);
@@ -594,9 +652,9 @@ namespace SunnySettlers.Tests.PlayMode
             Vector3 center = territory.GetZoneCenter(zone);
             BuildingSpec spec = GameConfig.GetSpec(type);
 
-            for (float dz = -18f; dz <= 18f; dz += 1.5f)
+            for (float dz = -26f; dz <= 26f; dz += 1.2f)
             {
-                for (float dx = -18f; dx <= 18f; dx += 1.5f)
+                for (float dx = -26f; dx <= 26f; dx += 1.2f)
                 {
                     Vector3 cand = new Vector3(center.x + dx, 0f, center.z + dz);
                     if (territory.WorldToZone(cand) != zone) continue;

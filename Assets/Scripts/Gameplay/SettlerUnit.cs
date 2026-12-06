@@ -25,6 +25,10 @@ namespace SunnySettlers.Gameplay
         public AssaultOperation AssignedAssault { get; private set; }
         public bool IsAssaultAttacker => _isAssaultAttacker;
         public bool IsInCombat => IsAlive && Type == UnitType.Soldier && _combatEnemy != null && _combatEnemy.IsAlive;
+        public bool IsPathfinderForaging => _isForaging;
+        public float ForageCooldown => _forageCooldown;
+        public ResourceType? ForagedResource => _foragedResource;
+        public Vector3 CurrentMoveTarget => _moveTarget;
 
         private bool _isAssaultAttacker;
         private ToyUnitRig _rig;
@@ -77,6 +81,9 @@ namespace SunnySettlers.Gameplay
         private Vector2Int _scoutFromZone;
         private Vector3 _scoutLookTarget;
         private bool _hasScoutTarget;
+        private bool _isForaging;
+        private float _forageCooldown;
+        private ResourceType? _foragedResource;
 
         // Soldier combat state
         private SettlerUnit _combatEnemy;
@@ -781,6 +788,7 @@ namespace SunnySettlers.Gameplay
         {
             if (HomeBuilding == null || HomeBuilding.IsDestroyed || HomeBuilding.State != BuildingState.Complete || _director.Fog == null)
             {
+                ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Pathfinder);
                 _anim.SetAction(UnitActionAnim.Idle);
                 return;
             }
@@ -790,6 +798,8 @@ namespace SunnySettlers.Gameplay
                 _hasScoutTarget = false;
                 if (_director.Fog.TryFindNextUnexploredAdjacentZone(Owner, transform.position, out Vector2Int targetZone, out Vector2Int fromZone))
                 {
+                    _isForaging = false;
+                    _foragedResource = null;
                     _scoutTargetZone = targetZone;
                     _scoutFromZone = fromZone;
                     _scoutLookTarget = _director.Territory.GetZoneCenter(targetZone);
@@ -801,12 +811,61 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
+                if (_director.Territory.GetZoneOwner(HomeBuilding.ZoneCoord) == Owner
+                    && _director.Fog.GetExploredCount(Owner) >= GameConfig.TotalZones)
+                {
+                    if (_forageCooldown > 0f)
+                    {
+                        _forageCooldown = Mathf.Max(0f, _forageCooldown - dt);
+                    }
+                    else
+                    {
+                        Vector3 forageSpot = PickWildernessForageSpot();
+                        _isForaging = true;
+                        _foragedResource = null;
+                        _moveTarget = forageSpot;
+                        Vector3 lookDir = forageSpot - transform.position;
+                        lookDir.y = 0f;
+                        _scoutLookTarget = forageSpot + (lookDir.sqrMagnitude > 0.01f ? lookDir.normalized * 3f : Vector3.forward * 3f);
+                        _scoutStallTimer = 0f;
+                        _scoutStallAnchor = transform.position;
+                        _phase = SubPhase.MoveToTarget;
+                        return;
+                    }
+                }
+
                 WanderNear(HomeBuilding.GetFrontEntryPoint(), 2.6f, dt);
                 return;
             }
 
             if (_phase == SubPhase.MoveToTarget)
             {
+                if (_isForaging)
+                {
+                    if (PlanarDist(transform.position, _scoutStallAnchor) < 0.45f)
+                    {
+                        _scoutStallTimer += dt;
+                        if (_scoutStallTimer >= 4.5f)
+                        {
+                            _moveTarget = PickWildernessForageSpot();
+                            _scoutStallTimer = 0f;
+                            _scoutStallAnchor = transform.position;
+                        }
+                    }
+                    else
+                    {
+                        _scoutStallTimer = 0f;
+                        _scoutStallAnchor = transform.position;
+                    }
+
+                    if (MoveTowards(_moveTarget, GameConfig.PathfinderMoveSpeed, dt, UnitActionAnim.Walk))
+                    {
+                        _phase = SubPhase.PerformAction;
+                        _jobTimer = 0f;
+                    }
+                    return;
+                }
+
                 if (!_hasScoutTarget || _director.Fog.IsZoneExplored(Owner, _scoutTargetZone))
                 {
                     _hasScoutTarget = false;
@@ -848,6 +907,18 @@ namespace SunnySettlers.Gameplay
 
             if (_phase == SubPhase.PerformAction)
             {
+                if (_isForaging)
+                {
+                    FaceTarget(_scoutLookTarget, dt);
+                    _anim.SetAction(UnitActionAnim.ScoutInvestigate);
+                    _jobTimer += dt;
+                    if (_jobTimer >= GameConfig.PathfinderForageSearchDuration)
+                    {
+                        ResolveForageSearch(Random.value, Random.Range(0, 3));
+                    }
+                    return;
+                }
+
                 if (!_hasScoutTarget || _director.Fog.IsZoneExplored(Owner, _scoutTargetZone))
                 {
                     _hasScoutTarget = false;
@@ -870,7 +941,96 @@ namespace SunnySettlers.Gameplay
                     _hasScoutTarget = false;
                     _phase = SubPhase.Idle;
                 }
+                return;
             }
+
+            if (_phase == SubPhase.ReturnHome)
+            {
+                BuildingInstance hall = _director.GetTownHall(Owner);
+                if (!_foragedResource.HasValue || hall == null || hall.IsDestroyed)
+                {
+                    ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Pathfinder);
+                    _foragedResource = null;
+                    _isForaging = false;
+                    _phase = SubPhase.Idle;
+                    return;
+                }
+
+                if (MoveTowards(hall.GetFrontEntryPoint(), GameConfig.PathfinderMoveSpeed * 0.92f, dt, UnitActionAnim.Carry))
+                {
+                    ResourceType res = _foragedResource.Value;
+                    int added = _director.DepositToKingdom(Owner, res, 1);
+                    ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Pathfinder);
+                    ToyAudioManager.Instance?.PlayPickupBlip(hall.transform.position);
+                    if (Owner == Faction.Blue)
+                    {
+                        FloatingFeedback.SpawnText(
+                            hall.transform.position + Vector3.up * 2.1f,
+                            added > 0 ? $"+{added} {res} (Scout)" : "Storage Full",
+                            added > 0 ? Palette.AccentGold : Palette.UiParchment,
+                            0.9f);
+                    }
+                    _foragedResource = null;
+                    _isForaging = false;
+                    _phase = SubPhase.Idle;
+                }
+            }
+        }
+
+        public bool ResolveForageSearch(float roll01, int resourceIndex)
+        {
+            _forageCooldown = GameConfig.PathfinderForageInterval;
+            if (GameConfig.TryRollPathfinderForage(roll01, resourceIndex, out ResourceType found))
+            {
+                _foragedResource = found;
+                _isForaging = true;
+                _phase = SubPhase.ReturnHome;
+                ToyUnitFactory.SetCarriedVisual(_rig, found, UnitType.Pathfinder);
+                if (Owner == Faction.Blue)
+                {
+                    ToyAudioManager.Instance?.PlayPickupBlip(transform.position);
+                    FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, $"Found 1 {found}!", Palette.AccentGold, 0.9f);
+                }
+                return true;
+            }
+
+            _foragedResource = null;
+            _isForaging = false;
+            _phase = SubPhase.Idle;
+            ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Pathfinder);
+            if (Owner == Faction.Blue)
+            {
+                FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, "Nothing found", Palette.UiParchment, 0.8f);
+            }
+            return false;
+        }
+
+        private Vector3 PickWildernessForageSpot()
+        {
+            DioramaWorldBuilder world = _director != null ? _director.World : null;
+            if (world == null) return HomeBuilding.GetFrontEntryPoint();
+
+            BuildingInstance hall = _director.GetTownHall(Owner);
+            Vector3 hallPos = hall != null ? hall.transform.position : HomeBuilding.transform.position;
+
+            for (int attempt = 0; attempt < 24; attempt++)
+            {
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                float maxR = world.Topology != null ? world.Topology.SamplePlayableRadius(ang) - 3.5f : 38f;
+                if (maxR < 8f) continue;
+
+                float dist = Random.Range(6f, maxR);
+                Vector3 cand = new Vector3(Mathf.Cos(ang) * dist, 0f, Mathf.Sin(ang) * dist);
+                if (!world.IsInsidePlayableIsland(cand, 3.0f)) continue;
+                if (world.IsInRiverWater(cand)) continue;
+                if (world.IsBlockedByLandmark(cand, 1.2f, out _)) continue;
+                if (attempt < 16 && PlanarDist(cand, hallPos) < 10f) continue;
+
+                cand.y = world.SampleHeight(cand.x, cand.z);
+                return cand;
+            }
+
+            return HomeBuilding.GetFrontEntryPoint();
         }
 
         private void UpdateSoldier(float dt)
