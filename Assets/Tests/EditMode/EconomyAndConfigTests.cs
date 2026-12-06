@@ -1,5 +1,6 @@
 using System;
 using NUnit.Framework;
+using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
 using UnityEngine;
 
@@ -130,6 +131,37 @@ namespace SunnySettlers.Tests.EditMode
 
             Assert.IsFalse(GameConfig.TryRollPathfinderForage(0.50f, 0, out _));
             Assert.IsFalse(GameConfig.TryRollPathfinderForage(0.99f, 1, out _));
+        }
+
+        [Test]
+        public void DioramaCamera_ZoomMath_NormalizesScrollScalesProportionallyAndClamps()
+        {
+            Assert.AreEqual(0f, DioramaCameraController.NormalizeScrollDelta(0f), 1e-4f);
+            Assert.AreEqual(1f, DioramaCameraController.NormalizeScrollDelta(1f), 1e-4f);
+            Assert.AreEqual(-1f, DioramaCameraController.NormalizeScrollDelta(-1f), 1e-4f);
+            Assert.AreEqual(0.25f, DioramaCameraController.NormalizeScrollDelta(0.25f), 1e-4f);
+            Assert.AreEqual(1f, DioramaCameraController.NormalizeScrollDelta(120f), 1e-4f);
+            Assert.AreEqual(-1f, DioramaCameraController.NormalizeScrollDelta(-120f), 1e-4f);
+            Assert.AreEqual(4f, DioramaCameraController.NormalizeScrollDelta(20f), 1e-4f);
+
+            float dIn = DioramaCameraController.ComputeNextZoomDistance(30f, 1f);
+            Assert.LessOrEqual(dIn, 27.0f, "Single +1 scroll notch from 30m should zoom in noticeably (>= 3m)");
+
+            float dOut = DioramaCameraController.ComputeNextZoomDistance(30f, -1f);
+            Assert.GreaterOrEqual(dOut, 33.5f, "Single -1 scroll notch from 30m should zoom out noticeably");
+
+            float dMin = 30f;
+            for (int i = 0; i < 30; i++) dMin = DioramaCameraController.ComputeNextZoomDistance(dMin, 1f);
+            Assert.AreEqual(DioramaCameraController.MinZoomDistance, dMin, 1e-3f);
+
+            float dMax = 30f;
+            for (int i = 0; i < 30; i++) dMax = DioramaCameraController.ComputeNextZoomDistance(dMax, -1f);
+            Assert.AreEqual(DioramaCameraController.MaxZoomDistance, dMax, 1e-3f);
+
+            float lowPitch = DioramaCameraController.ComputeBasePitchForDistance(DioramaCameraController.MinZoomDistance);
+            float highPitch = DioramaCameraController.ComputeBasePitchForDistance(DioramaCameraController.MaxZoomDistance);
+            Assert.AreEqual(28f, lowPitch, 0.1f);
+            Assert.AreEqual(52f, highPitch, 0.1f);
         }
     }
 }

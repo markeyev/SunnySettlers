@@ -50,7 +50,7 @@ public static class CaptureViews
         if (gm.State != GameState.Playing)
         {
             gm.StartNewGame();
-            await DelayFramesAsync(25);
+            await DelayFramesAsync(45);
         }
 
         var camCtrl = UnityEngine.Object.FindAnyObjectByType<DioramaCameraController>();
@@ -106,6 +106,29 @@ public static class CaptureViews
             case "village":
                 Vector3 villageCenter = SetupRotatedHomeVillage(director);
                 camCtrl.FocusOn(villageCenter, 34f, 32f, 44f);
+                break;
+
+            case "zoom_in":
+                camCtrl.FocusOn(
+                    director.World.BlueTownHallPos,
+                    DioramaCameraController.MinZoomDistance,
+                    32f,
+                    DioramaCameraController.ComputeBasePitchForDistance(DioramaCameraController.MinZoomDistance));
+                break;
+
+            case "zoom_out":
+                for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+                {
+                    for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                    {
+                        if (gx + gz <= 4) director.Fog.RevealZone(Faction.Blue, new Vector2Int(gx, gz));
+                    }
+                }
+                camCtrl.FocusOn(
+                    director.World.BlueTownHallPos * 0.45f,
+                    DioramaCameraController.MaxZoomDistance,
+                    32f,
+                    DioramaCameraController.ComputeBasePitchForDistance(DioramaCameraController.MaxZoomDistance));
                 break;
 
             default:

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
+using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
 using SunnySettlers.Gameplay;
 using SunnySettlers.World;
@@ -627,6 +628,35 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.AreEqual(stoneBefore + 1, director.BlueEconomy.Stone, "Pathfinder should deposit 1 Stone at Town Hall");
             Assert.IsNull(scout.ForagedResource);
             Assert.IsFalse(scout.IsPathfinderForaging);
+        }
+
+        [UnityTest]
+        public IEnumerator CameraZoom_RespondsToScrollInput_ClampsBounds_AndAvoidsGroundClip()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var camCtrl = Object.FindAnyObjectByType<DioramaCameraController>();
+            Assert.IsNotNull(camCtrl);
+
+            float startTarget = camCtrl.TargetDistance;
+            camCtrl.ApplyZoomScroll(1f);
+            Assert.LessOrEqual(camCtrl.TargetDistance, startTarget - 2.5f, "Single +1 scroll notch should move TargetDistance significantly inward");
+
+            for (int i = 0; i < 25; i++) camCtrl.ApplyZoomScroll(1f);
+            yield return new WaitForSeconds(0.5f);
+
+            Assert.LessOrEqual(camCtrl.Distance, DioramaCameraController.MinZoomDistance + 0.6f, "Camera should settle near MinZoomDistance close-up");
+            Assert.GreaterOrEqual(camCtrl.Distance, DioramaCameraController.MinZoomDistance - 0.1f);
+            Vector3 closePos = camCtrl.transform.position;
+            float groundUnderCam = director.World.SampleHeight(closePos.x, closePos.z);
+            Assert.GreaterOrEqual(closePos.y, groundUnderCam + 1.9f, "Close-up camera must keep terrain clearance");
+
+            for (int i = 0; i < 25; i++) camCtrl.ApplyZoomScroll(-1f);
+            yield return new WaitForSeconds(0.5f);
+
+            Assert.GreaterOrEqual(camCtrl.Distance, DioramaCameraController.MaxZoomDistance - 0.8f, "Camera should settle near MaxZoomDistance (~half-map overview)");
+            Assert.LessOrEqual(camCtrl.Distance, DioramaCameraController.MaxZoomDistance + 0.2f);
         }
 
         private static void ClaimZoneChainForBlue(SettlementDirector director, Vector2Int start, Vector2Int targetZone)

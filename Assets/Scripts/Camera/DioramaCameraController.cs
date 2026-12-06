@@ -6,19 +6,54 @@ using SunnySettlers.World;
 namespace SunnySettlers.CameraRig
 {
     /// <summary>
-    /// Tabletop diorama camera with pan (WASD/Arrows), orbit (Q/E or Right-Drag), zoom (Scroll),
+    /// Tabletop diorama camera with pan (WASD/Arrows), orbit (Q/E or Right-Drag),
+    /// responsive cross-platform zoom (Scroll wheel / macOS trackpad / + & - keys),
     /// and a gentle idle orbit around the Blue village during the Title screen.
     /// </summary>
     public class DioramaCameraController : MonoBehaviour
     {
+        public const float MinZoomDistance = 9.5f;
+        public const float MaxZoomDistance = 68f;
+        public const float DefaultZoomDistance = 30f;
+        public const float MinPitch = 22f;
+        public const float MaxPitch = 66f;
+
         private DioramaWorldBuilder _world;
         private Vector3 _focusPoint = GameConfig.BlueTownHallPos + new Vector3(4f, 0f, 3f);
         private float _yaw = 32f;
-        private float _pitch = 42f;
-        private float _distance = 30f;
+        private float _manualPitchBias;
+        private float _distance = DefaultZoomDistance;
+        private float _targetDistance = DefaultZoomDistance;
         private float _titleOrbitYaw = 28f;
 
         public Vector3 FocusPoint => _focusPoint;
+        public float Distance => _distance;
+        public float TargetDistance => _targetDistance;
+
+        public static float NormalizeScrollDelta(float rawScrollY)
+        {
+            if (Mathf.Abs(rawScrollY) < 0.001f) return 0f;
+            float normalized = Mathf.Abs(rawScrollY) > 20f ? rawScrollY / 120f : rawScrollY;
+            return Mathf.Clamp(normalized, -4f, 4f);
+        }
+
+        public static float ComputeNextZoomDistance(float currentDistance, float rawScrollY)
+        {
+            float norm = NormalizeScrollDelta(rawScrollY);
+            if (Mathf.Abs(norm) < 0.0001f) return Mathf.Clamp(currentDistance, MinZoomDistance, MaxZoomDistance);
+            return Mathf.Clamp(currentDistance * Mathf.Exp(-norm * 0.14f), MinZoomDistance, MaxZoomDistance);
+        }
+
+        public static float ComputeBasePitchForDistance(float distance)
+        {
+            float t = Mathf.InverseLerp(MinZoomDistance, MaxZoomDistance, distance);
+            return Mathf.Lerp(28f, 52f, t);
+        }
+
+        public void ApplyZoomScroll(float rawScrollY)
+        {
+            _targetDistance = ComputeNextZoomDistance(_targetDistance, rawScrollY);
+        }
 
         public void SetWorld(DioramaWorldBuilder world)
         {
@@ -34,9 +69,11 @@ namespace SunnySettlers.CameraRig
         public void FocusOn(Vector3 worldPos, float distance = 28f, float yaw = 32f, float pitch = 40f)
         {
             _focusPoint = new Vector3(worldPos.x, _world != null ? _world.SampleHeight(worldPos.x, worldPos.z) : 0f, worldPos.z);
-            _distance = Mathf.Clamp(distance, 14f, 125f);
+            _distance = Mathf.Clamp(distance, MinZoomDistance, 125f);
+            _targetDistance = _distance;
             _yaw = yaw;
-            _pitch = Mathf.Clamp(pitch, 24f, 65f);
+            float clampedPitch = Mathf.Clamp(pitch, MinPitch, MaxPitch);
+            _manualPitchBias = Mathf.Clamp(clampedPitch - ComputeBasePitchForDistance(_distance), -22f, 22f);
             ApplyTransformImmediate();
         }
 
@@ -84,6 +121,15 @@ namespace SunnySettlers.CameraRig
 
                 if (kb.qKey.isPressed) _yaw -= 65f * dt;
                 if (kb.eKey.isPressed) _yaw += 65f * dt;
+
+                if (kb.equalsKey.isPressed || kb.numpadPlusKey.isPressed)
+                {
+                    _targetDistance = Mathf.Clamp(_targetDistance * Mathf.Exp(-1.6f * dt), MinZoomDistance, MaxZoomDistance);
+                }
+                if (kb.minusKey.isPressed || kb.numpadMinusKey.isPressed)
+                {
+                    _targetDistance = Mathf.Clamp(_targetDistance * Mathf.Exp(1.6f * dt), MinZoomDistance, MaxZoomDistance);
+                }
             }
 
             if (moveInput.sqrMagnitude > 0.001f)
@@ -91,7 +137,7 @@ namespace SunnySettlers.CameraRig
                 moveInput.Normalize();
                 Vector3 fwd = Quaternion.Euler(0f, _yaw, 0f) * Vector3.forward;
                 Vector3 right = Quaternion.Euler(0f, _yaw, 0f) * Vector3.right;
-                float panSpeed = Mathf.Lerp(20f, 58f, (_distance - 14f) / 68f);
+                float panSpeed = Mathf.Lerp(14f, 54f, Mathf.InverseLerp(MinZoomDistance, MaxZoomDistance, _distance));
                 _focusPoint += (fwd * moveInput.z + right * moveInput.x) * (panSpeed * dt);
             }
 
@@ -101,13 +147,15 @@ namespace SunnySettlers.CameraRig
                 {
                     Vector2 delta = mouse.delta.ReadValue();
                     _yaw += delta.x * 0.25f;
-                    _pitch = Mathf.Clamp(_pitch - delta.y * 0.18f, 24f, 68f);
+                    float currentPitch = Mathf.Clamp(ComputeBasePitchForDistance(_distance) + _manualPitchBias, MinPitch, MaxPitch);
+                    float nextPitch = Mathf.Clamp(currentPitch - delta.y * 0.18f, MinPitch, MaxPitch);
+                    _manualPitchBias = Mathf.Clamp(nextPitch - ComputeBasePitchForDistance(_distance), -22f, 22f);
                 }
 
                 float scroll = mouse.scroll.ReadValue().y;
-                if (Mathf.Abs(scroll) > 0.01f)
+                if (Mathf.Abs(scroll) > 0.001f)
                 {
-                    _distance = Mathf.Clamp(_distance - scroll * 0.035f, 14f, 125f);
+                    ApplyZoomScroll(scroll);
                 }
             }
 
@@ -124,17 +172,33 @@ namespace SunnySettlers.CameraRig
             }
         }
 
+        private float GetEffectivePitch()
+        {
+            return Mathf.Clamp(ComputeBasePitchForDistance(_distance) + _manualPitchBias, MinPitch, MaxPitch);
+        }
+
+        private Vector3 ComputeDesiredCameraPosition()
+        {
+            Quaternion rot = Quaternion.Euler(GetEffectivePitch(), _yaw, 0f);
+            Vector3 desired = _focusPoint - rot * Vector3.forward * _distance;
+            if (_world != null)
+            {
+                float groundY = _world.SampleHeight(desired.x, desired.z);
+                desired.y = Mathf.Max(desired.y, groundY + 2.2f);
+            }
+            return desired;
+        }
+
         private void ApplyTransformImmediate()
         {
-            Quaternion rot = Quaternion.Euler(_pitch, _yaw, 0f);
-            transform.position = _focusPoint - rot * Vector3.forward * _distance;
+            transform.position = ComputeDesiredCameraPosition();
             transform.LookAt(_focusPoint);
         }
 
         private void ApplyTransformSmooth(float dt)
         {
-            Quaternion rot = Quaternion.Euler(_pitch, _yaw, 0f);
-            Vector3 desired = _focusPoint - rot * Vector3.forward * _distance;
+            _distance = Mathf.Lerp(_distance, _targetDistance, Mathf.Clamp01(dt * 12f));
+            Vector3 desired = ComputeDesiredCameraPosition();
             transform.position = Vector3.Lerp(transform.position, desired, Mathf.Clamp01(dt * 12f));
             transform.LookAt(_focusPoint);
         }

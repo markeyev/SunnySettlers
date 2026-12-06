@@ -1,5 +1,15 @@
 # Sunny Settlers — Release Notes
 
+## v0.22.0 (2026-12-06)
+### Cross-Platform Responsive Camera Zoom & Dual Windows + macOS Releases
+- **Responsive Zoom In / Zoom Out (`DioramaCameraController.cs`)**:
+  - Fixed Unity 6 Input System normalized scroll scaling (`NormalizeScrollDelta` + proportional exponential zoom step) so standard mouse wheels, macOS trackpads, and `+` / `-` (or `=` / Numpad `+/-`) keys zoom smoothly and noticeably.
+  - Set zoom range to **`9.5m`** close-up (`MinZoomDistance`) through **`68m`** half-map tactical overview (`MaxZoomDistance`) with dynamic pitch adjustment (`28°` close-up to `52°` zoomed out) and automatic terrain clearance (`+2.2m` above ground).
+- **Dual Platform Build Support (`package-release.ps1`, `CLAUDE.md`)**:
+  - First dual **Windows 64-bit** (`win64`) and **macOS Universal** (`macos-universal`, Apple Silicon + Intel) release with preserved POSIX executable permissions.
+- **Automated Tests (`EconomyAndConfigTests.cs`, `GameplayRegressionTests.cs`, `CaptureViews.cs`)**:
+  - Added EditMode math tests, PlayMode scroll/clamp/ground-clearance test, and `zoom_in` / `zoom_out` snapshot presets.
+
 ## v0.21.0 (2026-12-06)
 ### Pathfinder Wilderness Foraging After Full Exploration
 - **Wilderness Resource Foraging (`SettlerUnit.cs`, `GameConfig.cs`)**:
