@@ -331,9 +331,11 @@ namespace SunnySettlers.UI
             string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adj"
                 : bType == BuildingType.PathfinderLodge ? "Max 1 · Fog"
                 : bType == BuildingType.Barracks ? $"{GameConfig.SoldierTrainFoodCost}F+{GameConfig.SoldierTrainWoodCost}W -> Arm"
-                : bType == BuildingType.HunterLodge ? "Deer · Trees+"
-                : bType == BuildingType.Farm ? "Field · Trees-"
-                : bType == BuildingType.FishermanHut ? "Fish · NoBdg"
+                : bType == BuildingType.HunterLodge ? "Needs Deer"
+                : bType == BuildingType.Farm ? "1/Zone · Field"
+                : bType == BuildingType.FishermanHut ? "1/Zone · Fish"
+                : bType == BuildingType.Woodcutter ? "Needs Trees"
+                : bType == BuildingType.StoneQuarry ? "Needs Stone"
                 : "Home zone";
             CreateText(cardObj.transform, "Hint", roleHint, 9, bType == BuildingType.DefenseTower ? Palette.TeamRed : Palette.TimberDark, TextAlignmentOptions.Left, new Vector2(18f, -26f), new Vector2(90f, 18f));
         }

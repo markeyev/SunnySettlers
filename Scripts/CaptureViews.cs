@@ -8,6 +8,7 @@ using SunnySettlers.Gameplay;
 using SunnySettlers.World;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Tier 3 reusable visual snapshot runner kept OUTSIDE Assets/ so running or editing it
@@ -29,6 +30,12 @@ public static class CaptureViews
             startedPlayMode = true;
             EditorApplication.isPlaying = true;
             await WaitUntilAsync(() => EditorApplication.isPlaying, 15f, "Play Mode start");
+        }
+
+        if (GameManager.Instance == null && SceneManager.GetActiveScene().name != "MainGame")
+        {
+            SceneManager.LoadScene("MainGame");
+            await DelayFramesAsync(2);
         }
 
         SettlementDirector director = null;
@@ -96,6 +103,11 @@ public static class CaptureViews
                 camCtrl.FocusOn(hillFocus, 15f, 38f, 24f);
                 break;
 
+            case "village":
+                Vector3 villageCenter = SetupRotatedHomeVillage(director);
+                camCtrl.FocusOn(villageCenter, 34f, 32f, 44f);
+                break;
+
             default:
                 camCtrl.FocusOn(director.World.BlueTownHallPos, 28f, 32f, 40f);
                 break;
@@ -139,6 +151,48 @@ public static class CaptureViews
         }
 
         return bestSpot;
+    }
+
+    private static Vector3 SetupRotatedHomeVillage(SettlementDirector director)
+    {
+        Vector2Int home = new Vector2Int(0, 0);
+        Vector3 center = director.Territory.GetZoneCenter(home);
+        director.BlueEconomy.AddResource(ResourceType.Wood, 60);
+        director.BlueEconomy.AddResource(ResourceType.Stone, 60);
+
+        BuildingType[] demoTypes = { BuildingType.Barracks, BuildingType.Woodcutter, BuildingType.StoneQuarry, BuildingType.PathfinderLodge };
+        Vector3[] preferredDirs =
+        {
+            new Vector3(0f, 0f, 10.5f),
+            new Vector3(10.5f, 0f, 0f),
+            new Vector3(-10.5f, 0f, 0f),
+            new Vector3(6.5f, 0f, -8.5f)
+        };
+
+        for (int t = 0; t < demoTypes.Length; t++)
+        {
+            Vector3 anchor = center + preferredDirs[t];
+            Vector3 bestSpot = anchor;
+            bool found = false;
+            for (float radius = 0f; radius <= 8f && !found; radius += 2f)
+            {
+                for (int a = 0; a < 8 && !found; a++)
+                {
+                    float ang = a * (Mathf.PI * 0.25f);
+                    Vector3 cand = anchor + new Vector3(Mathf.Cos(ang) * radius, 0f, Mathf.Sin(ang) * radius);
+                    if (director.TryPlaceBuilding(Faction.Blue, demoTypes[t], cand, out _))
+                    {
+                        BuildingInstance created = director.Buildings[director.Buildings.Count - 1];
+                        for (int w = 0; w < created.RequiredWood; w++) created.DeliverMaterial(ResourceType.Wood);
+                        for (int s = 0; s < created.RequiredStone; s++) created.DeliverMaterial(ResourceType.Stone);
+                        created.AdvanceBuildWork(999f, out _);
+                        director.OnBuildingCompleted(created);
+                        found = true;
+                    }
+                }
+            }
+        }
+        return center;
     }
 
     private static async Task DelayFramesAsync(int frames)

@@ -321,7 +321,9 @@ namespace SunnySettlers.Gameplay
                 new Vector3(d, 0f, d),
                 new Vector3(-d, 0f, d)
             };
-            Vector3 pt = transform.position + offsets[Mathf.Abs(index) % offsets.Length];
+            Vector3 worldOffset = transform.rotation * offsets[Mathf.Abs(index) % offsets.Length];
+            worldOffset.y = 0f;
+            Vector3 pt = transform.position + worldOffset;
             if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
             {
                 pt.y = SettlementDirector.Instance.World.SampleHeight(pt.x, pt.z);
@@ -331,7 +333,12 @@ namespace SunnySettlers.Gameplay
 
         public Vector3 GetFrontEntryPoint()
         {
-            Vector3 pt = transform.position + new Vector3(0f, 0f, -(Spec.FootprintRadius + 0.9f));
+            Vector3 frontDir = -transform.forward;
+            frontDir.y = 0f;
+            if (frontDir.sqrMagnitude < 0.001f) frontDir = Vector3.back;
+            else frontDir.Normalize();
+
+            Vector3 pt = transform.position + frontDir * (Spec.FootprintRadius + 0.9f);
             if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
             {
                 pt.y = SettlementDirector.Instance.World.SampleHeight(pt.x, pt.z);

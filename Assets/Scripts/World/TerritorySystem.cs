@@ -171,6 +171,25 @@ namespace SunnySettlers.World
             return new Vector3(cx, 0f, cz);
         }
 
+        /// <summary>
+        /// Computes a horizontal yaw rotation so a building's local front door (-Z) faces toward zoneCenter.
+        /// Keeps starter buildings positioned near the exact zone centroid unrotated.
+        /// </summary>
+        public static Quaternion ComputeFacingZoneCenterRotation(Vector3 worldPos, Vector3 zoneCenter)
+        {
+            Vector3 toCenter = new Vector3(zoneCenter.x - worldPos.x, 0f, zoneCenter.z - worldPos.z);
+            if (toCenter.sqrMagnitude < 0.04f)
+            {
+                return Quaternion.identity;
+            }
+            return Quaternion.LookRotation(-toCenter.normalized, Vector3.up);
+        }
+
+        public Quaternion GetBuildingRotationFacingZoneCenter(Vector3 worldPos, Vector2Int zone)
+        {
+            return ComputeFacingZoneCenterRotation(worldPos, GetZoneCenter(zone));
+        }
+
         public Faction GetZoneOwner(Vector2Int zone)
         {
             if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
@@ -400,15 +419,15 @@ namespace SunnySettlers.World
                     {
                         if (type == BuildingType.StoneQuarry && CountRemainingStoneInZone(zone) <= 0)
                         {
-                            reason = $"No Stone in Zone ({zone.x},{zone.y})! Build in a rocky highland zone.";
+                            reason = $"No Stone left in Zone ({zone.x},{zone.y})! Build in a rocky zone with stone.";
                             return false;
                         }
-                        if (type == BuildingType.Woodcutter && CountTotalTreesInZone(zone) <= 0)
+                        if (type == BuildingType.Woodcutter && CountStandingTreesInZone(zone) <= 0)
                         {
-                            reason = $"No Trees in Zone ({zone.x},{zone.y})! Build in a forested zone.";
+                            reason = $"No Trees left in Zone ({zone.x},{zone.y})! Build in a forested zone.";
                             return false;
                         }
-                        if (type == BuildingType.HunterLodge && CountWildlifeInZone(zone) <= 0)
+                        if (type == BuildingType.HunterLodge && CountAliveWildlifeInZone(zone) <= 0)
                         {
                             reason = $"No Deer in Zone ({zone.x},{zone.y})! Build in a zone with wildlife.";
                             return false;
@@ -422,6 +441,22 @@ namespace SunnySettlers.World
                         {
                             reason = $"No Fish Shoal in Zone ({zone.x},{zone.y})! Build in a river zone with fish.";
                             return false;
+                        }
+                    }
+
+                    if ((type == BuildingType.Farm || type == BuildingType.FishermanHut) && buildings != null)
+                    {
+                        for (int i = 0; i < buildings.Count; i++)
+                        {
+                            BuildingInstance b = buildings[i];
+                            if (b == null || b.IsDestroyed) continue;
+                            if (b.Type == type && WorldToZone(b.transform.position) == zone)
+                            {
+                                reason = type == BuildingType.Farm
+                                    ? $"Only 1 Farm allowed in Zone ({zone.x},{zone.y})!"
+                                    : $"Only 1 Fisherman's Hut allowed in Zone ({zone.x},{zone.y})!";
+                                return false;
+                            }
                         }
                     }
                     return true;

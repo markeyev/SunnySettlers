@@ -445,6 +445,191 @@ namespace SunnySettlers.Tests.PlayMode
             }
         }
 
+        [UnityTest]
+        public IEnumerator ResourceGating_BlocksResourceBuildingsWhenZoneLacksResource()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.BlueEconomy.AddResource(ResourceType.Wood, 120);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 120);
+
+            Vector2Int home = new Vector2Int(0, 0);
+            Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.Barracks, home, out Vector3 clearHomeSpot));
+
+            // Home zone lacks fertile fields and fish shoals, so Farm and FishermanHut must be blocked
+            Assert.IsFalse(director.TryPlaceBuilding(Faction.Blue, BuildingType.Farm, clearHomeSpot, out _), "Farm should require fertile fields");
+            Assert.IsFalse(director.TryPlaceBuilding(Faction.Blue, BuildingType.FishermanHut, clearHomeSpot, out _), "FishermanHut should require fish shoals");
+
+            // Deplete all stone outcrops in home zone -> StoneQuarry must now be blocked
+            for (int i = 0; i < director.World.ResourceNodes.Count; i++)
+            {
+                ResourceNode node = director.World.ResourceNodes[i];
+                if (node != null && node.Type == ResourceType.Stone && director.Territory.WorldToZone(node.transform.position) == home)
+                {
+                    while (node.TryHarvestOne()) { }
+                }
+            }
+            Assert.AreEqual(0, director.GetRemainingStoneInZone(home));
+            Assert.IsFalse(director.TryPlaceBuilding(Faction.Blue, BuildingType.StoneQuarry, clearHomeSpot, out _), "StoneQuarry should be blocked once stone is exhausted");
+
+            // Deplete all standing trees in home zone -> Woodcutter must now be blocked
+            for (int i = 0; i < director.World.ResourceNodes.Count; i++)
+            {
+                ResourceNode node = director.World.ResourceNodes[i];
+                if (node != null && node.Type == ResourceType.Wood && director.Territory.WorldToZone(node.transform.position) == home)
+                {
+                    while (node.TryHarvestOne()) { }
+                }
+            }
+            Assert.AreEqual(0, director.Territory.CountStandingTreesInZone(home));
+            Assert.IsFalse(director.TryPlaceBuilding(Faction.Blue, BuildingType.Woodcutter, clearHomeSpot, out _), "Woodcutter should be blocked when no standing trees remain");
+        }
+
+        [UnityTest]
+        public IEnumerator FoodBuildingZoneCap_LimitsFarmAndFishermanToOnePerZone()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.BlueEconomy.AddResource(ResourceType.Wood, 160);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 160);
+
+            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            {
+                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                {
+                    director.Fog.RevealZone(Faction.Blue, new Vector2Int(gx, gz));
+                }
+            }
+
+            Vector2Int fieldZone = director.World.FertileFields[0].ZoneCoord;
+            Vector2Int fishZone = director.World.FishShoals[0].ZoneCoord;
+            foreach (FertileFieldNode f in director.World.FertileFields)
+            {
+                if (f != null && f.ZoneCoord.x + f.ZoneCoord.y < fieldZone.x + fieldZone.y) fieldZone = f.ZoneCoord;
+            }
+            foreach (FishShoalNode sh in director.World.FishShoals)
+            {
+                if (sh != null && sh.ZoneCoord.x + sh.ZoneCoord.y < fishZone.x + fishZone.y) fishZone = sh.ZoneCoord;
+            }
+
+            ClaimZoneChainForBlue(director, new Vector2Int(0, 0), fieldZone);
+            ClaimZoneChainForBlue(director, new Vector2Int(0, 0), fishZone);
+
+            // Global cap is now >= 3, but per-zone cap must restrict Farm & FishermanHut to 1 per zone
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.Farm, fieldZone, false, out Vector3 farmSpot1));
+            PlaceAndComplete(director, Faction.Blue, BuildingType.Farm, farmSpot1);
+
+            Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.Farm, fieldZone, out Vector3 farmSpot2), "Expected a physically free spot in fieldZone for 2nd Farm check");
+            bool secondFarmOk = director.TryPlaceBuilding(Faction.Blue, BuildingType.Farm, farmSpot2, out _);
+            Assert.IsFalse(secondFarmOk, "Only 1 Farm should be allowed per fertile zone");
+
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.FishermanHut, fishZone, false, out Vector3 fishSpot1));
+            PlaceAndComplete(director, Faction.Blue, BuildingType.FishermanHut, fishSpot1);
+
+            Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.FishermanHut, fishZone, out Vector3 fishSpot2), "Expected a physically free spot in fishZone for 2nd FishermanHut check");
+            bool secondFishOk = director.TryPlaceBuilding(Faction.Blue, BuildingType.FishermanHut, fishSpot2, out _);
+            Assert.IsFalse(secondFishOk, "Only 1 Fisherman's Hut should be allowed per fish zone");
+        }
+
+        [UnityTest]
+        public IEnumerator BuildingRotation_FacesZoneCenterByFrontDoor_AndAlignsEntryPoint()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.BlueEconomy.AddResource(ResourceType.Wood, 80);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 80);
+
+            Vector2Int home = new Vector2Int(0, 0);
+            Vector3 zoneCenter = director.Territory.GetZoneCenter(home);
+
+            BuildingType[] types = { BuildingType.Barracks, BuildingType.Woodcutter };
+            for (int t = 0; t < types.Length; t++)
+            {
+                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, types[t], home, false, out Vector3 spot));
+                BuildingInstance placed = PlaceAndComplete(director, Faction.Blue, types[t], spot);
+
+                Vector3 toCenterXZ = new Vector3(zoneCenter.x - placed.transform.position.x, 0f, zoneCenter.z - placed.transform.position.z);
+                if (toCenterXZ.sqrMagnitude > 0.25f)
+                {
+                    Vector3 frontDoorXZ = -placed.transform.forward;
+                    frontDoorXZ.y = 0f;
+                    Assert.Greater(
+                        Vector3.Dot(frontDoorXZ.normalized, toCenterXZ.normalized),
+                        0.99f,
+                        $"{placed.Type} front door (-forward) must face its zone center");
+
+                    Vector3 entryOffsetXZ = placed.GetFrontEntryPoint() - placed.transform.position;
+                    entryOffsetXZ.y = 0f;
+                    Assert.Greater(
+                        Vector3.Dot(entryOffsetXZ.normalized, toCenterXZ.normalized),
+                        0.95f,
+                        $"{placed.Type} GetFrontEntryPoint must lie in front of the rotated door");
+                }
+            }
+        }
+
+        private static void ClaimZoneChainForBlue(SettlementDirector director, Vector2Int start, Vector2Int targetZone)
+        {
+            List<Vector2Int> chain = FindZonePath(director.World.Topology, start, targetZone);
+            for (int i = 1; i < chain.Count; i++)
+            {
+                Vector2Int z = chain[i];
+                if (director.Territory.GetZoneOwner(z) == Faction.Blue) continue;
+                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, z, false, out Vector3 towerSpot), $"No tower spot in {z}");
+                PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, towerSpot);
+            }
+        }
+
+        private static bool TryFindFreePhysicalSpotInZone(
+            SettlementDirector director,
+            BuildingType type,
+            Vector2Int zone,
+            out Vector3 freeSpot)
+        {
+            DioramaWorldBuilder world = director.World;
+            TerritorySystem territory = director.Territory;
+            Vector3 center = territory.GetZoneCenter(zone);
+            BuildingSpec spec = GameConfig.GetSpec(type);
+
+            for (float dz = -18f; dz <= 18f; dz += 1.5f)
+            {
+                for (float dx = -18f; dx <= 18f; dx += 1.5f)
+                {
+                    Vector3 cand = new Vector3(center.x + dx, 0f, center.z + dz);
+                    if (territory.WorldToZone(cand) != zone) continue;
+                    if (!world.IsInsidePlayableIsland(cand, spec.FootprintRadius + 1.2f)) continue;
+                    if (world.Topology.GetDistanceToZoneBorder(zone, cand) < spec.FootprintRadius + 0.35f) continue;
+                    if (world.SampleSlopeDegrees(cand.x, cand.z) > 28f) continue;
+                    if (world.IsBlockedByLandmark(cand, spec.FootprintRadius, out _)) continue;
+
+                    bool overlapsBuilding = false;
+                    for (int i = 0; i < director.Buildings.Count; i++)
+                    {
+                        BuildingInstance b = director.Buildings[i];
+                        if (b == null || b.IsDestroyed) continue;
+                        float minDist = spec.FootprintRadius + GameConfig.GetSpec(b.Type).FootprintRadius + 1.2f;
+                        Vector2 d = new Vector2(cand.x - b.transform.position.x, cand.z - b.transform.position.z);
+                        if (d.magnitude < minDist)
+                        {
+                            overlapsBuilding = true;
+                            break;
+                        }
+                    }
+                    if (!overlapsBuilding)
+                    {
+                        freeSpot = cand;
+                        return true;
+                    }
+                }
+            }
+
+            freeSpot = center;
+            return false;
+        }
+
         private static int CountTrianglesUnder(Transform root)
         {
             MeshFilter[] filters = root.GetComponentsInChildren<MeshFilter>(false);

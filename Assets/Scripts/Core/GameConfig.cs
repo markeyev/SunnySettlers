@@ -350,7 +350,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.5f,
                     MaxHp = 160f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Tends an unlimited fertile field in its home zone for Food. Fewer trees = faster!"
+                    ShortSummary = "1 per Zone. Tends an unlimited fertile field in its home zone for Food. Fewer trees = faster!"
                 }
             },
             {
@@ -368,7 +368,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.0f,
                     MaxHp = 145f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Catches unlimited river fish in its home zone for Food. Bridges reduce catch speed."
+                    ShortSummary = "1 per Zone. Catches unlimited river fish in its home zone for Food. Bridges reduce catch speed."
                 }
             },
             {

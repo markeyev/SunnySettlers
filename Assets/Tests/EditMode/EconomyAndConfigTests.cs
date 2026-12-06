@@ -87,5 +87,30 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(0, GameConfig.GetArmyFoodUpkeep(0));
             Assert.Greater(GameConfig.GetArmyFoodUpkeep(4), 0);
         }
+
+        [Test]
+        public void BuildingRotation_ComputeFacingZoneCenter_AlignsFrontDoorMinusZ()
+        {
+            Vector3 center = new Vector3(-25f, 1.5f, -25f);
+            Assert.AreEqual(Quaternion.identity, SunnySettlers.World.TerritorySystem.ComputeFacingZoneCenterRotation(center, center));
+
+            Vector3[] offsets =
+            {
+                new Vector3(0f, 0f, 8f),
+                new Vector3(0f, 0f, -8f),
+                new Vector3(8f, 0f, 0f),
+                new Vector3(-8f, 0f, 0f),
+                new Vector3(6f, 0f, -5f)
+            };
+
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                Vector3 pos = center + offsets[i];
+                Quaternion rot = SunnySettlers.World.TerritorySystem.ComputeFacingZoneCenterRotation(pos, center);
+                Vector3 doorDir = -(rot * Vector3.forward);
+                Vector3 expected = new Vector3(center.x - pos.x, 0f, center.z - pos.z).normalized;
+                Assert.Greater(Vector3.Dot(doorDir, expected), 0.999f, $"Front door -Z mismatch for offset {offsets[i]}");
+            }
+        }
     }
 }

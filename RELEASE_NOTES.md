@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.20.0 (2026-12-06)
+### Resource Presence Gating, Per-Zone Food Caps & Zone-Center Building Rotation
+- **Strict Active-Resource Gating (`TerritorySystem.cs`)**:
+  - Blocked placing `Woodcutter` unless active standing trees (`CountStandingTreesInZone`) exist in that zone, `StoneQuarry` unless remaining stone (`CountRemainingStoneInZone`) exists, `HunterLodge` unless active deer (`CountAliveWildlifeInZone`) exist, `Farm` unless fertile fields exist, and `FishermanHut` unless fish shoals exist.
+- **Max 1 Farm / Fisherman's Hut Per Zone (`TerritorySystem.cs`, `EnemyAIController.cs`, `GameConfig.cs`, `GameShellUI.cs`)**:
+  - Capped both `Farm` and `FishermanHut` at `1` building per resource zone to prevent single-zone food stacking and encourage territorial expansion; updated Red AI selection and UI card hints accordingly.
+- **Automatic Zone-Center Front-Door Orientation (`TerritorySystem.cs`, `SettlementDirector.cs`, `BuildPlacementController.cs`, `BuildingInstance.cs`)**:
+  - Rotated all newly placed buildings and the live placement ghost preview so every house's front door (`-Z`) turns directly toward its zone centroid (`ComputeFacingZoneCenterRotation`), and rotated `GetFrontEntryPoint()` / `GetWorkCorner()` along building orientation.
+- **Automated Test Coverage (`EconomyAndConfigTests.cs`, `GameplayRegressionTests.cs`, `CaptureViews.cs`)**:
+  - Added EditMode unit tests, PlayMode regression tests covering active resource gating, depletion lockouts, 1-per-zone food caps, and front-door rotation, plus the `village` visual capture preset.
+
 ## v0.19.2 (2026-12-03)
 ### Natural Terrain-Seated Buildings & Removal of Artificial Foundations
 - **Removed All Artificial Foundations, Plinths & Clearing Pads (`ToyBuildingFactory.cs`)**:

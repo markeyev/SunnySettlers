@@ -646,6 +646,7 @@ namespace SunnySettlers.Gameplay
 
             BuildingType bType = SelectedType.Value;
             BuildingSpec spec = GameConfig.GetSpec(bType);
+            Vector2Int zone = _director.Territory.WorldToZone(hitPos);
 
             if (_previewRoot != null)
             {
@@ -656,9 +657,8 @@ namespace SunnySettlers.Gameplay
                     previewPos.y = _director.World.SampleBuildingBaseHeight(hitPos.x, hitPos.z, spec.FootprintRadius);
                 }
                 _previewRoot.transform.position = previewPos;
+                _previewRoot.transform.rotation = _director.Territory.GetBuildingRotationFacingZoneCenter(hitPos, zone);
             }
-
-            Vector2Int zone = _director.Territory.WorldToZone(hitPos);
 
             bool validSpot = _director.Territory.IsValidBuildSpot(bType, Faction.Blue, hitPos, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out string reason);
             bool canAfford = _director.BlueEconomy.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);

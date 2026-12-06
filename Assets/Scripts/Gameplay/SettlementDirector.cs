@@ -236,11 +236,15 @@ namespace SunnySettlers.Gameplay
             {
                 pos.y = World.SampleBuildingBaseHeight(pos.x, pos.z, GameConfig.GetSpec(type).FootprintRadius);
             }
+            Vector2Int zone = Territory.WorldToZone(pos);
             var go = new GameObject($"Bldg_{owner}_{type}_{Buildings.Count}");
             go.transform.SetParent(_buildingsRoot, false);
+            go.transform.rotation = Territory != null
+                ? Territory.GetBuildingRotationFacingZoneCenter(pos, zone)
+                : Quaternion.identity;
             var inst = go.AddComponent<BuildingInstance>();
             inst.Initialize(type, owner, state, pos);
-            inst.ZoneCoord = Territory.WorldToZone(pos);
+            inst.ZoneCoord = zone;
             if (Fog != null)
             {
                 inst.SetFogVisible(owner == Faction.Blue || Fog.IsZoneExplored(Faction.Blue, inst.ZoneCoord));

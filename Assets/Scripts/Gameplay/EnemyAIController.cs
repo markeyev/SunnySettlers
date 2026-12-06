@@ -281,8 +281,8 @@ namespace SunnySettlers.Gameplay
                     if (type == BuildingType.StoneQuarry && _director.GetRemainingStoneInZone(z) <= 0) continue;
                     if (type == BuildingType.Woodcutter && _director.GetTreeCountInZone(z) <= 0) continue;
                     if (type == BuildingType.HunterLodge && _director.GetDeerCountInZone(z) <= 0) continue;
-                    if (type == BuildingType.Farm && _director.GetFertileFieldCountInZone(z) <= 0) continue;
-                    if (type == BuildingType.FishermanHut && _director.GetFishShoalCountInZone(z) <= 0) continue;
+                    if (type == BuildingType.Farm && (_director.GetFertileFieldCountInZone(z) <= 0 || HasCompleteOrPendingInZone(z, BuildingType.Farm))) continue;
+                    if (type == BuildingType.FishermanHut && (_director.GetFishShoalCountInZone(z) <= 0 || HasCompleteOrPendingInZone(z, BuildingType.FishermanHut))) continue;
 
                     float score = HasCompleteOrPendingInZone(z, type) ? -100f : 0f;
                     switch (type)
