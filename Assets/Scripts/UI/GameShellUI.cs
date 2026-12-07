@@ -35,6 +35,7 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _territoryText;
         private Image _blueTerritoryFill;
         private Image _redTerritoryFill;
+        private Button _speedBtn;
         private TextMeshProUGUI _speedBtnLabel;
         private TextMeshProUGUI _placementBannerText;
         private GameObject _placementBannerObj;
@@ -65,8 +66,12 @@ namespace SunnySettlers.UI
         private float _dispWood, _dispStone, _dispFood;
         private int _lastWoodInt = -1, _lastStoneInt = -1, _lastFoodInt = -1, _lastStorageCap = -1;
         private int _lastBlueSoldiers = -1, _lastBlueFolk = -1;
-        private int _lastBlueZones = -1, _lastRedZones = -1, _lastRedSoldiers = -1;
+        private int _lastBlueZones = -1, _lastRedZones = -1, _lastEnemySoldiers = -1;
+        private Faction _lastLocalFaction = Faction.None;
         private string _lastArmyGrowthStr, _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
+
+        private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
+        private Faction EnemyFaction => FactionUtility.GetEnemy(LocalFaction);
 
         private void Awake()
         {
@@ -82,9 +87,13 @@ namespace SunnySettlers.UI
             if (_director != null)
             {
                 _director.OnStatusToast += ShowToast;
-                _dispWood = _director.BlueEconomy.Wood;
-                _dispStone = _director.BlueEconomy.Stone;
-                _dispFood = _director.BlueEconomy.Food;
+                FactionEconomy localEcon = _director.GetEconomy(LocalFaction);
+                if (localEcon != null)
+                {
+                    _dispWood = localEcon.Wood;
+                    _dispStone = localEcon.Stone;
+                    _dispFood = localEcon.Food;
+                }
             }
 
             CreateCanvas(uiCamera);
@@ -206,7 +215,7 @@ namespace SunnySettlers.UI
             _stoneText = CreateResourceChip(topBar.transform, "StoneChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Stone), "STONE", -330f);
             _foodText = CreateResourceChip(topBar.transform, "FoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Food), "FOOD", -190f);
 
-            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "ARMY: 2/8", 16, Palette.TeamBlueLight, TextAlignmentOptions.Left, new Vector2(-38f, 10f), new Vector2(148f, 24f));
+            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "ARMY: 2/8", 16, Palette.GetFactionColor(LocalFaction, true), TextAlignmentOptions.Left, new Vector2(-38f, 10f), new Vector2(148f, 24f));
             _armyGrowthText = CreateText(topBar.transform, "ArmyGrowthStatus", "Build [6] Barracks", 11, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(-38f, -11f), new Vector2(180f, 20f));
             _villagersText = CreateText(topBar.transform, "VillagersCount", "FOLK: 5", 16, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(105f, 0f), new Vector2(110f, 36f));
 
@@ -236,6 +245,7 @@ namespace SunnySettlers.UI
                 GameManager.Instance?.ToggleSpeed();
             });
             speedBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(445f, 0f);
+            _speedBtn = speedBtn.GetComponent<Button>();
             _speedBtnLabel = speedBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             var pauseBtn = CreateButton(topBar.transform, "PauseButton", "PAUSE", new Vector2(0.5f, 0.5f), new Vector2(86f, 40f), Palette.RoofTerracotta, Palette.UiTextLight, 15, () =>
@@ -468,7 +478,7 @@ namespace SunnySettlers.UI
             {
                 float mins = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds / 60f : 0f;
                 _endSummary.text =
-                    $"Land Controlled: {_director.Territory.BluePercent:F0}%\n" +
+                    $"Land Controlled: {_director.Territory.GetOwnedPercent(LocalFaction):F0}%\n" +
                     $"Houses Built: {_director.PlayerBuildingsBuilt}   |   Assaults Won: {_director.PlayerBattlesWon}\n" +
                     $"Match Time: {mins:F1} min";
             }
@@ -512,12 +522,22 @@ namespace SunnySettlers.UI
             if (_director == null || _hudPanel == null || !_hudPanel.activeInHierarchy) return;
 
             // Smoothly animate HUD numbers instead of snapping (only allocate strings when values change)
-            FactionEconomy econ = _director.BlueEconomy;
+            Faction localFaction = LocalFaction;
+            Faction enemyFaction = EnemyFaction;
+            if (localFaction != _lastLocalFaction)
+            {
+                _lastLocalFaction = localFaction;
+                if (_soldiersText != null) _soldiersText.color = Palette.GetFactionColor(localFaction, true);
+                _lastEnemySoldiers = -1;
+            }
+
+            FactionEconomy econ = _director.GetEconomy(localFaction);
+            if (econ == null) return;
             _dispWood = Mathf.MoveTowards(_dispWood, econ.Wood, udt * 18f);
             _dispStone = Mathf.MoveTowards(_dispStone, econ.Stone, udt * 18f);
             _dispFood = Mathf.MoveTowards(_dispFood, econ.Food, udt * 18f);
 
-            int storageCap = _director.GetStorageCap(Faction.Blue);
+            int storageCap = _director.GetStorageCap(localFaction);
             bool capChanged = storageCap != _lastStorageCap;
             _lastStorageCap = storageCap;
 
@@ -543,16 +563,16 @@ namespace SunnySettlers.UI
                 _foodText.color = foodInt >= storageCap ? Palette.AccentGold : Palette.UiTextLight;
             }
 
-            int soldiers = _director.CountUnits(Faction.Blue, UnitType.Soldier);
-            int totalFolk = _director.CountUnits(Faction.Blue);
+            int soldiers = _director.CountUnits(localFaction, UnitType.Soldier);
+            int totalFolk = _director.CountUnits(localFaction);
             if (soldiers != _lastBlueSoldiers)
             {
                 _lastBlueSoldiers = soldiers;
-                _soldiersText.text = $"ARMY: {soldiers}/{GameConfig.MaxSoldiersPerFaction}";
+                _soldiersText.text = $"ARMY: {soldiers}/{GameConfig.GetMaxSoldiers(localFaction)}";
             }
             if (_armyGrowthText != null)
             {
-                string growthStr = _director.GetArmyGrowthStatusText(Faction.Blue);
+                string growthStr = _director.GetArmyGrowthStatusText(localFaction);
                 if (growthStr != _lastArmyGrowthStr)
                 {
                     _lastArmyGrowthStr = growthStr;
@@ -568,21 +588,24 @@ namespace SunnySettlers.UI
 
             int blueZones = _director.Territory.BlueZoneCount;
             int redZones = _director.Territory.RedZoneCount;
-            int redSoldiers = _director.CountUnits(Faction.Red, UnitType.Soldier);
-            if (blueZones != _lastBlueZones || redZones != _lastRedZones || redSoldiers != _lastRedSoldiers)
+            int enemySoldiers = _director.CountUnits(enemyFaction, UnitType.Soldier);
+            if (blueZones != _lastBlueZones || redZones != _lastRedZones || enemySoldiers != _lastEnemySoldiers)
             {
                 _lastBlueZones = blueZones;
                 _lastRedZones = redZones;
-                _lastRedSoldiers = redSoldiers;
+                _lastEnemySoldiers = enemySoldiers;
                 float sum = Mathf.Max(1f, blueZones + redZones);
                 _blueTerritoryFill.fillAmount = blueZones / sum;
                 _redTerritoryFill.fillAmount = redZones / sum;
-                _territoryText.text = $"ZONES {blueZones}v{redZones}  |  RED ARMY: {redSoldiers}";
+                string enemyLabel = enemyFaction == Faction.Red ? "RED" : "BLUE";
+                _territoryText.text = $"ZONES {blueZones}v{redZones}  |  {enemyLabel} ARMY: {enemySoldiers}";
             }
 
             if (_speedBtnLabel != null && GameManager.Instance != null)
             {
-                string speedStr = GameManager.Instance.SpeedMultiplier > 1.5f ? "2x" : "1x";
+                bool isPvP = GameManager.Instance.IsOnlinePvP;
+                if (_speedBtn != null) _speedBtn.interactable = !isPvP;
+                string speedStr = isPvP ? "1x" : (GameManager.Instance.SpeedMultiplier > 1.5f ? "2x" : "1x");
                 if (speedStr != _lastSpeedStr)
                 {
                     _lastSpeedStr = speedStr;
@@ -594,8 +617,8 @@ namespace SunnySettlers.UI
             foreach (var kvp in _cardBackgrounds)
             {
                 BuildingSpec spec = GameConfig.GetSpec(kvp.Key);
-                int builtCount = _director.CountBuildings(Faction.Blue, kvp.Key);
-                int cap = _director.GetBuildingCap(Faction.Blue, kvp.Key);
+                int builtCount = _director.CountBuildings(localFaction, kvp.Key);
+                int cap = _director.GetBuildingCap(localFaction, kvp.Key);
                 bool underCap = builtCount < cap;
 
                 if (_cardCapLabels.TryGetValue(kvp.Key, out TextMeshProUGUI capLbl) && capLbl != null)

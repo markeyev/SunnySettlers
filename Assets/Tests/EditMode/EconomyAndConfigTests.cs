@@ -163,5 +163,26 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(28f, lowPitch, 0.1f);
             Assert.AreEqual(52f, highPitch, 0.1f);
         }
+
+        [Test]
+        public void FactionUtility_GetEnemy_IsSymmetric()
+        {
+            Assert.AreEqual(Faction.Red, FactionUtility.GetEnemy(Faction.Blue));
+            Assert.AreEqual(Faction.Blue, FactionUtility.GetEnemy(Faction.Red));
+            Assert.AreEqual(Faction.None, FactionUtility.GetEnemy(Faction.None));
+            Assert.AreEqual("Blue", FactionUtility.GetDisplayName(Faction.Blue));
+            Assert.AreEqual("Red", FactionUtility.GetDisplayName(Faction.Red));
+        }
+
+        [Test]
+        public void GameConfig_StartingBalance_IsSymmetricBetweenBlueAndRed()
+        {
+            Assert.AreEqual(GameConfig.StartingBlueWood, GameConfig.StartingRedWood);
+            Assert.AreEqual(GameConfig.StartingBlueStone, GameConfig.StartingRedStone);
+            Assert.AreEqual(GameConfig.StartingBlueFood, GameConfig.StartingRedFood);
+            Assert.AreEqual(GameConfig.GetStartingSoldiers(Faction.Blue), GameConfig.GetStartingSoldiers(Faction.Red));
+            Assert.AreEqual(GameConfig.GetMaxSoldiers(Faction.Blue), GameConfig.GetMaxSoldiers(Faction.Red));
+            Assert.AreEqual(GameConfig.GetSoldierTrainDuration(Faction.Blue), GameConfig.GetSoldierTrainDuration(Faction.Red), 1e-4f);
+        }
     }
 }

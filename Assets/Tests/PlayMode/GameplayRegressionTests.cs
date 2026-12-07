@@ -549,7 +549,9 @@ namespace SunnySettlers.Tests.PlayMode
             BuildingType[] types = { BuildingType.PathfinderLodge, BuildingType.Woodcutter };
             for (int t = 0; t < types.Length; t++)
             {
-                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, types[t], home, false, out Vector3 spot));
+                Assert.IsTrue(
+                    TryFindValidSpotInZone(director, Faction.Blue, types[t], home, false, out Vector3 spot),
+                    $"Expected valid spot for {types[t]} in {home} (trees={director.Territory.CountStandingTreesInZone(home)}, seed={director.World.CurrentSeed})");
                 BuildingInstance placed = PlaceAndComplete(director, Faction.Blue, types[t], spot);
 
                 Vector3 toCenterXZ = new Vector3(zoneCenter.x - placed.transform.position.x, 0f, zoneCenter.z - placed.transform.position.z);
@@ -657,6 +659,77 @@ namespace SunnySettlers.Tests.PlayMode
 
             Assert.GreaterOrEqual(camCtrl.Distance, DioramaCameraController.MaxZoomDistance - 0.8f, "Camera should settle near MaxZoomDistance (~half-map overview)");
             Assert.LessOrEqual(camCtrl.Distance, DioramaCameraController.MaxZoomDistance + 0.2f);
+        }
+
+        [UnityTest]
+        public IEnumerator LocalFaction_RedPerspective_UsesRedFogCameraEconomyAndVictory()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var camCtrl = Object.FindAnyObjectByType<DioramaCameraController>();
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(camCtrl);
+
+            GameManager.Instance.ConfigureMatch(MatchMode.OnlinePvPClient, Faction.Red);
+            director.SetLocalFaction(Faction.Red);
+            camCtrl.FocusOnFactionHome(Faction.Red);
+            yield return null;
+
+            Assert.AreEqual(Faction.Red, director.LocalFaction);
+            Assert.AreEqual(Faction.Blue, director.EnemyFaction);
+            Assert.AreEqual(Faction.Red, director.Fog.ViewerFaction);
+            Assert.AreEqual(Faction.Red, director.Territory.ViewerFaction);
+
+            Vector2Int redHome = director.Territory.WorldToZone(director.World.RedTownHallPos);
+            Vector2Int blueHome = director.Territory.WorldToZone(director.World.BlueTownHallPos);
+            GameObject fogRoot = GameObject.Find("FogOfWarClouds");
+            Assert.IsNotNull(fogRoot);
+            Transform redTile = fogRoot.transform.Find($"FogTile_{redHome.x}_{redHome.y}");
+            Transform blueTile = fogRoot.transform.Find($"FogTile_{blueHome.x}_{blueHome.y}");
+            Assert.IsNotNull(redTile);
+            Assert.IsNotNull(blueTile);
+            Assert.IsFalse(redTile.gameObject.activeSelf, "Red Heartland fog tile must be hidden for Red LocalFaction");
+            Assert.IsTrue(blueTile.gameObject.activeSelf, "Blue Heartland fog tile must remain active for Red LocalFaction");
+
+            float distToRed = Vector3.Distance(camCtrl.FocusPoint, director.World.RedTownHallPos);
+            float distToBlue = Vector3.Distance(camCtrl.FocusPoint, director.World.BlueTownHallPos);
+            Assert.Less(distToRed, distToBlue, "Camera home focus should center near Red Town Hall when LocalFaction == Red");
+
+            int blueWoodBefore = director.BlueEconomy.Wood;
+            int redWoodBefore = director.RedEconomy.Wood;
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.Woodcutter, redHome, false, out Vector3 redWoodSpot));
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Red, BuildingType.Woodcutter, redWoodSpot, out string msg), msg);
+            Assert.Less(director.RedEconomy.Wood, redWoodBefore, "Red placement must reserve from RedEconomy");
+            Assert.AreEqual(blueWoodBefore, director.BlueEconomy.Wood, "Red placement must not touch BlueEconomy");
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            Assert.IsNotNull(blueHall);
+            director.NotifyBuildingDemolished(blueHall);
+            Assert.AreEqual(GameState.Victory, GameManager.Instance.State, "Destroying Blue Town Hall should grant Victory to Red LocalFaction");
+        }
+
+        [UnityTest]
+        public IEnumerator OnlinePvP_LocksSpeedTo1x_AndDisablesEnemyAI()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var enemyAi = Object.FindAnyObjectByType<EnemyAIController>();
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(enemyAi);
+
+            GameManager.Instance.ConfigureMatch(MatchMode.OnlinePvPHost, Faction.Blue);
+            GameManager.Instance.ToggleSpeed();
+            Assert.AreEqual(1f, GameManager.Instance.SpeedMultiplier, 0.001f, "Online PvP must lock SpeedMultiplier to 1x");
+            Assert.AreEqual(1f, Time.timeScale, 0.001f, "Online PvP must keep Time.timeScale at 1x");
+
+            director.RedEconomy.AddResource(ResourceType.Wood, 80);
+            director.RedEconomy.AddResource(ResourceType.Stone, 80);
+            int redBuildingsBefore = director.Buildings.Count;
+
+            yield return new WaitForSeconds(3.2f);
+            Assert.AreEqual(redBuildingsBefore, director.Buildings.Count, "EnemyAIController must remain disabled during OnlinePvP");
         }
 
         private static void ClaimZoneChainForBlue(SettlementDirector director, Vector2Int start, Vector2Int targetZone)

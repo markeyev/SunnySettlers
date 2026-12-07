@@ -19,6 +19,7 @@ namespace SunnySettlers.CameraRig
         public const float MaxPitch = 66f;
 
         private DioramaWorldBuilder _world;
+        private Faction _viewerFaction = Faction.Blue;
         private Vector3 _focusPoint = GameConfig.BlueTownHallPos + new Vector3(4f, 0f, 3f);
         private float _yaw = 32f;
         private float _manualPitchBias;
@@ -27,6 +28,7 @@ namespace SunnySettlers.CameraRig
         private float _titleOrbitYaw = 28f;
 
         public Vector3 FocusPoint => _focusPoint;
+        public Faction ViewerFaction => _viewerFaction;
         public float Distance => _distance;
         public float TargetDistance => _targetDistance;
 
@@ -55,15 +57,30 @@ namespace SunnySettlers.CameraRig
             _targetDistance = ComputeNextZoomDistance(_targetDistance, rawScrollY);
         }
 
-        public void SetWorld(DioramaWorldBuilder world)
+        public void SetWorld(DioramaWorldBuilder world, Faction viewerFaction = Faction.Blue)
         {
             _world = world;
             if (_world != null)
             {
-                Vector3 startFocus = _world.BlueTownHallPos + new Vector3(4f, 0f, 3f);
-                _focusPoint = new Vector3(startFocus.x, _world.SampleHeight(startFocus.x, startFocus.z), startFocus.z);
-                ApplyTransformImmediate();
+                FocusOnFactionHome(viewerFaction);
             }
+            else
+            {
+                _viewerFaction = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
+            }
+        }
+
+        public void FocusOnFactionHome(Faction viewerFaction)
+        {
+            _viewerFaction = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
+            Vector3 homePos = _viewerFaction == Faction.Red
+                ? (_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos)
+                : (_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
+            Vector3 offset = _viewerFaction == Faction.Red ? new Vector3(-4f, 0f, -3f) : new Vector3(4f, 0f, 3f);
+            _yaw = _viewerFaction == Faction.Red ? 212f : 32f;
+            Vector3 startFocus = homePos + offset;
+            _focusPoint = new Vector3(startFocus.x, _world != null ? _world.SampleHeight(startFocus.x, startFocus.z) : 0f, startFocus.z);
+            ApplyTransformImmediate();
         }
 
         public void FocusOn(Vector3 worldPos, float distance = 28f, float yaw = 32f, float pitch = 40f)
@@ -90,7 +107,10 @@ namespace SunnySettlers.CameraRig
             if (state == GameState.Title)
             {
                 _titleOrbitYaw += 4.8f * dt;
-                Vector3 titleFocus = (_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos) + new Vector3(1.5f, 1.4f, 1.5f);
+                Vector3 hallPos = _viewerFaction == Faction.Red
+                    ? (_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos)
+                    : (_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
+                Vector3 titleFocus = hallPos + new Vector3(1.5f, 1.4f, 1.5f);
                 Quaternion rot = Quaternion.Euler(30f, _titleOrbitYaw, 0f);
                 Vector3 pos = titleFocus - rot * Vector3.forward * 20f;
                 transform.position = Vector3.Lerp(transform.position, pos, dt * 4f);

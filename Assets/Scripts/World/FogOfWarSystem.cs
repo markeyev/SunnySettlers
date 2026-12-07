@@ -17,9 +17,12 @@ namespace SunnySettlers.World
     {
         public event Action<Faction, Vector2Int> OnZoneRevealed;
 
+        public Faction ViewerFaction { get; private set; } = Faction.Blue;
+
         private readonly bool[,] _blueExplored = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
         private readonly bool[,] _redExplored = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
         private readonly GameObject[,] _fogTiles = new GameObject[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly Vector3[,] _fogTileRestPos = new Vector3[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
         private readonly Coroutine[,] _dissipateCoroutines = new Coroutine[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
 
         private DioramaWorldBuilder _world;
@@ -28,10 +31,11 @@ namespace SunnySettlers.World
         private Mesh _sharedCloudMesh;
         private readonly Mesh[,] _zoneCloudMeshes = new Mesh[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
 
-        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory)
+        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, Faction viewerFaction = Faction.Blue)
         {
             _world = world;
             _territory = territory;
+            ViewerFaction = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
 
             for (int x = 0; x < GameConfig.ZoneGridCount; x++)
             {
@@ -47,7 +51,34 @@ namespace SunnySettlers.World
             _blueExplored[blueHome.x, blueHome.y] = true;
             _redExplored[redHome.x, redHome.y] = true;
 
-            BuildFogBlanketVisuals(blueHome);
+            Vector2Int viewerHome = ViewerFaction == Faction.Red ? redHome : blueHome;
+            BuildFogBlanketVisuals(viewerHome);
+        }
+
+        public void SetViewerFaction(Faction viewerFaction)
+        {
+            Faction resolved = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
+            ViewerFaction = resolved;
+
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    if (_dissipateCoroutines[x, z] != null)
+                    {
+                        StopCoroutine(_dissipateCoroutines[x, z]);
+                        _dissipateCoroutines[x, z] = null;
+                    }
+
+                    GameObject tile = _fogTiles[x, z];
+                    if (tile != null)
+                    {
+                        tile.transform.localPosition = _fogTileRestPos[x, z];
+                        tile.transform.localScale = Vector3.one;
+                        tile.SetActive(!IsZoneExplored(ViewerFaction, new Vector2Int(x, z)));
+                    }
+                }
+            }
         }
 
         private void OnDestroy()
@@ -122,7 +153,7 @@ namespace SunnySettlers.World
 
             grid[zone.x, zone.y] = true;
 
-            if (faction == Faction.Blue)
+            if (faction == ViewerFaction)
             {
                 GameObject tile = _fogTiles[zone.x, zone.y];
                 if (tile != null && tile.activeSelf)
@@ -303,7 +334,7 @@ namespace SunnySettlers.World
             return ClampInsideZone(baseEdgeSpot, fromExploredZone, 2.8f);
         }
 
-        private void BuildFogBlanketVisuals(Vector2Int blueHome)
+        private void BuildFogBlanketVisuals(Vector2Int viewerHome)
         {
             _fogVisualRoot = new GameObject("FogOfWarClouds").transform;
             _fogVisualRoot.SetParent(transform, false);
@@ -358,7 +389,8 @@ namespace SunnySettlers.World
                     mr.receiveShadows = false;
 
                     _fogTiles[x, z] = go;
-                    if (x == blueHome.x && z == blueHome.y)
+                    _fogTileRestPos[x, z] = go.transform.localPosition;
+                    if (x == viewerHome.x && z == viewerHome.y)
                     {
                         go.SetActive(false);
                     }

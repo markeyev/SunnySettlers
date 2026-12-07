@@ -85,6 +85,30 @@ namespace SunnySettlers.Core
         ScoutInvestigate = 18
     }
 
+    public enum MatchMode
+    {
+        SinglePlayerVsAI = 0,
+        OnlinePvPHost = 1,
+        OnlinePvPClient = 2
+    }
+
+    public static class FactionUtility
+    {
+        public static Faction GetEnemy(Faction faction)
+        {
+            if (faction == Faction.Blue) return Faction.Red;
+            if (faction == Faction.Red) return Faction.Blue;
+            return Faction.None;
+        }
+
+        public static string GetDisplayName(Faction faction)
+        {
+            if (faction == Faction.Blue) return "Blue";
+            if (faction == Faction.Red) return "Red";
+            return "Neutral";
+        }
+    }
+
     public enum GameState
     {
         Title = 0,

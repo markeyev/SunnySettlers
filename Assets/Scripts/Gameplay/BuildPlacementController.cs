@@ -24,6 +24,11 @@ namespace SunnySettlers.Gameplay
         public Vector2 InspectScreenPos { get; private set; }
         public bool HasWorldInspect => !string.IsNullOrEmpty(InspectTitle);
 
+        public System.Func<BuildingType, Vector3, bool> OnCustomPlaceRequest;
+        public System.Func<BuildingInstance, bool> OnCustomDemolishRequest;
+
+        private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
+
         private SettlementDirector _director;
         private Camera _cam;
         private GameObject _previewRoot;
@@ -98,7 +103,7 @@ namespace SunnySettlers.Gameplay
             }
 
             _previewRoot = new GameObject($"Preview_{type.Value}");
-            BuildingVisualRefs refs = ToyBuildingFactory.Build(type.Value, Faction.Blue, _previewRoot.transform);
+            BuildingVisualRefs refs = ToyBuildingFactory.Build(type.Value, LocalFaction, _previewRoot.transform);
             ToyBuildingFactory.SetVisibleStage(refs, BuildingState.Complete, 1f);
             foreach (ParticleSystem ps in _previewRoot.GetComponentsInChildren<ParticleSystem>(true))
             {
@@ -380,19 +385,19 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (hoveredBuilding != null && (_director.Fog == null || _director.Fog.IsZoneExplored(Faction.Blue, hoveredBuilding.ZoneCoord)) && (hoveredStone == null || bestBuildingDist <= bestStoneDist))
+            if (hoveredBuilding != null && (_director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, hoveredBuilding.ZoneCoord)) && (hoveredStone == null || bestBuildingDist <= bestStoneDist))
             {
                 PopulateBuildingInspect(hoveredBuilding);
             }
-            else if (hoveredStone != null && (_director.Fog == null || _director.Fog.IsPositionExplored(Faction.Blue, hoveredStone.transform.position)))
+            else if (hoveredStone != null && (_director.Fog == null || _director.Fog.IsPositionExplored(LocalFaction, hoveredStone.transform.position)))
             {
                 PopulateStoneInspect(hoveredStone);
             }
-            else if (hoveredField != null && (_director.Fog == null || _director.Fog.IsZoneExplored(Faction.Blue, hoveredField.ZoneCoord)))
+            else if (hoveredField != null && (_director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, hoveredField.ZoneCoord)))
             {
                 PopulateFieldInspect(hoveredField);
             }
-            else if (hoveredFish != null && (_director.Fog == null || _director.Fog.IsZoneExplored(Faction.Blue, hoveredFish.ZoneCoord)))
+            else if (hoveredFish != null && (_director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, hoveredFish.ZoneCoord)))
             {
                 PopulateFishInspect(hoveredFish);
             }
@@ -401,7 +406,7 @@ namespace SunnySettlers.Gameplay
                 if (_director.Territory.IsInsidePlayableZones(groundPt))
                 {
                     Vector2Int z = _director.Territory.WorldToZone(groundPt);
-                    if (!_director.Fog.IsZoneExplored(Faction.Blue, z))
+                    if (!_director.Fog.IsZoneExplored(LocalFaction, z))
                     {
                         InspectTitle = $"Unexplored Territory — Zone ({z.x},{z.y})";
                         InspectDetail = "Build [8] Pathfinder's Lodge so your Pathfinder scouts & opens this zone.";
@@ -592,7 +597,7 @@ namespace SunnySettlers.Gameplay
             float ringDiam = target.Spec.FootprintRadius * 2.4f;
             _demolishRing.transform.localScale = new Vector3(ringDiam, 0.04f, ringDiam);
 
-            if (target.Owner != Faction.Blue)
+            if (target.Owner != LocalFaction)
             {
                 HoverIsValid = false;
                 HoverStatusText = "Cannot remove enemy buildings!";
@@ -614,7 +619,16 @@ namespace SunnySettlers.Gameplay
 
             if (clickLeft)
             {
-                if (_director.TryDemolishBuilding(Faction.Blue, target, out string msg))
+                if (OnCustomDemolishRequest != null)
+                {
+                    if (OnCustomDemolishRequest(target))
+                    {
+                        _demolishRing.SetActive(false);
+                        return true;
+                    }
+                    return false;
+                }
+                if (_director.TryDemolishBuilding(LocalFaction, target, out string msg))
                 {
                     _demolishRing.SetActive(false);
                     return true;
@@ -660,9 +674,12 @@ namespace SunnySettlers.Gameplay
                 _previewRoot.transform.rotation = _director.Territory.GetBuildingRotationFacingZoneCenter(hitPos, zone);
             }
 
-            bool validSpot = _director.Territory.IsValidBuildSpot(bType, Faction.Blue, hitPos, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out string reason);
-            bool canAfford = _director.BlueEconomy.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
-            bool hasSoldiers = !isAssault || _director.GetAvailableSoldiers(Faction.Blue).Count > 0;
+            Faction localFaction = LocalFaction;
+            bool validSpot = _director.Territory.IsValidBuildSpot(bType, localFaction, hitPos, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out string reason);
+            FactionEconomy localEcon = _director.GetEconomy(localFaction);
+            bool canAfford = localEcon != null && localEcon.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
+            int availableSoldiers = _director.GetAvailableSoldiers(localFaction).Count;
+            bool hasSoldiers = !isAssault || availableSoldiers > 0;
 
             HoverIsValid = validSpot && canAfford && hasSoldiers;
             HoverIsAssault = isAssault && HoverIsValid;
@@ -680,7 +697,7 @@ namespace SunnySettlers.Gameplay
             if (!validSpot) HoverStatusText = reason;
             else if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
-            else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({_director.GetAvailableSoldiers(Faction.Blue).Count} ready)";
+            else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({availableSoldiers} ready)";
             else if (bType == BuildingType.DefenseTower)
             {
                 string extra = stoneLeft > 0 ? $"{stoneLeft} Stone"
@@ -714,7 +731,16 @@ namespace SunnySettlers.Gameplay
 
             if (clickLeft)
             {
-                if (_director.TryPlaceBuilding(Faction.Blue, bType, hitPos, out string msg))
+                if (OnCustomPlaceRequest != null)
+                {
+                    if (OnCustomPlaceRequest(bType, hitPos))
+                    {
+                        SelectBuilding(null);
+                        return true;
+                    }
+                    return false;
+                }
+                if (_director.TryPlaceBuilding(localFaction, bType, hitPos, out string msg))
                 {
                     SelectBuilding(null);
                     return true;

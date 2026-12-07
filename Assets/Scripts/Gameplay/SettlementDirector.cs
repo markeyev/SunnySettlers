@@ -22,6 +22,10 @@ namespace SunnySettlers.Gameplay
 
         public FactionEconomy BlueEconomy { get; private set; }
         public FactionEconomy RedEconomy { get; private set; }
+        public Faction LocalFaction { get; private set; } = Faction.Blue;
+        public Faction EnemyFaction => FactionUtility.GetEnemy(LocalFaction);
+        public FactionEconomy LocalEconomy => GetEconomy(LocalFaction);
+        public bool IsAuthoritativeSimulation { get; set; } = true;
 
         public readonly List<BuildingInstance> Buildings = new List<BuildingInstance>();
         public readonly List<SettlerUnit> Units = new List<SettlerUnit>();
@@ -55,15 +59,18 @@ namespace SunnySettlers.Gameplay
             Instance = this;
         }
 
-        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, FogOfWarSystem fog = null)
+        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, FogOfWarSystem fog = null, Faction localFaction = Faction.Blue)
         {
             World = world;
             Territory = territory;
             Fog = fog;
+            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
             if (Fog != null)
             {
                 Fog.OnZoneRevealed += HandleZoneRevealed;
+                Fog.SetViewerFaction(LocalFaction);
             }
+            Territory?.SetViewerFaction(LocalFaction);
 
             _buildingsRoot = new GameObject("Buildings").transform;
             _buildingsRoot.SetParent(transform, false);
@@ -88,9 +95,18 @@ namespace SunnySettlers.Gameplay
             }
         }
 
+        public void SetLocalFaction(Faction localFaction)
+        {
+            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            Fog?.SetViewerFaction(LocalFaction);
+            Territory?.SetViewerFaction(LocalFaction);
+            Territory?.Recalculate(Buildings, ActiveAssaults);
+            RefreshFogVisibility();
+        }
+
         private void HandleZoneRevealed(Faction faction, Vector2Int zone)
         {
-            if (faction == Faction.Blue)
+            if (faction == LocalFaction)
             {
                 Territory?.Recalculate(Buildings, ActiveAssaults);
                 RefreshFogVisibility();
@@ -104,14 +120,14 @@ namespace SunnySettlers.Gameplay
             {
                 BuildingInstance b = Buildings[i];
                 if (b == null || b.IsDestroyed) continue;
-                bool visible = b.Owner == Faction.Blue || Fog.IsZoneExplored(Faction.Blue, b.ZoneCoord);
+                bool visible = b.Owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, b.ZoneCoord);
                 b.SetFogVisible(visible);
             }
             for (int i = 0; i < Units.Count; i++)
             {
                 SettlerUnit u = Units[i];
                 if (u == null || !u.IsAlive) continue;
-                bool visible = u.Owner == Faction.Blue || Fog.IsPositionExplored(Faction.Blue, u.transform.position);
+                bool visible = u.Owner == LocalFaction || Fog.IsPositionExplored(LocalFaction, u.transform.position);
                 u.SetFogVisible(visible);
             }
         }
@@ -185,7 +201,8 @@ namespace SunnySettlers.Gameplay
                 var assault = new AssaultOperation(zone, contestedSite, enemyTower, faction, defender, spec.WoodCost, spec.StoneCost);
                 contestedSite.ActiveAssault = assault;
 
-                int sendCount = faction == Faction.Red
+                bool capAiSquad = faction == Faction.Red && (GameManager.Instance == null || !GameManager.Instance.IsOnlinePvP);
+                int sendCount = capAiSquad
                     ? Mathf.Min(availableSoldiers.Count, GameConfig.RedMaxAssaultSquadSize)
                     : availableSoldiers.Count;
 
@@ -207,14 +224,14 @@ namespace SunnySettlers.Gameplay
                 Territory.Recalculate(Buildings, ActiveAssaults);
                 ToyAudioManager.Instance?.PlayWarHorn(pos);
 
-                if (faction == Faction.Blue)
+                if (faction == LocalFaction)
                 {
                     feedback = $"Army marching to Zone ({zone.x},{zone.y})! ({sendCount} Soldiers)";
                     OnStatusToast?.Invoke(feedback, false);
                 }
                 else
                 {
-                    feedback = $"ALERT: Red army ({sendCount} Soldiers) invading Zone ({zone.x},{zone.y})!";
+                    feedback = $"ALERT: {FactionUtility.GetDisplayName(faction)} army ({sendCount} Soldiers) invading Zone ({zone.x},{zone.y})!";
                     OnStatusToast?.Invoke(feedback, true);
                 }
                 return true;
@@ -226,7 +243,7 @@ namespace SunnySettlers.Gameplay
             created.ZoneCoord = zone;
             ToyAudioManager.Instance?.PlayPlaceBlueprint(pos);
             feedback = $"{spec.DisplayName} blueprint placed!";
-            if (faction == Faction.Blue) OnStatusToast?.Invoke(feedback, false);
+            if (faction == LocalFaction) OnStatusToast?.Invoke(feedback, false);
             return true;
         }
 
@@ -247,7 +264,7 @@ namespace SunnySettlers.Gameplay
             inst.ZoneCoord = zone;
             if (Fog != null)
             {
-                inst.SetFogVisible(owner == Faction.Blue || Fog.IsZoneExplored(Faction.Blue, inst.ZoneCoord));
+                inst.SetFogVisible(owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, inst.ZoneCoord));
             }
             Buildings.Add(inst);
             return inst;
@@ -262,7 +279,7 @@ namespace SunnySettlers.Gameplay
             unit.Initialize(type, owner, pos, home, this, gatherRole);
             if (Fog != null)
             {
-                unit.SetFogVisible(owner == Faction.Blue || Fog.IsPositionExplored(Faction.Blue, pos));
+                unit.SetFogVisible(owner == LocalFaction || Fog.IsPositionExplored(LocalFaction, pos));
             }
             Units.Add(unit);
             return unit;
@@ -272,7 +289,7 @@ namespace SunnySettlers.Gameplay
         {
             if (b == null) return;
             GetEconomy(b.Owner).ConsumeReserved(b.RequiredWood, b.RequiredStone);
-            if (b.Owner == Faction.Blue) PlayerBuildingsBuilt++;
+            if (b.Owner == LocalFaction) PlayerBuildingsBuilt++;
 
             // Spawn specialist worker for production houses
             if (!b.HasAssignedProducer)
@@ -399,7 +416,7 @@ namespace SunnySettlers.Gameplay
             feedback = wasTower
                 ? $"{name} removed ({refundStr}) — zone is now Neutral!"
                 : $"{name} removed! Refunded {refundStr}.";
-            if (faction == Faction.Blue) OnStatusToast?.Invoke(feedback, false);
+            if (faction == LocalFaction) OnStatusToast?.Invoke(feedback, false);
             return true;
         }
 
@@ -408,7 +425,7 @@ namespace SunnySettlers.Gameplay
             if (destroyedBuilding == null) return;
             if (destroyedBuilding.Type == BuildingType.TownHall)
             {
-                bool playerWon = destroyedBuilding.Owner == Faction.Red;
+                bool playerWon = destroyedBuilding.Owner != LocalFaction;
                 EndMatch(playerWon);
                 return;
             }
@@ -449,7 +466,7 @@ namespace SunnySettlers.Gameplay
                     ReleaseSpecialistUnitsForBuilding(other);
                     other.DestroyBuilding(true);
                     Buildings.RemoveAt(i);
-                    EndMatch(newTower.Owner == Faction.Blue);
+                    EndMatch(newTower.Owner == LocalFaction);
                     return;
                 }
                 else
@@ -519,9 +536,9 @@ namespace SunnySettlers.Gameplay
             {
                 econ.TryConsumeImmediate(0, 0, upkeep);
                 fed = true;
-                if (faction == Faction.Blue)
+                if (faction == LocalFaction)
                 {
-                    BuildingInstance hall = GetTownHall(Faction.Blue);
+                    BuildingInstance hall = GetTownHall(LocalFaction);
                     if (hall != null)
                     {
                         FloatingFeedback.SpawnText(hall.transform.position + Vector3.up * 2.3f, $"-{upkeep}F Rations", Palette.UiParchment, 0.85f);
@@ -532,7 +549,7 @@ namespace SunnySettlers.Gameplay
             {
                 if (econ.Food > 0) econ.TryConsumeImmediate(0, 0, econ.Food);
                 fed = false;
-                if (faction == Faction.Blue)
+                if (faction == LocalFaction)
                 {
                     OnStatusToast?.Invoke("Army short on Food rations! Build more Food houses.", true);
                 }
@@ -546,6 +563,7 @@ namespace SunnySettlers.Gameplay
         {
             if (_matchEnded) return;
             if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing) return;
+            if (!IsAuthoritativeSimulation) return;
 
             float dt = Time.deltaTime;
 
@@ -571,7 +589,7 @@ namespace SunnySettlers.Gameplay
                 if (enemyTowerFell)
                 {
                     needBorderRefresh = true;
-                    if (op.Attacker == Faction.Blue)
+                    if (op.Attacker == LocalFaction)
                     {
                         PlayerBattlesWon++;
                         OnStatusToast?.Invoke($"Enemy tower destroyed! Builders raising our tower in Zone ({op.TargetZone.x},{op.TargetZone.y})!", false);
@@ -580,7 +598,7 @@ namespace SunnySettlers.Gameplay
 
                 if (enteredDemolition)
                 {
-                    if (op.Attacker == Faction.Blue)
+                    if (op.Attacker == LocalFaction)
                     {
                         OnStatusToast?.Invoke($"Our guards fell in Zone ({op.TargetZone.x},{op.TargetZone.y})! Enemy tearing down our tower!", true);
                     }
@@ -589,7 +607,7 @@ namespace SunnySettlers.Gameplay
                 if (lostAndRefunded)
                 {
                     needBorderRefresh = true;
-                    if (op.Attacker == Faction.Blue)
+                    if (op.Attacker == LocalFaction)
                     {
                         PlayerAssaultsLost++;
                         ToyAudioManager.Instance?.PlayRefundChime(op.RallyPoint);
@@ -604,7 +622,7 @@ namespace SunnySettlers.Gameplay
                 if (enemyDemolishedOurs)
                 {
                     needBorderRefresh = true;
-                    if (op.Attacker == Faction.Blue)
+                    if (op.Attacker == LocalFaction)
                     {
                         PlayerAssaultsLost++;
                         ToyAudioManager.Instance?.PlayRefundChime(op.RallyPoint);
@@ -619,7 +637,7 @@ namespace SunnySettlers.Gameplay
                         Vector3 zoneCenter = Territory.GetZoneCenter(op.TargetZone);
                         if (TryPlaceBuilding(op.Defender, BuildingType.DefenseTower, zoneCenter, out _))
                         {
-                            OnStatusToast?.Invoke($"{op.Defender} is rebuilding their Defense Tower in Zone ({op.TargetZone.x},{op.TargetZone.y})!", op.Defender == Faction.Red);
+                            OnStatusToast?.Invoke($"{op.Defender} is rebuilding their Defense Tower in Zone ({op.TargetZone.x},{op.TargetZone.y})!", op.Defender != LocalFaction);
                         }
                     }
                 }
@@ -659,11 +677,14 @@ namespace SunnySettlers.Gameplay
                     if (barrack.Owner == Faction.Blue)
                     {
                         blueSoldiers++;
-                        ToyAudioManager.Instance?.PlayBuildComplete(barrack.transform.position);
                     }
                     else
                     {
                         redSoldiers++;
+                    }
+                    if (barrack.Owner == LocalFaction)
+                    {
+                        ToyAudioManager.Instance?.PlayBuildComplete(barrack.transform.position);
                     }
                 });
             }

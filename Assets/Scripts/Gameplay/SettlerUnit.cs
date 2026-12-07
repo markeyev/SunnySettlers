@@ -34,6 +34,7 @@ namespace SunnySettlers.Gameplay
         private ToyUnitRig _rig;
         private ToyUnitAnimator _anim;
         private SettlementDirector _director;
+        private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
 
         private enum SubPhase
         {
@@ -932,7 +933,7 @@ namespace SunnySettlers.Gameplay
 
                 if (_jobTimer >= GameConfig.PathfinderInvestigateDuration)
                 {
-                    if (_director.Fog.RevealZone(Owner, _scoutTargetZone) && Owner == Faction.Blue)
+                    if (_director.Fog.RevealZone(Owner, _scoutTargetZone) && Owner == LocalFaction)
                     {
                         ToyAudioManager.Instance?.PlayZoneDiscovered(transform.position);
                         FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, $"Zone ({_scoutTargetZone.x},{_scoutTargetZone.y}) Explored!", Palette.AccentGold, 0.95f);
@@ -962,7 +963,7 @@ namespace SunnySettlers.Gameplay
                     int added = _director.DepositToKingdom(Owner, res, 1);
                     ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Pathfinder);
                     ToyAudioManager.Instance?.PlayPickupBlip(hall.transform.position);
-                    if (Owner == Faction.Blue)
+                    if (Owner == LocalFaction)
                     {
                         FloatingFeedback.SpawnText(
                             hall.transform.position + Vector3.up * 2.1f,
@@ -986,7 +987,7 @@ namespace SunnySettlers.Gameplay
                 _isForaging = true;
                 _phase = SubPhase.ReturnHome;
                 ToyUnitFactory.SetCarriedVisual(_rig, found, UnitType.Pathfinder);
-                if (Owner == Faction.Blue)
+                if (Owner == LocalFaction)
                 {
                     ToyAudioManager.Instance?.PlayPickupBlip(transform.position);
                     FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, $"Found 1 {found}!", Palette.AccentGold, 0.9f);
@@ -998,7 +999,7 @@ namespace SunnySettlers.Gameplay
             _isForaging = false;
             _phase = SubPhase.Idle;
             ToyUnitFactory.SetCarriedVisual(_rig, null, UnitType.Pathfinder);
-            if (Owner == Faction.Blue)
+            if (Owner == LocalFaction)
             {
                 FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, "Nothing found", Palette.UiParchment, 0.8f);
             }

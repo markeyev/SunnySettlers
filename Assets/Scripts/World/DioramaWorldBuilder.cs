@@ -1546,8 +1546,10 @@ namespace SunnySettlers.World
             while (blueStarter < targetStarterTrees && starterAttempts < 100)
             {
                 starterAttempts++;
-                float ang = (blueStarter / (float)targetStarterTrees) * Mathf.PI * 2f + Random.Range(-0.35f, 0.35f);
-                float rad = Random.Range(7.8f, 11.5f);
+                float ang = starterAttempts <= 16
+                    ? (blueStarter / (float)targetStarterTrees) * Mathf.PI * 2f + Random.Range(-0.35f, 0.35f)
+                    : Random.Range(0f, Mathf.PI * 2f);
+                float rad = starterAttempts <= 16 ? Random.Range(7.8f, 11.5f) : Random.Range(6.8f, 12.8f);
                 Vector3 off = new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                 Vector3 bluePos = Topology.ClampInsideZone(BlueTownHallPos + off, blueHomeCoord, 2.5f);
                 Vector3 redPos = new Vector3(-bluePos.x, 0f, -bluePos.z);

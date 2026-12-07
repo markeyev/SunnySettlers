@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using SunnySettlers.Audio;
+using SunnySettlers.Gameplay;
 using SunnySettlers.Platform;
 using SunnySettlers.UI;
 using SunnySettlers.Visuals;
@@ -17,6 +18,9 @@ namespace SunnySettlers.Core
         public static GameManager Instance { get; private set; }
 
         public GameState State { get; private set; } = GameState.Title;
+        public MatchMode CurrentMatchMode { get; private set; } = MatchMode.SinglePlayerVsAI;
+        public Faction LocalFaction { get; private set; } = Faction.Blue;
+        public bool IsOnlinePvP => CurrentMatchMode == MatchMode.OnlinePvPHost || CurrentMatchMode == MatchMode.OnlinePvPClient;
         public float SpeedMultiplier { get; private set; } = 1f;
         public float MatchElapsedSeconds { get; private set; }
         public IPlatformService Platform { get; private set; }
@@ -46,6 +50,20 @@ namespace SunnySettlers.Core
                 if (State == GameState.Playing || State == GameState.Paused)
                 {
                     TogglePause();
+                }
+            }
+        }
+
+        public void ConfigureMatch(MatchMode mode, Faction localFaction)
+        {
+            CurrentMatchMode = mode;
+            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            if (IsOnlinePvP)
+            {
+                SpeedMultiplier = 1f;
+                if (State == GameState.Playing)
+                {
+                    Time.timeScale = 1f;
                 }
             }
         }
@@ -81,6 +99,11 @@ namespace SunnySettlers.Core
 
         public void ToggleSpeed()
         {
+            if (IsOnlinePvP)
+            {
+                SpeedMultiplier = 1f;
+                return;
+            }
             SpeedMultiplier = SpeedMultiplier > 1.5f ? 1f : 2f;
             if (State == GameState.Playing)
             {
@@ -97,7 +120,12 @@ namespace SunnySettlers.Core
             {
                 Platform?.UnlockAchievement("FIRST_CONQUEST");
                 ToyAudioManager.Instance?.PlayVictoryFanfare();
-                FloatingFeedback.SpawnVictoryConfetti(GameConfig.RedTownHallPos);
+                Faction enemy = FactionUtility.GetEnemy(LocalFaction);
+                var world = SettlementDirector.Instance != null ? SettlementDirector.Instance.World : null;
+                Vector3 confettiPos = enemy == Faction.Blue
+                    ? (world != null ? world.BlueTownHallPos : GameConfig.BlueTownHallPos)
+                    : (world != null ? world.RedTownHallPos : GameConfig.RedTownHallPos);
+                FloatingFeedback.SpawnVictoryConfetti(confettiPos);
             }
             else
             {

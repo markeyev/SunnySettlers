@@ -440,7 +440,7 @@ namespace SunnySettlers.Audio
         public void PlayWarHorn(Vector3 pos)
         {
             var director = SettlementDirector.Instance;
-            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, pos)) return;
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(director.LocalFaction, pos)) return;
             Play2D(_clipHorn, 0.66f);
         }
         public void PlayBuildComplete(Vector3 pos) => Play2D(_clipBuildDone, 0.58f);
@@ -467,7 +467,7 @@ namespace SunnySettlers.Audio
             if (clip == null || _sfxPool == null || SfxVolume <= 0.001f) return;
 
             var director = SettlementDirector.Instance;
-            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, pos))
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(director.LocalFaction, pos))
             {
                 return;
             }

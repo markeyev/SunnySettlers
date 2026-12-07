@@ -20,7 +20,7 @@ namespace SunnySettlers.Visuals
         public static void SpawnText(Vector3 worldPos, string text, Color color, float scale = 1f)
         {
             var director = SettlementDirector.Instance;
-            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, worldPos))
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(director.LocalFaction, worldPos))
             {
                 return;
             }
@@ -47,7 +47,7 @@ namespace SunnySettlers.Visuals
         public static void SpawnBurst(Vector3 worldPos, Color color, int count = 10, float speed = 3.2f, float size = 0.16f)
         {
             var director = SettlementDirector.Instance;
-            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(Faction.Blue, worldPos))
+            if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(director.LocalFaction, worldPos))
             {
                 return;
             }
