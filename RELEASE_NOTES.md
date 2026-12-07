@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.23.1 (2026-12-07)
+### 1v1 PvP & Pathfinder Bug Fixes
+- **Pathfinder Scout Border Walking & Reveal Feedback (`FogOfWarSystem.cs`, `SettlerUnit.cs`, `PvPNetworkController.cs`)**:
+  - Updated `ComputeBorderVantagePoint` to score reachable candidates directly along the shared `[edgeA, edgeB]` border segment (`2.2m–4.8m` inward) and stopped stall recovery from falling back to `GetZoneCenter`, ensuring scouts always walk right up to unexplored cloud borders across all seeds.
+  - Added zone-discovery chime and toast feedback when newly explored zones replicate to the PvP Client.
+- **Client Barracks Training Progress & Enemy Privacy (`PvPNetworkTypes.cs`, `PvPNetworkController.cs`, `BuildingInstance.cs`, `BuildPlacementController.cs`)**:
+  - Added `TrainProgressByte` replication so the PvP Client's own Red Barracks training percentage appears cleanly on both the top Army HUD and Barracks hover tooltip.
+  - Hid opponent Barracks training %, soldier counts, fast dummy spin, and opponent Pathfinder Lodge explored counts from hover inspection (`b.Owner != LocalFaction`), and only transmit Red's training progress from Host to Client.
+- **PvP Victory / Defeat Screen Resolution (`PvPNetworkController.cs`)**:
+  - Reordered `WinnerFaction` ahead of `MatchPhase`, subscribed `WinnerFaction.OnValueChanged`, and added reliable `NotifyMatchEndedRpc` delivery so winners always see **`KINGDOM VICTORY!`** and defeated players see **`KINGDOM FALLEN`**.
+- **Automated Tests (`EconomyAndConfigTests.cs`, `GameplayRegressionTests.cs`)**:
+  - Added regression coverage for Pathfinder multi-seed scouting (`1229760989` & `2025`), Barracks training sync/privacy, and `TryResolveClientVictory` (`18/18` EditMode, `14/14` PlayMode).
+
 ## v0.23.0 (2026-12-07)
 ### Online 1v1 PvP via Host / Join by Code
 - **Online 1v1 PvP (`PvPSessionManager.cs`, `PvPNetworkController.cs`, `PvPNetworkTypes.cs`, `GameShellUI.cs`)**:

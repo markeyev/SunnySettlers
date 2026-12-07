@@ -203,7 +203,7 @@ namespace SunnySettlers.Gameplay
             HandleHotkeys();
 
             Mouse mouse = Mouse.current;
-            if (mouse == null || _director == null)
+            if (_director == null || (mouse == null && !_pointerOverride.HasValue))
             {
                 ClearWorldInspect();
                 return;
@@ -228,7 +228,7 @@ namespace SunnySettlers.Gameplay
 
             ClearWorldInspect();
 
-            if (mouse.rightButton.wasPressedThisFrame || (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame))
+            if ((mouse != null && mouse.rightButton.wasPressedThisFrame) || (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame))
             {
                 SelectBuilding(null);
                 SetDemolishMode(false);
@@ -243,7 +243,7 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            bool clickLeft = mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
+            bool clickLeft = mouse != null && mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
             if (IsDemolishMode)
             {
                 TryProcessDemolishAt(screenPos, clickLeft);
@@ -481,13 +481,24 @@ namespace SunnySettlers.Gameplay
                     InspectDetail = $"Unlimited Fish · {GameConfig.FormatFishingModifier(_director.HasBridgeInZone(b.ZoneCoord))}";
                     break;
                 case BuildingType.PathfinderLodge:
-                    int explored = _director.Fog != null ? _director.Fog.GetExploredCount(b.Owner) : GameConfig.TotalZones;
-                    InspectDetail = explored >= GameConfig.TotalZones
-                        ? $"All {GameConfig.TotalZones} zones explored!"
-                        : $"Explored: {explored}/{GameConfig.TotalZones} Zones · Pathfinder scouting fogged borders";
+                    if (b.Owner != LocalFaction)
+                    {
+                        InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · {sideLabel} scouting outpost";
+                    }
+                    else
+                    {
+                        int explored = _director.Fog != null ? _director.Fog.GetExploredCount(b.Owner) : GameConfig.TotalZones;
+                        InspectDetail = explored >= GameConfig.TotalZones
+                            ? $"All {GameConfig.TotalZones} zones explored!"
+                            : $"Explored: {explored}/{GameConfig.TotalZones} Zones · Pathfinder scouting fogged borders";
+                    }
                     break;
                 case BuildingType.Barracks:
-                    if (b.IsTrainingSoldier)
+                    if (b.Owner != LocalFaction)
+                    {
+                        InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · {sideLabel} military barracks";
+                    }
+                    else if (b.IsTrainingSoldier)
                     {
                         int tPct = Mathf.Clamp(Mathf.RoundToInt(b.TrainTimer / GameConfig.GetSoldierTrainDuration(b.Owner) * 100f), 0, 100);
                         InspectDetail = $"Training Soldier: {tPct}% ({GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W)";

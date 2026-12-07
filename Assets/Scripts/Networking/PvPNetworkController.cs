@@ -24,11 +24,11 @@ namespace SunnySettlers.Networking
         public readonly NetworkVariable<int> WorldSeed = new NetworkVariable<int>(
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
-        public readonly NetworkVariable<byte> MatchPhase = new NetworkVariable<byte>(
-            (byte)PvPMatchPhase.WaitingForOpponent, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
-
         public readonly NetworkVariable<byte> WinnerFaction = new NetworkVariable<byte>(
             (byte)Faction.None, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<byte> MatchPhase = new NetworkVariable<byte>(
+            (byte)PvPMatchPhase.WaitingForOpponent, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public readonly NetworkVariable<ulong> RedClientId = new NetworkVariable<ulong>(
             ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -42,6 +42,7 @@ namespace SunnySettlers.Networking
         private bool _buildingsDirty;
         private bool _hostMatchStarted;
         private bool _clientWorldInitialized;
+        private bool _clientInitialFogApplied;
         private int _appliedClientSeed;
 
         private readonly Dictionary<int, BuildingInstance> _replicaBuildingsById = new Dictionary<int, BuildingInstance>();
@@ -57,6 +58,7 @@ namespace SunnySettlers.Networking
             _buildingsDirty = false;
             _hostMatchStarted = false;
             _clientWorldInitialized = false;
+            _clientInitialFogApplied = false;
             _appliedClientSeed = 0;
 
             if (IsServer)
@@ -86,6 +88,7 @@ namespace SunnySettlers.Networking
             else
             {
                 WorldSeed.OnValueChanged += HandleClientSeedChanged;
+                WinnerFaction.OnValueChanged += HandleClientWinnerChanged;
                 MatchPhase.OnValueChanged += HandleClientPhaseChanged;
                 EconomyState.OnValueChanged += HandleClientEconomyChanged;
 
@@ -109,6 +112,7 @@ namespace SunnySettlers.Networking
             else
             {
                 WorldSeed.OnValueChanged -= HandleClientSeedChanged;
+                WinnerFaction.OnValueChanged -= HandleClientWinnerChanged;
                 MatchPhase.OnValueChanged -= HandleClientPhaseChanged;
                 EconomyState.OnValueChanged -= HandleClientEconomyChanged;
             }
@@ -181,8 +185,9 @@ namespace SunnySettlers.Networking
 
             if (_hostMatchStarted && (PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Ended)
             {
-                MatchPhase.Value = (byte)PvPMatchPhase.Ended;
                 WinnerFaction.Value = (byte)Faction.Blue;
+                MatchPhase.Value = (byte)PvPMatchPhase.Ended;
+                NotifyMatchEndedRpc((byte)Faction.Blue);
                 GameShellUI.Instance?.ShowToast("Red opponent disconnected — Blue wins by forfeit!", false);
                 SettlementDirector.Instance?.EndMatch(true);
             }
@@ -258,6 +263,7 @@ namespace SunnySettlers.Networking
             MatchPhase.Value = (byte)PvPMatchPhase.Ended;
             PushEconomyAndFogState();
             PushBuildingsSnapshot();
+            NotifyMatchEndedRpc((byte)winner);
         }
 
         private void HandleMatchExitCleanup()
@@ -471,6 +477,15 @@ namespace SunnySettlers.Networking
             {
                 BuildingInstance b = director.Buildings[i];
                 if (b == null || b.IsDestroyed) continue;
+
+                // Privacy: only send Barracks soldier training progress for the client's own faction (Red)
+                byte trainProgressByte = 255;
+                if (b.Type == BuildingType.Barracks && b.Owner == Faction.Red && b.State == BuildingState.Complete && b.IsTrainingSoldier)
+                {
+                    float duration = Mathf.Max(0.01f, GameConfig.GetSoldierTrainDuration(b.Owner));
+                    trainProgressByte = PvPBuildingSnapshot.EncodeTrainProgress(true, b.TrainTimer / duration);
+                }
+
                 list.Add(new PvPBuildingSnapshot
                 {
                     NetId = b.NetworkId,
@@ -484,7 +499,8 @@ namespace SunnySettlers.Networking
                     CurrentHp = b.CurrentHp,
                     MaxHp = b.MaxHp,
                     DeliveredWood = (byte)Mathf.Clamp(b.DeliveredWood, 0, 255),
-                    DeliveredStone = (byte)Mathf.Clamp(b.DeliveredStone, 0, 255)
+                    DeliveredStone = (byte)Mathf.Clamp(b.DeliveredStone, 0, 255),
+                    TrainProgressByte = trainProgressByte
                 });
             }
 
@@ -608,11 +624,53 @@ namespace SunnySettlers.Networking
 
             if (director.Fog != null)
             {
+                uint prevLocalMask = _clientInitialFogApplied ? director.Fog.PackExploredBitmask(director.LocalFaction) : 0u;
                 director.Fog.ApplyExploredBitmask(Faction.Blue, snap.BlueFogMask);
                 director.Fog.ApplyExploredBitmask(Faction.Red, snap.RedFogMask);
+
+                if (_clientInitialFogApplied)
+                {
+                    uint newlyRevealed = director.Fog.PackExploredBitmask(director.LocalFaction) & ~prevLocalMask;
+                    if (newlyRevealed != 0u)
+                    {
+                        for (int bit = 0; bit < GameConfig.TotalZones; bit++)
+                        {
+                            if ((newlyRevealed & (1u << bit)) != 0u)
+                            {
+                                var zone = new Vector2Int(bit / GameConfig.ZoneGridCount, bit % GameConfig.ZoneGridCount);
+                                Vector3 zonePos = director.Territory != null ? director.Territory.GetZoneCenter(zone) : Vector3.zero;
+                                ToyAudioManager.Instance?.PlayZoneDiscovered(zonePos);
+                                GameShellUI.Instance?.ShowToast($"Pathfinder revealed Zone ({zone.x},{zone.y})!", false);
+                                break;
+                            }
+                        }
+                    }
+                }
+                _clientInitialFogApplied = true;
             }
 
             GameManager.Instance?.SetMatchElapsedFromNetwork(snap.MatchElapsedSeconds);
+        }
+
+        public static bool TryResolveClientVictory(Faction winner, Faction localFaction, out bool clientWon)
+            => PvPConfig.TryResolveClientVictory(winner, localFaction, out clientWon);
+
+        private void TryApplyClientMatchEnd(Faction winner)
+        {
+            if (IsServer) return;
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == GameState.Victory || gm.State == GameState.Defeat) return;
+            if (!TryResolveClientVictory(winner, gm.LocalFaction, out bool clientWon)) return;
+            gm.TriggerMatchEnd(clientWon);
+        }
+
+        private void HandleClientWinnerChanged(byte previous, byte current)
+        {
+            if (IsServer || !_clientWorldInitialized) return;
+            if ((PvPMatchPhase)MatchPhase.Value == PvPMatchPhase.Ended)
+            {
+                TryApplyClientMatchEnd((Faction)current);
+            }
         }
 
         private void HandleClientPhaseChanged(byte previous, byte current)
@@ -634,12 +692,16 @@ namespace SunnySettlers.Networking
             {
                 gm.ApplyNetworkPause(false);
             }
-            else if (phase == PvPMatchPhase.Ended && gm.State != GameState.Victory && gm.State != GameState.Defeat)
+            else if (phase == PvPMatchPhase.Ended)
             {
-                Faction winner = (Faction)WinnerFaction.Value;
-                bool clientWon = winner == gm.LocalFaction;
-                gm.TriggerMatchEnd(clientWon);
+                TryApplyClientMatchEnd((Faction)WinnerFaction.Value);
             }
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void NotifyMatchEndedRpc(byte winnerFactionByte)
+        {
+            TryApplyClientMatchEnd((Faction)winnerFactionByte);
         }
 
         [Rpc(SendTo.NotServer)]
@@ -673,6 +735,7 @@ namespace SunnySettlers.Networking
                 }
 
                 BuildingState prevState = inst.State;
+                PvPBuildingSnapshot.DecodeTrainProgress(s.TrainProgressByte, out bool isTraining, out float trainProgress);
                 inst.ApplyNetworkState(
                     (BuildingState)s.State,
                     s.BuildProgress,
@@ -680,7 +743,9 @@ namespace SunnySettlers.Networking
                     s.MaxHp,
                     s.DeliveredWood,
                     s.DeliveredStone,
-                    (BuildingAlertKind)s.AlertKind);
+                    (BuildingAlertKind)s.AlertKind,
+                    isTraining,
+                    trainProgress);
 
                 if (prevState != inst.State)
                 {

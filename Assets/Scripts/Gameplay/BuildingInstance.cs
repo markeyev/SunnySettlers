@@ -449,7 +449,9 @@ namespace SunnySettlers.Gameplay
             float maxHp,
             int deliveredWood,
             int deliveredStone,
-            BuildingAlertKind alertKind)
+            BuildingAlertKind alertKind,
+            bool isTrainingSoldier = false,
+            float trainProgress01 = 0f)
         {
             bool stateChanged = state != State || Mathf.Abs(buildProgress - BuildProgress) > 0.04f;
             DeliveredWood = deliveredWood;
@@ -458,6 +460,17 @@ namespace SunnySettlers.Gameplay
             MaxHp = Mathf.Max(1f, maxHp);
             CurrentHp = Mathf.Clamp(currentHp, 0f, MaxHp);
             State = state;
+
+            if (Type == BuildingType.Barracks && State == BuildingState.Complete && isTrainingSoldier)
+            {
+                IsTrainingSoldier = true;
+                TrainTimer = Mathf.Clamp01(trainProgress01) * GameConfig.GetSoldierTrainDuration(Owner);
+            }
+            else
+            {
+                IsTrainingSoldier = false;
+                TrainTimer = 0f;
+            }
 
             if (stateChanged)
             {
@@ -573,7 +586,9 @@ namespace SunnySettlers.Gameplay
 
                 if (_visuals.TrainingDummyPivot != null)
                 {
-                    float speed = IsTrainingSoldier ? 160f : 28f;
+                    bool showActiveDummySpin = IsTrainingSoldier
+                        && (SettlementDirector.Instance == null || Owner == SettlementDirector.Instance.LocalFaction);
+                    float speed = showActiveDummySpin ? 160f : 28f;
                     _visuals.TrainingDummyPivot.Rotate(Vector3.up, speed * Time.deltaTime, Space.Self);
                 }
             }

@@ -223,5 +223,43 @@ namespace SunnySettlers.Tests.EditMode
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void PvPBuildingSnapshot_TrainProgressEncoding_RoundTripsCleanly()
+        {
+            byte notTraining = PvPBuildingSnapshot.EncodeTrainProgress(false, 0.75f);
+            Assert.AreEqual(255, notTraining);
+            PvPBuildingSnapshot.DecodeTrainProgress(notTraining, out bool isT, out float prog);
+            Assert.IsFalse(isT);
+            Assert.AreEqual(0f, prog, 1e-4f);
+
+            foreach (float sample in new[] { 0f, 0.25f, 0.50f, 0.85f, 1f })
+            {
+                byte enc = PvPBuildingSnapshot.EncodeTrainProgress(true, sample);
+                Assert.LessOrEqual(enc, 254);
+                PvPBuildingSnapshot.DecodeTrainProgress(enc, out isT, out prog);
+                Assert.IsTrue(isT);
+                Assert.AreEqual(sample, prog, 0.005f);
+            }
+        }
+
+        [Test]
+        public void PvPNetworkController_TryResolveClientVictory_HandlesPendingAndBothWinners()
+        {
+            Assert.IsFalse(PvPConfig.TryResolveClientVictory(Faction.None, Faction.Red, out bool pendingWon));
+            Assert.IsFalse(pendingWon);
+
+            Assert.IsTrue(PvPConfig.TryResolveClientVictory(Faction.Red, Faction.Red, out bool redClientWon));
+            Assert.IsTrue(redClientWon, "Red client must receive Victory when WinnerFaction is Red");
+
+            Assert.IsTrue(PvPConfig.TryResolveClientVictory(Faction.Blue, Faction.Red, out bool blueWonVsRedClient));
+            Assert.IsFalse(blueWonVsRedClient, "Red client must receive Defeat when WinnerFaction is Blue");
+
+            Assert.IsTrue(PvPConfig.TryResolveClientVictory(Faction.Blue, Faction.Blue, out bool blueHostWon));
+            Assert.IsTrue(blueHostWon);
+
+            Assert.IsTrue(PvPConfig.TryResolveClientVictory(Faction.Red, Faction.Blue, out bool redWonVsBlueHost));
+            Assert.IsFalse(redWonVsBlueHost);
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using SunnySettlers.Core;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -16,6 +17,17 @@ namespace SunnySettlers.Networking
         public const float ResourceSnapshotRateHz = 2f;
         public const float TargetMaxBandwidthKBps = 40f;
         public const int JoinCodeLength = 6;
+
+        public static bool TryResolveClientVictory(Faction winner, Faction localFaction, out bool clientWon)
+        {
+            if (winner == Faction.None || localFaction == Faction.None)
+            {
+                clientWon = false;
+                return false;
+            }
+            clientWon = winner == localFaction;
+            return true;
+        }
     }
 
     public enum PvPMatchPhase : byte
@@ -71,6 +83,25 @@ namespace SunnySettlers.Networking
         public float MaxHp;
         public byte DeliveredWood;
         public byte DeliveredStone;
+        public byte TrainProgressByte; // 255 = not training, 0..254 = normalized 0..1 progress
+
+        public static byte EncodeTrainProgress(bool isTraining, float progress01)
+        {
+            if (!isTraining) return 255;
+            return (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(progress01) * 254f), 0, 254);
+        }
+
+        public static void DecodeTrainProgress(byte encoded, out bool isTraining, out float progress01)
+        {
+            if (encoded == 255)
+            {
+                isTraining = false;
+                progress01 = 0f;
+                return;
+            }
+            isTraining = true;
+            progress01 = Mathf.Clamp01(encoded / 254f);
+        }
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
@@ -86,6 +117,7 @@ namespace SunnySettlers.Networking
             serializer.SerializeValue(ref MaxHp);
             serializer.SerializeValue(ref DeliveredWood);
             serializer.SerializeValue(ref DeliveredStone);
+            serializer.SerializeValue(ref TrainProgressByte);
         }
     }
 

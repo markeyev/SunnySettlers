@@ -941,18 +941,11 @@ namespace SunnySettlers.Gameplay
                 if (PlanarDist(transform.position, _scoutStallAnchor) < 0.45f)
                 {
                     _scoutStallTimer += dt;
-                    if (_scoutStallTimer >= 5.8f && _director.World != null)
+                    if (_scoutStallTimer >= 3.2f)
                     {
-                        float side = _director.World.GetRiverSignedDistance(transform.position) >= 0f ? 1f : -1f;
-                        Vector3 safe = _director.World.ClampOutOfRiverWater(_director.Territory.GetZoneCenter(_scoutFromZone), side);
-                        safe.y = _director.World.SampleHeight(safe.x, safe.z);
-                        _moveTarget = safe;
+                        // Re-pick an alternate vantage point without allowing the scout to collapse back to zone center
+                        _moveTarget = _director.Fog.ComputeBorderVantagePoint(_scoutFromZone, _scoutTargetZone, null);
                         _scoutStallTimer = 0f;
-                        _scoutStallAnchor = transform.position;
-                    }
-                    else if (_scoutStallTimer >= 3.2f)
-                    {
-                        _moveTarget = _director.Fog.ComputeBorderVantagePoint(_scoutFromZone, _scoutTargetZone, transform.position);
                         _scoutStallAnchor = transform.position;
                     }
                 }

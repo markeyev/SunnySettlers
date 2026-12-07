@@ -732,6 +732,190 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.AreEqual(redBuildingsBefore, director.Buildings.Count, "EnemyAIController must remain disabled during OnlinePvP");
         }
 
+        [UnityTest]
+        public IEnumerator PathfinderScouting_WalksToSharedBorderAndInvestigates_ForBlueAndRed()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+
+            int[] testSeeds = { 1229760989, 2025 };
+            for (int s = 0; s < testSeeds.Length; s++)
+            {
+                director.ResetForSeed(testSeeds[s], Faction.Blue, authoritativeSim: true);
+                GameManager.Instance.ConfigureMatch(MatchMode.OnlinePvPHost, Faction.Blue);
+                GameManager.Instance.StartNewGame();
+                yield return null;
+
+                Vector2Int blueHome = director.Territory.WorldToZone(director.World.BlueTownHallPos);
+                Vector2Int redHome = director.Territory.WorldToZone(director.World.RedTownHallPos);
+                Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.PathfinderLodge, blueHome, out Vector3 blueSpot), "Need Blue lodge spot");
+                Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.PathfinderLodge, redHome, out Vector3 redSpot), "Need Red lodge spot");
+
+                BuildingInstance blueLodge = PlaceAndComplete(director, Faction.Blue, BuildingType.PathfinderLodge, blueSpot);
+                BuildingInstance redLodge = PlaceAndComplete(director, Faction.Red, BuildingType.PathfinderLodge, redSpot);
+
+                SettlerUnit blueScout = FindScout(director, Faction.Blue);
+                SettlerUnit redScout = FindScout(director, Faction.Red);
+                Assert.IsNotNull(blueScout);
+                Assert.IsNotNull(redScout);
+
+                // Also spawn a replica Pathfinder for Red (simulating Client receiving Host sync)
+                SettlerUnit redReplica = director.SpawnNetworkReplicaUnit(
+                    9991, UnitType.Pathfinder, Faction.Red, GathererRole.Woodcutter,
+                    redScout.transform.position, redScout.transform.eulerAngles.y);
+
+                var blueLogs = new List<string>();
+                var redLogs = new List<string>();
+                bool blueSawWalk = false, redSawWalk = false;
+                bool blueSawInvestigate = false, redSawInvestigate = false;
+                float blueMaxTravelFromLodge = 0f, redMaxTravelFromLodge = 0f;
+                int blueFarReveals = 0, redFarReveals = 0;
+                UnitActionAnim replicaSawAnim = UnitActionAnim.Idle;
+                float replicaMaxDist = 0f;
+
+                System.Action<Faction, Vector2Int> onRevealed = (faction, revealedZone) =>
+                {
+                    SettlerUnit sc = faction == Faction.Blue ? blueScout : redScout;
+                    float distToTargetBorder = director.World.Topology.GetDistanceToZoneBorder(revealedZone, sc.transform.position);
+                    int count = director.Fog.GetExploredCount(faction);
+                    Vector2Int scZone = director.Territory.WorldToZone(sc.transform.position);
+                    string entry = $"R#{count}({revealedZone.x},{revealedZone.y}) scZ=({scZone.x},{scZone.y}) borderD={distToTargetBorder:F1}m target={sc.CurrentMoveTarget}";
+                    if (faction == Faction.Blue)
+                    {
+                        blueLogs.Add(entry);
+                        if (distToTargetBorder > 9.0f) blueFarReveals++;
+                    }
+                    else
+                    {
+                        redLogs.Add(entry);
+                        if (distToTargetBorder > 9.0f) redFarReveals++;
+                    }
+                };
+                director.Fog.OnZoneRevealed += onRevealed;
+
+                float prevScale = Time.timeScale;
+                Time.timeScale = 8f;
+                try
+                {
+                    float startTime = Time.time;
+                    while ((Time.time - startTime) < 140f &&
+                           (director.Fog.GetExploredCount(Faction.Blue) < 7 || director.Fog.GetExploredCount(Faction.Red) < 7))
+                    {
+                        yield return new WaitForSeconds(0.4f);
+
+                        if (blueScout.CurrentActionAnim == UnitActionAnim.Walk) blueSawWalk = true;
+                        if (redScout.CurrentActionAnim == UnitActionAnim.Walk) redSawWalk = true;
+                        if (blueScout.CurrentActionAnim == UnitActionAnim.ScoutInvestigate) blueSawInvestigate = true;
+                        if (redScout.CurrentActionAnim == UnitActionAnim.ScoutInvestigate) redSawInvestigate = true;
+
+                        blueMaxTravelFromLodge = Mathf.Max(blueMaxTravelFromLodge, Vector3.Distance(blueScout.transform.position, blueLodge.transform.position));
+                        redMaxTravelFromLodge = Mathf.Max(redMaxTravelFromLodge, Vector3.Distance(redScout.transform.position, redLodge.transform.position));
+
+                        redReplica.ApplyNetworkState(
+                            redScout.transform.position,
+                            redScout.transform.eulerAngles.y,
+                            redScout.CurrentActionAnim,
+                            redScout.CarriedResource,
+                            1f);
+                        if (redReplica.CurrentActionAnim == UnitActionAnim.ScoutInvestigate) replicaSawAnim = UnitActionAnim.ScoutInvestigate;
+                        replicaMaxDist = Mathf.Max(replicaMaxDist, Vector3.Distance(redReplica.transform.position, redLodge.transform.position));
+                    }
+                }
+                finally
+                {
+                    director.Fog.OnZoneRevealed -= onRevealed;
+                    Time.timeScale = prevScale;
+                }
+
+                int blueExplored = director.Fog.GetExploredCount(Faction.Blue);
+                int redExplored = director.Fog.GetExploredCount(Faction.Red);
+
+                Assert.GreaterOrEqual(blueExplored, 6, $"Seed {testSeeds[s]}: Blue scout should reveal multiple adjacent zones");
+                Assert.GreaterOrEqual(redExplored, 6, $"Seed {testSeeds[s]}: Red scout should reveal multiple adjacent zones");
+                Assert.IsTrue(blueSawWalk && blueSawInvestigate, "Blue scout must both walk and perform ScoutInvestigate");
+                Assert.IsTrue(redSawWalk && redSawInvestigate, "Red scout must both walk and perform ScoutInvestigate");
+                Assert.Greater(blueMaxTravelFromLodge, 7.5f, "Blue scout must walk away from lodge to border vantage points");
+                Assert.Greater(redMaxTravelFromLodge, 7.5f, "Red scout must walk away from lodge to border vantage points");
+                Assert.AreEqual(0, blueFarReveals, $"Seed {testSeeds[s]}: Blue scout revealed zone(s) while far from target border: {string.Join(" ; ", blueLogs)}");
+                Assert.AreEqual(0, redFarReveals, $"Seed {testSeeds[s]}: Red scout revealed zone(s) while far from target border: {string.Join(" ; ", redLogs)}");
+                Assert.Greater(replicaMaxDist, 7.5f, "Replicated scout must track scout walking to borders");
+                Assert.AreEqual(UnitActionAnim.ScoutInvestigate, replicaSawAnim, "Replicated scout must receive ScoutInvestigate anim");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator BarracksTrainingSync_ShowsOwnProgressOnReplica_AndHidesEnemyProgressOnInspect()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var placement = Object.FindAnyObjectByType<BuildPlacementController>();
+            var cam = Camera.main;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(placement);
+            Assert.IsNotNull(cam);
+
+            // 1. Client (Red) perspective with a replicated training Red Barracks
+            director.ResetForSeed(1229760989, Faction.Red, authoritativeSim: false);
+            GameManager.Instance.ConfigureMatch(MatchMode.OnlinePvPClient, Faction.Red);
+            GameManager.Instance.StartNewGame();
+            yield return new WaitForSecondsRealtime(0.45f);
+            SunnySettlers.UI.GameShellUI.Instance?.ApplyStateImmediate(GameState.Playing);
+            placement.SelectBuilding(null);
+            placement.SetDemolishMode(false);
+
+            Vector2Int redHome = director.Territory.WorldToZone(director.World.RedTownHallPos);
+            Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.Barracks, redHome, out Vector3 barracksSpot));
+            barracksSpot.y = director.World.SampleBuildingBaseHeight(barracksSpot.x, barracksSpot.z, GameConfig.GetSpec(BuildingType.Barracks).FootprintRadius);
+
+            BuildingInstance redReplicaBarracks = director.SpawnNetworkReplicaBuilding(
+                501, BuildingType.Barracks, Faction.Red, BuildingState.Complete, barracksSpot, 0f);
+            redReplicaBarracks.ApplyNetworkState(
+                BuildingState.Complete, 1f, redReplicaBarracks.MaxHp, redReplicaBarracks.MaxHp,
+                0, 0, BuildingAlertKind.None, true, 0.50f);
+
+            string topBarStatus = director.GetArmyGrowthStatusText(Faction.Red);
+            Assert.IsTrue(topBarStatus.Contains("Training 50%"), $"Client top bar must show 50% training progress, got '{topBarStatus}'");
+
+            var camCtrl = cam.GetComponent<DioramaCameraController>();
+            Assert.IsNotNull(camCtrl);
+            camCtrl.FocusOn(barracksSpot, 18f, 32f, 40f);
+            yield return null;
+
+            Vector3 screenPt = cam.WorldToScreenPoint(barracksSpot + Vector3.up * 1.1f);
+            placement.SetPointerOverride(new Vector2(screenPt.x, screenPt.y));
+            yield return null;
+
+            Assert.IsTrue(placement.HasWorldInspect, "Hovering own Barracks should populate inspect tooltip");
+            Assert.IsTrue(placement.InspectDetail.Contains("Training Soldier: 50%"), $"Own Barracks inspect should show 50%, got '{placement.InspectDetail}'");
+
+            // 2. Host (Blue) perspective inspecting Red's training Barracks -> must NOT leak training %
+            director.SetLocalFaction(Faction.Blue);
+            director.Fog.RevealZone(Faction.Blue, redHome);
+            yield return null;
+
+            placement.SetPointerOverride(new Vector2(screenPt.x, screenPt.y));
+            yield return null;
+            placement.SetPointerOverride(null);
+
+            Assert.IsTrue(placement.HasWorldInspect, "Hovering explored enemy Barracks should still show basic public inspect");
+            Assert.IsFalse(placement.InspectDetail.Contains("%"), $"Enemy Barracks inspect must NOT leak training percentage: '{placement.InspectDetail}'");
+            Assert.IsFalse(placement.InspectDetail.Contains("Training"), $"Enemy Barracks inspect must NOT leak training status: '{placement.InspectDetail}'");
+            Assert.IsFalse(placement.InspectDetail.Contains("Waiting"), $"Enemy Barracks inspect must NOT leak waiting status: '{placement.InspectDetail}'");
+        }
+
+        private static SettlerUnit FindScout(SettlementDirector director, Faction faction)
+        {
+            for (int i = 0; i < director.Units.Count; i++)
+            {
+                SettlerUnit u = director.Units[i];
+                if (u != null && u.Owner == faction && u.Type == UnitType.Pathfinder) return u;
+            }
+            return null;
+        }
+
         private static void ClaimZoneChainForBlue(SettlementDirector director, Vector2Int start, Vector2Int targetZone)
         {
             List<Vector2Int> chain = FindZonePath(director.World.Topology, start, targetZone);
