@@ -81,5 +81,19 @@ namespace SunnySettlers.Core
             }
             OnChanged?.Invoke(Owner);
         }
+
+        public void ApplyNetworkState(int wood, int stone, int food, int reservedWood, int reservedStone)
+        {
+            if (Wood == wood && Stone == stone && Food == food && ReservedWood == reservedWood && ReservedStone == reservedStone)
+            {
+                return;
+            }
+            Wood = wood;
+            Stone = stone;
+            Food = food;
+            ReservedWood = reservedWood;
+            ReservedStone = reservedStone;
+            OnChanged?.Invoke(Owner);
+        }
     }
 }

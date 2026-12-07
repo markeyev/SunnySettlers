@@ -17,6 +17,10 @@ namespace SunnySettlers.Core
     {
         public static GameManager Instance { get; private set; }
 
+        public System.Action OnNetworkPauseToggleRequested;
+        public System.Action OnMatchExitCleanup;
+        public System.Action<bool> OnMatchEndedCallback;
+
         public GameState State { get; private set; } = GameState.Title;
         public MatchMode CurrentMatchMode { get; private set; } = MatchMode.SinglePlayerVsAI;
         public Faction LocalFaction { get; private set; } = Faction.Blue;
@@ -68,6 +72,20 @@ namespace SunnySettlers.Core
             }
         }
 
+        public void SetMatchElapsedFromNetwork(float elapsed)
+        {
+            MatchElapsedSeconds = elapsed;
+        }
+
+        public void ApplyNetworkPause(bool paused)
+        {
+            GameState target = paused ? GameState.Paused : GameState.Playing;
+            State = target;
+            Time.timeScale = paused ? 0f : SpeedMultiplier;
+            ToyAudioManager.Instance?.SetPausedDuck(paused);
+            GameShellUI.Instance?.ApplyStateImmediate(target);
+        }
+
         public void StartNewGame()
         {
             MatchElapsedSeconds = 0f;
@@ -81,6 +99,11 @@ namespace SunnySettlers.Core
 
         public void TogglePause()
         {
+            if (IsOnlinePvP && OnNetworkPauseToggleRequested != null)
+            {
+                OnNetworkPauseToggleRequested.Invoke();
+                return;
+            }
             if (State == GameState.Playing)
             {
                 State = GameState.Paused;
@@ -132,10 +155,12 @@ namespace SunnySettlers.Core
                 ToyAudioManager.Instance?.PlayDefeatHorn();
             }
             GameShellUI.Instance?.SyncState(State, playerWon);
+            OnMatchEndedCallback?.Invoke(playerWon);
         }
 
         public void RestartMatch()
         {
+            OnMatchExitCleanup?.Invoke();
             Time.timeScale = 1f;
             Palette.ClearCaches();
             ToyTerrainMeshFactory.ClearCache();
@@ -147,6 +172,7 @@ namespace SunnySettlers.Core
 
         public void ReturnToTitle()
         {
+            OnMatchExitCleanup?.Invoke();
             Time.timeScale = 1f;
             Palette.ClearCaches();
             ToyTerrainMeshFactory.ClearCache();

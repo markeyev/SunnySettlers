@@ -29,12 +29,20 @@ namespace SunnySettlers.Gameplay
         public float ForageCooldown => _forageCooldown;
         public ResourceType? ForagedResource => _foragedResource;
         public Vector3 CurrentMoveTarget => _moveTarget;
+        public int NetworkId { get; set; }
+        public bool IsNetworkReplica { get; set; }
+        public ResourceType? CarriedResource => _carryingResource ?? _foragedResource;
+        public UnitActionAnim CurrentActionAnim => _anim != null ? _anim.CurrentAnim : UnitActionAnim.Idle;
 
         private bool _isAssaultAttacker;
         private ToyUnitRig _rig;
         private ToyUnitAnimator _anim;
         private SettlementDirector _director;
         private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
+        private Vector3 _netTargetPos;
+        private float _netTargetYaw;
+        private bool _hasNetTarget;
+        private ResourceType? _lastReplicaCarried;
 
         private enum SubPhase
         {
@@ -165,6 +173,42 @@ namespace SunnySettlers.Gameplay
             }
         }
 
+        public void ApplyNetworkState(Vector3 pos, float yaw, UnitActionAnim anim, ResourceType? carried, float hpRatio)
+        {
+            _netTargetPos = pos;
+            _netTargetYaw = yaw;
+            if (!_hasNetTarget)
+            {
+                transform.position = pos;
+                transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                _hasNetTarget = true;
+            }
+
+            Health = MaxHealth * Mathf.Clamp01(hpRatio);
+            if (anim == UnitActionAnim.Die && IsAlive)
+            {
+                IsAlive = false;
+            }
+            else if (anim != UnitActionAnim.Die && !IsAlive)
+            {
+                IsAlive = true;
+            }
+
+            if (_anim != null)
+            {
+                _anim.SetAction(anim);
+            }
+
+            if (carried != _lastReplicaCarried)
+            {
+                _lastReplicaCarried = carried;
+                if (_rig != null)
+                {
+                    ToyUnitFactory.SetCarriedVisual(_rig, carried, Type);
+                }
+            }
+        }
+
         private void Die()
         {
             if (!IsAlive) return;
@@ -189,8 +233,28 @@ namespace SunnySettlers.Gameplay
 
         private void Update()
         {
-            if (!IsAlive || _director == null) return;
+            if (_director == null) return;
             float dt = Time.deltaTime;
+
+            if (IsNetworkReplica)
+            {
+                if (_hasNetTarget)
+                {
+                    float dist = Vector3.Distance(transform.position, _netTargetPos);
+                    if (dist > 8f)
+                    {
+                        transform.position = _netTargetPos;
+                    }
+                    else
+                    {
+                        transform.position = Vector3.Lerp(transform.position, _netTargetPos, Mathf.Clamp01(dt * 12f));
+                    }
+                    transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.Euler(0f, _netTargetYaw, 0f), Mathf.Clamp01(dt * 12f));
+                }
+                return;
+            }
+
+            if (!IsAlive) return;
             _attackCooldown = Mathf.Max(0f, _attackCooldown - dt);
 
             switch (Type)

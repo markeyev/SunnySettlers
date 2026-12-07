@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using SunnySettlers.Audio;
 using SunnySettlers.Core;
 using SunnySettlers.Gameplay;
+using SunnySettlers.Networking;
 
 namespace SunnySettlers.UI
 {
@@ -23,6 +24,13 @@ namespace SunnySettlers.UI
         private GameObject _hudPanel;
         private GameObject _pausePanel;
         private GameObject _endPanel;
+        private GameObject _pvpLobbyPanel;
+        private GameObject _pvpHostSection;
+        private GameObject _pvpJoinSection;
+        private TextMeshProUGUI _pvpHeadingText;
+        private TextMeshProUGUI _pvpCodeText;
+        private TextMeshProUGUI _pvpStatusText;
+        private TMP_InputField _pvpJoinInput;
         private Image _fadeOverlay;
 
         private TextMeshProUGUI _titlePromptText;
@@ -98,10 +106,18 @@ namespace SunnySettlers.UI
 
             CreateCanvas(uiCamera);
             BuildTitleScreen();
+            BuildPvPLobbyOverlay();
             BuildPlayingHud();
             BuildPauseOverlay();
             BuildEndOverlay();
             BuildFadeScrim();
+            HookPvPSessionEvents();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            UnhookPvPSessionEvents();
         }
 
         public void SyncState(GameState state, bool playerWon = false)
@@ -113,6 +129,10 @@ namespace SunnySettlers.UI
         public void ApplyStateImmediate(GameState state, bool playerWon = false)
         {
             _titlePanel.SetActive(state == GameState.Title);
+            if (state != GameState.Title && _pvpLobbyPanel != null)
+            {
+                _pvpLobbyPanel.SetActive(false);
+            }
             _hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
             _pausePanel.SetActive(state == GameState.Paused);
             _endPanel.SetActive(state == GameState.Victory || state == GameState.Defeat);
@@ -189,18 +209,187 @@ namespace SunnySettlers.UI
 
             CreateText(titleCard.transform, "Subtitle", "HANDCRAFTED TOY-DIORAMA KINGDOM SKIRMISH", 17, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -36f), new Vector2(600f, 32f));
 
-            var playBtn = CreateButton(_titlePanel.transform, "PlayButton", "PLAY SKIRMISH", new Vector2(0.5f, 0.22f), new Vector2(280f, 58f), Palette.ValidMint, Palette.UiTextLight, 23, () =>
+            var playBtn = CreateButton(_titlePanel.transform, "PlayButton", "PLAY VS AI", new Vector2(0.5f, 0.28f), new Vector2(280f, 54f), Palette.ValidMint, Palette.UiTextLight, 22, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.ConfigureMatch(MatchMode.SinglePlayerVsAI, Faction.Blue);
                 GameManager.Instance?.StartNewGame();
             });
             _titlePromptText = playBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-            CreateButton(_titlePanel.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.11f), new Vector2(220f, 42f), Palette.UiWoodPanel, Palette.UiParchment, 15, () =>
+            var hostBtn = CreateButton(_titlePanel.transform, "HostPvpButton", "HOST 1v1 PVP", new Vector2(0.5f, 0.19f), new Vector2(210f, 46f), Palette.TeamBlue, Palette.UiTextLight, 17, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                OpenPvPLobby(isHost: true);
+            });
+            hostBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-114f, 0f);
+
+            var joinBtn = CreateButton(_titlePanel.transform, "JoinPvpButton", "JOIN 1v1 PVP", new Vector2(0.5f, 0.19f), new Vector2(210f, 46f), Palette.AccentGold, Palette.UiTextDark, 17, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                OpenPvPLobby(isHost: false);
+            });
+            joinBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(114f, 0f);
+
+            CreateButton(_titlePanel.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.09f), new Vector2(220f, 40f), Palette.UiWoodPanel, Palette.UiParchment, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.QuitGame();
             });
+        }
+
+        private void BuildPvPLobbyOverlay()
+        {
+            _pvpLobbyPanel = CreatePanel("PvPLobbyOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.72f));
+            var card = CreatePanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(520f, 340f), Vector2.zero, Palette.UiWoodPanel);
+            AddStyledBorder(card, Palette.AccentGold);
+
+            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "1v1 ONLINE PVP", 28, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 118f), new Vector2(460f, 44f));
+
+            // Host section
+            _pvpHostSection = CreateContainer("HostSection", card.transform, Vector2.zero, Vector2.one);
+            var codeBg = CreatePanel("CodeBox", _pvpHostSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(300f, 56f), new Vector2(-60f, 34f), Palette.ShadowSlate);
+            AddStyledBorder(codeBg, Palette.UiWoodBorder);
+            _pvpCodeText = CreateText(codeBg.transform, "RoomCode", "CREATING...", 26, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(280f, 46f));
+
+            var copyBtn = CreateButton(_pvpHostSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(104f, 56f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                string code = PvPSessionManager.Instance != null ? PvPSessionManager.Instance.CurrentJoinCode : "";
+                if (!string.IsNullOrEmpty(code))
+                {
+                    GUIUtility.systemCopyBuffer = code;
+                    ShowToast($"Copied code: {code}", false);
+                }
+            });
+            copyBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(154f, 34f);
+
+            // Join section
+            _pvpJoinSection = CreateContainer("JoinSection", card.transform, Vector2.zero, Vector2.one);
+            var inputBg = CreatePanel("JoinCodeInput", _pvpJoinSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(280f, 52f), new Vector2(-68f, 34f), Palette.UiParchment);
+            AddStyledBorder(inputBg, Palette.UiTextDark);
+
+            var textArea = CreateContainer("TextArea", inputBg.transform, Vector2.zero, Vector2.one);
+            var taRect = textArea.GetComponent<RectTransform>();
+            taRect.offsetMin = new Vector2(12f, 6f);
+            taRect.offsetMax = new Vector2(-12f, -6f);
+            textArea.AddComponent<RectMask2D>();
+
+            var placeholder = CreateText(textArea.transform, "Placeholder", "ENTER ROOM CODE", 18, new Color(0.45f, 0.40f, 0.34f, 0.85f), TextAlignmentOptions.Center, Vector2.zero, new Vector2(256f, 40f));
+            var inputText = CreateText(textArea.transform, "Text", "", 22, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, new Vector2(256f, 40f));
+
+            _pvpJoinInput = inputBg.AddComponent<TMP_InputField>();
+            _pvpJoinInput.textViewport = taRect;
+            _pvpJoinInput.textComponent = inputText;
+            _pvpJoinInput.placeholder = placeholder;
+            _pvpJoinInput.characterLimit = 10;
+            _pvpJoinInput.characterValidation = TMP_InputField.CharacterValidation.Alphanumeric;
+
+            var joinGoBtn = CreateButton(_pvpJoinSection.transform, "ConfirmJoinBtn", "JOIN", new Vector2(0.5f, 0.5f), new Vector2(118f, 52f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                if (_pvpJoinInput != null)
+                {
+                    PvPSessionManager.Instance?.StartJoinRelayFromUI(_pvpJoinInput.text);
+                }
+            });
+            joinGoBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(142f, 34f);
+
+            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Waiting...", 15, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -46f), new Vector2(460f, 58f));
+
+            var cancelBtn = CreateButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(220f, 44f), Palette.RoofTerracotta, Palette.UiTextLight, 16, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                PvPSessionManager.Instance?.ShutdownImmediate();
+                _pvpLobbyPanel.SetActive(false);
+            });
+            cancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -120f);
+
+            _pvpLobbyPanel.SetActive(false);
+        }
+
+        private void OpenPvPLobby(bool isHost)
+        {
+            if (_pvpLobbyPanel == null) return;
+            _pvpLobbyPanel.SetActive(true);
+            _pvpHostSection?.SetActive(isHost);
+            _pvpJoinSection?.SetActive(!isHost);
+
+            if (isHost)
+            {
+                if (_pvpHeadingText != null) _pvpHeadingText.text = "HOST 1v1 PVP (BLUE)";
+                if (_pvpCodeText != null) _pvpCodeText.text = "CREATING...";
+                if (_pvpStatusText != null)
+                {
+                    _pvpStatusText.color = Palette.UiParchment;
+                    _pvpStatusText.text = "Signing in and allocating Relay room...";
+                }
+                PvPSessionManager.Instance?.StartHostRelayFromUI();
+            }
+            else
+            {
+                if (_pvpHeadingText != null) _pvpHeadingText.text = "JOIN 1v1 PVP (RED)";
+                if (_pvpJoinInput != null)
+                {
+                    _pvpJoinInput.text = "";
+                    _pvpJoinInput.ActivateInputField();
+                }
+                if (_pvpStatusText != null)
+                {
+                    _pvpStatusText.color = Palette.UiParchment;
+                    _pvpStatusText.text = "Enter your friend's room code and click JOIN.";
+                }
+            }
+        }
+
+        private void HookPvPSessionEvents()
+        {
+            var mgr = PvPSessionManager.Instance;
+            if (mgr == null) return;
+            mgr.OnLobbyStatusChanged += HandleLobbyStatus;
+            mgr.OnJoinCodeReady += HandleLobbyCodeReady;
+            mgr.OnLobbyError += HandleLobbyError;
+            mgr.OnSessionClosed += HandleSessionClosed;
+        }
+
+        private void UnhookPvPSessionEvents()
+        {
+            var mgr = PvPSessionManager.Instance;
+            if (mgr == null) return;
+            mgr.OnLobbyStatusChanged -= HandleLobbyStatus;
+            mgr.OnJoinCodeReady -= HandleLobbyCodeReady;
+            mgr.OnLobbyError -= HandleLobbyError;
+            mgr.OnSessionClosed -= HandleSessionClosed;
+        }
+
+        private void HandleLobbyStatus(string msg)
+        {
+            if (_pvpStatusText == null) return;
+            _pvpStatusText.color = Palette.UiParchment;
+            _pvpStatusText.text = msg;
+        }
+
+        private void HandleLobbyCodeReady(string code)
+        {
+            if (_pvpCodeText != null)
+            {
+                _pvpCodeText.text = string.IsNullOrEmpty(code) ? "---" : code;
+            }
+        }
+
+        private void HandleLobbyError(string err)
+        {
+            if (_pvpStatusText != null)
+            {
+                _pvpStatusText.color = Palette.AlertCoral;
+                _pvpStatusText.text = err;
+            }
+            ShowToast(err, true);
+        }
+
+        private void HandleSessionClosed(string reason)
+        {
+            ShowToast(reason, true);
         }
 
         private void BuildPlayingHud()

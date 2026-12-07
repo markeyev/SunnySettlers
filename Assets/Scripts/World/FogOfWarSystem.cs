@@ -55,6 +55,44 @@ namespace SunnySettlers.World
             BuildFogBlanketVisuals(viewerHome);
         }
 
+        public uint PackExploredBitmask(Faction faction)
+        {
+            uint mask = 0u;
+            int bit = 0;
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    if (IsZoneExplored(faction, new Vector2Int(x, z)))
+                    {
+                        mask |= (1u << bit);
+                    }
+                    bit++;
+                }
+            }
+            return mask;
+        }
+
+        public void ApplyExploredBitmask(Faction faction, uint mask)
+        {
+            int bit = 0;
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    if ((mask & (1u << bit)) != 0u)
+                    {
+                        Vector2Int zone = new Vector2Int(x, z);
+                        if (!IsZoneExplored(faction, zone))
+                        {
+                            RevealZone(faction, zone);
+                        }
+                    }
+                    bit++;
+                }
+            }
+        }
+
         public void SetViewerFaction(Faction viewerFaction)
         {
             Faction resolved = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
@@ -336,6 +374,30 @@ namespace SunnySettlers.World
 
         private void BuildFogBlanketVisuals(Vector2Int viewerHome)
         {
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    if (_dissipateCoroutines[x, z] != null)
+                    {
+                        StopCoroutine(_dissipateCoroutines[x, z]);
+                        _dissipateCoroutines[x, z] = null;
+                    }
+                    if (_zoneCloudMeshes[x, z] != null)
+                    {
+                        if (Application.isPlaying) Destroy(_zoneCloudMeshes[x, z]);
+                        else DestroyImmediate(_zoneCloudMeshes[x, z]);
+                        _zoneCloudMeshes[x, z] = null;
+                    }
+                }
+            }
+            if (_fogVisualRoot != null)
+            {
+                if (Application.isPlaying) Destroy(_fogVisualRoot.gameObject);
+                else DestroyImmediate(_fogVisualRoot.gameObject);
+                _fogVisualRoot = null;
+            }
+
             _fogVisualRoot = new GameObject("FogOfWarClouds").transform;
             _fogVisualRoot.SetParent(transform, false);
 

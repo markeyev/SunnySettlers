@@ -58,6 +58,13 @@ namespace SunnySettlers.World
 
         public void Initialize(DioramaWorldBuilder world = null)
         {
+            if (_borderVisualRoot != null)
+            {
+                ProceduralMeshCombiner.DestroyOwnedMeshes(_ownedBorderMeshes);
+                if (Application.isPlaying) Destroy(_borderVisualRoot.gameObject);
+                else DestroyImmediate(_borderVisualRoot.gameObject);
+                _borderVisualRoot = null;
+            }
             _world = world;
             _borderVisualRoot = new GameObject("TerritoryBorders").transform;
             _borderVisualRoot.SetParent(transform, false);

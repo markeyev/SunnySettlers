@@ -1,7 +1,10 @@
 using System;
+using System.Runtime.InteropServices;
 using NUnit.Framework;
 using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
+using SunnySettlers.Networking;
+using SunnySettlers.World;
 using UnityEngine;
 
 namespace SunnySettlers.Tests.EditMode
@@ -183,6 +186,42 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(GameConfig.GetStartingSoldiers(Faction.Blue), GameConfig.GetStartingSoldiers(Faction.Red));
             Assert.AreEqual(GameConfig.GetMaxSoldiers(Faction.Blue), GameConfig.GetMaxSoldiers(Faction.Red));
             Assert.AreEqual(GameConfig.GetSoldierTrainDuration(Faction.Blue), GameConfig.GetSoldierTrainDuration(Faction.Red), 1e-4f);
+        }
+
+        [Test]
+        public void PvPConfig_BudgetsAndSnapshotSize_MatchNetworkingDecisionRecord()
+        {
+            Assert.AreEqual(2, PvPConfig.MaxPlayers);
+            Assert.LessOrEqual(PvPConfig.MaxRelevantObjects, 160);
+            Assert.GreaterOrEqual(PvPConfig.UnitSnapshotRateHz, 10f);
+            Assert.LessOrEqual(PvPConfig.UnitSnapshotRateHz, 20f);
+            Assert.LessOrEqual(PvPConfig.TargetMaxBandwidthKBps, 40f);
+            Assert.LessOrEqual(Marshal.SizeOf<PvPEconomySnapshot>(), 64);
+        }
+
+        [Test]
+        public void FogOfWar_BitmaskPackUnpack_CoversAll25Zones()
+        {
+            var go = new GameObject("TempFogBitmaskTest");
+            try
+            {
+                var fog = go.AddComponent<FogOfWarSystem>();
+                fog.Initialize(null, null, Faction.Blue);
+                fog.RevealZone(Faction.Blue, new Vector2Int(2, 2));
+                fog.RevealZone(Faction.Blue, new Vector2Int(4, 4));
+
+                uint blueMask = fog.PackExploredBitmask(Faction.Blue);
+                Assert.AreNotEqual(0u, blueMask);
+
+                fog.ApplyExploredBitmask(Faction.Red, blueMask);
+                Assert.IsTrue(fog.IsZoneExplored(Faction.Red, new Vector2Int(0, 0)));
+                Assert.IsTrue(fog.IsZoneExplored(Faction.Red, new Vector2Int(2, 2)));
+                Assert.IsTrue(fog.IsZoneExplored(Faction.Red, new Vector2Int(4, 4)));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
     }
 }

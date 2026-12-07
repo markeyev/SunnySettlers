@@ -6,7 +6,12 @@
     "Unity.TextMeshPro",
     "Unity.RenderPipelines.Universal.Runtime",
     "Unity.RenderPipelines.Core.Runtime",
-    "UnityEngine.UI"
+    "UnityEngine.UI",
+    "Unity.Netcode.Runtime",
+    "Unity.Networking.Transport",
+    "Unity.Services.Multiplayer",
+    "Unity.Services.Core",
+    "Unity.Services.Authentication"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

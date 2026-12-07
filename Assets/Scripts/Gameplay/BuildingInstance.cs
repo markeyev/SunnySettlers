@@ -46,6 +46,8 @@ namespace SunnySettlers.Gameplay
         public BuildingAlertKind AlertKind { get; private set; } = BuildingAlertKind.None;
         public bool HasResourceAlert => AlertKind != BuildingAlertKind.None;
         public string ResourceAlertReason { get; private set; } = "";
+        public int NetworkId { get; set; }
+        public bool IsNetworkReplica { get; set; }
 
         private BuildingVisualRefs _visuals;
         private int _lastStageIndex = -1;
@@ -300,6 +302,7 @@ namespace SunnySettlers.Gameplay
             Vector3 start = transform.position + Vector3.up * (Type == BuildingType.TownHall ? 5.2f : 4.5f);
             Vector3 end = target.transform.position + Vector3.up * 0.85f;
             director.NotifyCombatEvent(target.transform.position);
+            director.NotifyArrowVisual(start, end);
             ToyAudioManager.Instance?.PlayBowTwang(start);
             ArrowProjectile.Spawn(start, end, 22f, () =>
             {
@@ -436,6 +439,46 @@ namespace SunnySettlers.Gameplay
                 if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(AlertKind == BuildingAlertKind.Exhausted);
                 if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(AlertKind == BuildingAlertKind.WaitingRespawn);
                 if (_hpBarRoot != null) _hpBarRoot.SetActive(CurrentHp < MaxHp && State == BuildingState.UnderDemolition);
+            }
+        }
+
+        public void ApplyNetworkState(
+            BuildingState state,
+            float buildProgress,
+            float currentHp,
+            float maxHp,
+            int deliveredWood,
+            int deliveredStone,
+            BuildingAlertKind alertKind)
+        {
+            bool stateChanged = state != State || Mathf.Abs(buildProgress - BuildProgress) > 0.04f;
+            DeliveredWood = deliveredWood;
+            DeliveredStone = deliveredStone;
+            BuildProgress = buildProgress;
+            MaxHp = Mathf.Max(1f, maxHp);
+            CurrentHp = Mathf.Clamp(currentHp, 0f, MaxHp);
+            State = state;
+
+            if (stateChanged)
+            {
+                RefreshStageVisuals(true);
+            }
+
+            if (State == BuildingState.UnderDemolition || (State != BuildingState.Complete && CurrentHp < MaxHp))
+            {
+                UpdateHpBarVisual();
+            }
+            else if (_hpBarRoot != null)
+            {
+                _hpBarRoot.SetActive(false);
+            }
+
+            if (alertKind != AlertKind)
+            {
+                string reason = alertKind == BuildingAlertKind.Exhausted
+                    ? "Resource exhausted"
+                    : (alertKind == BuildingAlertKind.WaitingRespawn ? "Waiting for regrowth" : "");
+                SetResourceAlert(alertKind, reason);
             }
         }
 

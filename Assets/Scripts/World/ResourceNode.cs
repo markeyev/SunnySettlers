@@ -15,6 +15,7 @@ namespace SunnySettlers.World
         public int RemainingAmount { get; private set; }
         public int MaxAmount => _maxAmount;
         public bool IsAvailable => RemainingAmount > 0 && !_isFelling;
+        public bool IsNetworkReplica { get; set; }
 
         private int _maxAmount;
         private Transform _visualRoot;
@@ -236,6 +237,71 @@ namespace SunnySettlers.World
             return true;
         }
 
+        public void ApplyNetworkAmount(int amount)
+        {
+            int clamped = Mathf.Clamp(amount, 0, _maxAmount);
+            if (clamped == RemainingAmount && !(clamped > 0 && _isFelling)) return;
+
+            if (Type == ResourceType.Stone)
+            {
+                int prev = RemainingAmount;
+                RemainingAmount = clamped;
+                if (_rockChunks != null && _rockChunks.Length > 0)
+                {
+                    float frac = (float)RemainingAmount / Mathf.Max(1, _maxAmount);
+                    int visibleChunks = RemainingAmount <= 0 ? 0 : Mathf.Clamp(Mathf.CeilToInt(frac * _rockChunks.Length), 1, _rockChunks.Length);
+                    for (int i = 0; i < _rockChunks.Length; i++)
+                    {
+                        if (_rockChunks[i] != null)
+                        {
+                            bool shouldShow = i < visibleChunks;
+                            if (_rockChunks[i].gameObject.activeSelf && !shouldShow)
+                            {
+                                FloatingFeedback.SpawnBurst(_rockChunks[i].position + Vector3.up * 0.25f, Palette.StoneLight, 8, 2.9f, 0.14f);
+                            }
+                            _rockChunks[i].gameObject.SetActive(shouldShow);
+                        }
+                    }
+                }
+                if (prev > 0 && RemainingAmount <= 0)
+                {
+                    ToyAudioManager.Instance?.PlayStoneCrumble(transform.position);
+                    FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, "Stone Depleted!", Palette.StoneLight, 0.9f);
+                }
+                return;
+            }
+
+            if (clamped <= 0 && RemainingAmount > 0)
+            {
+                RemainingAmount = 0;
+                if (gameObject.activeInHierarchy && !_isFelling)
+                {
+                    StartCoroutine(FellTreeRoutine());
+                }
+                else if (_visualRoot != null)
+                {
+                    _visualRoot.gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            if (clamped > 0 && RemainingAmount <= 0)
+            {
+                RemainingAmount = clamped;
+                _isFelling = false;
+                _regrowTimer = 0f;
+                if (_visualRoot != null)
+                {
+                    _visualRoot.gameObject.SetActive(true);
+                    _visualRoot.localRotation = Quaternion.identity;
+                    _visualRoot.localScale = _baseScale;
+                }
+                return;
+            }
+
+            RemainingAmount = clamped;
+        }
+
         private void Update()
         {
             if (Type == ResourceType.Wood && RemainingAmount > 0 && !_isFelling && !_isWobbling && _visualRoot != null)
@@ -244,6 +310,8 @@ namespace SunnySettlers.World
                 float swayZ = Mathf.Cos(Time.time * 0.92f + _windPhase * 1.3f) * 0.9f;
                 _visualRoot.localRotation = Quaternion.Euler(swayX, 0f, swayZ);
             }
+
+            if (IsNetworkReplica) return;
 
             if (Type == ResourceType.Wood && RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f)
             {

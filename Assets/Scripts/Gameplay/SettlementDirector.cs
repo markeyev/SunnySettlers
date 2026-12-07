@@ -39,9 +39,12 @@ namespace SunnySettlers.Gameplay
         public int ActiveFighterCount { get; private set; }
 
         public event Action<string, bool> OnStatusToast;
+        public event Action<Vector3, Vector3> OnArrowFiredVisual;
 
         private Transform _buildingsRoot;
         private Transform _unitsRoot;
+        private int _nextBuildingNetId = 1;
+        private int _nextUnitNetId = 1;
         private float _replenishTimer;
         private float _alertCheckTimer;
         private float _fogVisTimer;
@@ -102,6 +105,140 @@ namespace SunnySettlers.Gameplay
             Territory?.SetViewerFaction(LocalFaction);
             Territory?.Recalculate(Buildings, ActiveAssaults);
             RefreshFogVisibility();
+        }
+
+        public void NotifyArrowVisual(Vector3 start, Vector3 end)
+        {
+            OnArrowFiredVisual?.Invoke(start, end);
+        }
+
+        public BuildingInstance FindBuildingByNetworkId(int netId)
+        {
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                if (Buildings[i] != null && !Buildings[i].IsDestroyed && Buildings[i].NetworkId == netId)
+                {
+                    return Buildings[i];
+                }
+            }
+            return null;
+        }
+
+        public void SetArmyFedFromNetwork(bool blueFed, bool redFed)
+        {
+            _blueArmyFed = blueFed;
+            _redArmyFed = redFed;
+        }
+
+        public void ResetForSeed(int worldSeed, Faction localFaction, bool authoritativeSim)
+        {
+            for (int i = Buildings.Count - 1; i >= 0; i--)
+            {
+                if (Buildings[i] != null) Destroy(Buildings[i].gameObject);
+            }
+            Buildings.Clear();
+
+            for (int i = Units.Count - 1; i >= 0; i--)
+            {
+                if (Units[i] != null) Destroy(Units[i].gameObject);
+            }
+            Units.Clear();
+            ActiveAssaults.Clear();
+
+            _nextBuildingNetId = 1;
+            _nextUnitNetId = 1;
+            _matchEnded = false;
+            PlayerBuildingsBuilt = 0;
+            PlayerBattlesWon = 0;
+            PlayerAssaultsLost = 0;
+            _blueArmyFed = true;
+            _redArmyFed = true;
+            IsCombatActive = false;
+            ActiveFighterCount = 0;
+            _replenishTimer = 0f;
+            _alertCheckTimer = 0f;
+            _fogVisTimer = 0f;
+            _upkeepTimer = 0f;
+
+            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            IsAuthoritativeSimulation = authoritativeSim;
+
+            if (World != null)
+            {
+                World.BuildWorld(worldSeed);
+                if (!authoritativeSim)
+                {
+                    for (int i = 0; i < World.ResourceNodes.Count; i++)
+                    {
+                        if (World.ResourceNodes[i] != null) World.ResourceNodes[i].IsNetworkReplica = true;
+                    }
+                    for (int i = 0; i < World.Wildlife.Count; i++)
+                    {
+                        if (World.Wildlife[i] != null) World.Wildlife[i].IsNetworkReplica = true;
+                    }
+                }
+            }
+
+            if (Territory != null)
+            {
+                Territory.Initialize(World);
+                Territory.SetFogOfWar(Fog);
+                Territory.SetViewerFaction(LocalFaction);
+            }
+
+            if (Fog != null)
+            {
+                Fog.OnZoneRevealed -= HandleZoneRevealed;
+                Fog.Initialize(World, Territory, LocalFaction);
+                Fog.OnZoneRevealed += HandleZoneRevealed;
+            }
+
+            BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingBlueWood, GameConfig.StartingBlueStone, GameConfig.StartingBlueFood);
+            RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingRedWood, GameConfig.StartingRedStone, GameConfig.StartingRedFood);
+
+            if (authoritativeSim)
+            {
+                SetupStarterKingdom(Faction.Blue, World != null ? World.BlueTownHallPos : GameConfig.BlueTownHallPos);
+                SetupStarterKingdom(Faction.Red, World != null ? World.RedTownHallPos : GameConfig.RedTownHallPos);
+            }
+
+            Territory?.Recalculate(Buildings, ActiveAssaults);
+            RefreshFogVisibility();
+        }
+
+        public BuildingInstance SpawnNetworkReplicaBuilding(int netId, BuildingType type, Faction owner, BuildingState state, Vector3 pos, float yaw)
+        {
+            var go = new GameObject($"BldgNet_{owner}_{type}_{netId}");
+            go.transform.SetParent(_buildingsRoot, false);
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            var inst = go.AddComponent<BuildingInstance>();
+            inst.Initialize(type, owner, state, pos);
+            inst.NetworkId = netId;
+            inst.IsNetworkReplica = true;
+            inst.ZoneCoord = Territory != null ? Territory.WorldToZone(pos) : Vector2Int.zero;
+            if (Fog != null)
+            {
+                inst.SetFogVisible(owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, inst.ZoneCoord));
+            }
+            Buildings.Add(inst);
+            return inst;
+        }
+
+        public SettlerUnit SpawnNetworkReplicaUnit(int netId, UnitType type, Faction owner, GathererRole gatherRole, Vector3 pos, float yaw)
+        {
+            var go = new GameObject($"UnitNet_{owner}_{type}_{netId}");
+            go.transform.SetParent(_unitsRoot, false);
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            var unit = go.AddComponent<SettlerUnit>();
+            unit.Initialize(type, owner, pos, null, this, gatherRole);
+            unit.NetworkId = netId;
+            unit.IsNetworkReplica = true;
+            if (Fog != null)
+            {
+                unit.SetFogVisible(owner == LocalFaction || Fog.IsPositionExplored(LocalFaction, pos));
+            }
+            Units.Add(unit);
+            return unit;
         }
 
         private void HandleZoneRevealed(Faction faction, Vector2Int zone)
@@ -260,6 +397,7 @@ namespace SunnySettlers.Gameplay
                 ? Territory.GetBuildingRotationFacingZoneCenter(pos, zone)
                 : Quaternion.identity;
             var inst = go.AddComponent<BuildingInstance>();
+            inst.NetworkId = _nextBuildingNetId++;
             inst.Initialize(type, owner, state, pos);
             inst.ZoneCoord = zone;
             if (Fog != null)
@@ -276,6 +414,7 @@ namespace SunnySettlers.Gameplay
             var go = new GameObject($"Unit_{owner}_{type}_{Units.Count}");
             go.transform.SetParent(_unitsRoot, false);
             var unit = go.AddComponent<SettlerUnit>();
+            unit.NetworkId = _nextUnitNetId++;
             unit.Initialize(type, owner, pos, home, this, gatherRole);
             if (Fog != null)
             {

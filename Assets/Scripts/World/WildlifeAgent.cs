@@ -18,6 +18,11 @@ namespace SunnySettlers.World
         public bool IsAlive { get; private set; } = true;
         public bool HasMeatPickup { get; private set; }
         public Vector2Int HomeZone { get; private set; }
+        public bool IsNetworkReplica { get; set; }
+
+        private Vector3 _netTargetPos;
+        private float _netTargetYaw;
+        private bool _hasNetTarget;
 
         private Vector3 _homeOrigin;
         private Vector3 _targetPos;
@@ -217,6 +222,47 @@ namespace SunnySettlers.World
             float dt = Time.deltaTime;
             _phase += dt;
 
+            if (IsNetworkReplica)
+            {
+                if (_earL != null && _earR != null && IsAlive)
+                {
+                    float flick = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_phase * 1.9f)), 8f) * 16f;
+                    _earL.localRotation = Quaternion.Euler(-18f, -22f + flick, 36f);
+                    _earR.localRotation = Quaternion.Euler(-18f, 22f - flick * 0.6f, -36f);
+                }
+
+                if (IsAlive && _hasNetTarget)
+                {
+                    float dist = Vector3.Distance(transform.position, _netTargetPos);
+                    if (dist > 8f)
+                    {
+                        transform.position = _netTargetPos;
+                    }
+                    else
+                    {
+                        transform.position = Vector3.Lerp(transform.position, _netTargetPos, Mathf.Clamp01(dt * 8f));
+                    }
+                    transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.Euler(0f, _netTargetYaw, 0f), Mathf.Clamp01(dt * 8f));
+
+                    bool moving = dist > 0.15f;
+                    if (moving)
+                    {
+                        float repStride = Mathf.Sin(_phase * 8f) * 26f;
+                        _legFL.localRotation = Quaternion.Euler(repStride, 0f, 0f);
+                        _legBR.localRotation = Quaternion.Euler(repStride, 0f, 0f);
+                        _legFR.localRotation = Quaternion.Euler(-repStride, 0f, 0f);
+                        _legBL.localRotation = Quaternion.Euler(-repStride, 0f, 0f);
+                        _bodyPivot.localPosition = new Vector3(0f, BodyStandY + Mathf.Abs(Mathf.Sin(_phase * 8f)) * 0.04f, 0f);
+                    }
+                    else
+                    {
+                        ResetLegs(dt);
+                        _bodyPivot.localPosition = new Vector3(0f, BodyStandY + Mathf.Sin(_phase * 2f) * 0.012f, 0f);
+                    }
+                }
+                return;
+            }
+
             if (!IsAlive)
             {
                 _respawnTimer -= dt;
@@ -344,6 +390,40 @@ namespace SunnySettlers.World
                 _bodyPivot.localPosition = new Vector3(0f, BodyStandY, 0f);
             }
             PickNextWanderTarget();
+        }
+
+        public void ApplyNetworkState(Vector3 pos, float yaw, bool alive, bool hasMeat)
+        {
+            if (IsAlive && !alive)
+            {
+                if (_bodyPivot != null)
+                {
+                    _bodyPivot.localRotation = Quaternion.Euler(0f, 0f, 86f);
+                    _bodyPivot.localPosition = new Vector3(0f, 0.22f, 0f);
+                }
+            }
+            else if (!IsAlive && alive)
+            {
+                if (_bodyPivot != null)
+                {
+                    _bodyPivot.localRotation = Quaternion.identity;
+                    _bodyPivot.localPosition = new Vector3(0f, BodyStandY, 0f);
+                }
+            }
+
+            IsAlive = alive;
+            HasMeatPickup = hasMeat;
+            if (_deerVisual != null) _deerVisual.SetActive(alive);
+            if (_meatBundle != null) _meatBundle.SetActive(!alive && hasMeat);
+
+            _netTargetPos = pos;
+            _netTargetYaw = yaw;
+            if (!_hasNetTarget)
+            {
+                transform.position = pos;
+                transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                _hasNetTarget = true;
+            }
         }
 
         private static class Wildlife
