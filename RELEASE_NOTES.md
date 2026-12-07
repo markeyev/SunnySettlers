@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.23.0 (2026-12-07)
+### Online 1v1 PvP via Host / Join by Code
+- **Online 1v1 PvP (`PvPSessionManager.cs`, `PvPNetworkController.cs`, `PvPNetworkTypes.cs`, `GameShellUI.cs`)**:
+  - Private 1v1 online matches powered by Unity Netcode for GameObjects (`2.14.0`) + Unity Multiplayer Services Relay (`2.5.1`).
+  - Host plays **Blue** (authoritative simulation) and shares a **6-character Relay room code**; joining friend plays **Red** across Windows and macOS without port forwarding.
+- **Faction-Decoupled Gameplay & PvP Match Rules (`GameManager.cs`, `FogOfWarSystem.cs`, `TerritorySystem.cs`, `DioramaCameraController.cs`, `SettlementDirector.cs`, `BuildPlacementController.cs`)**:
+  - Independent per-player camera focus, Fog of War, territory borders, economy HUD, and victory/defeat feedback for both Blue and Red.
+  - PvP match speed is locked to **`1x`** with mutual pause/resume (`Esc` / Pause button) and clean disconnect/teardown handling.
+- **Map Generation Fix (`DioramaWorldBuilder.cs`)**:
+  - Fixed Heartland starter-tree placement angle retry loop so starter zones reliably spawn trees on all seeds.
+- **Networking Verification & Tests (`NETWORKING.md`, `EconomyAndConfigTests.cs`)**:
+  - Added networking architecture/budget spec (`NETWORKING.md`), EditMode snapshot and fog-bitmask tests, and cross-process live Relay verification (`16/16` EditMode, `12/12` PlayMode).
+
 ## v0.22.0 (2026-12-06)
 ### Cross-Platform Responsive Camera Zoom & Dual Windows + macOS Releases
 - **Responsive Zoom In / Zoom Out (`DioramaCameraController.cs`)**:
