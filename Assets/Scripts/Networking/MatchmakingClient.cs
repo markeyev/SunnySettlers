@@ -58,8 +58,11 @@ namespace SunnySettlers.Networking
     {
         public bool ok;
         public string serverVersion;
+        public string minClientVersion;
         public int activeMatches;
         public int maxConcurrentMatches;
+        public int rankedQueueSize;
+        public int casualQueueSize;
     }
 
     /// <summary>
@@ -76,6 +79,7 @@ namespace SunnySettlers.Networking
             public string playerId;
             public string displayName;
             public string queue;
+            public string clientVersion;
         }
 
         [Serializable]
@@ -114,12 +118,15 @@ namespace SunnySettlers.Networking
         public string ActiveTicketId { get; private set; } = "";
         public string ActiveServerUrl { get; private set; } = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
         public string RemoteServerVersion { get; private set; } = "";
+        public bool HasHealth { get; private set; }
+        public HealthResponseDto LastHealth { get; private set; }
 
         public event Action<string, bool> OnQueueStatusUpdated;
         public event Action<PlayerProfileDto> OnProfileUpdated;
         public event Action<LeaderboardEntryDto[]> OnLeaderboardUpdated;
         public event Action<MatchAssignmentDto> OnMatchFound;
         public event Action<string> OnServerVersionUpdated;
+        public event Action<HealthResponseDto> OnHealthUpdated;
         public event Action<string> OnMatchmakingError;
 
         private Coroutine _pollCoroutine;
@@ -138,7 +145,7 @@ namespace SunnySettlers.Networking
         private void Start()
         {
             if (!Application.isBatchMode &&
-                !DedicatedServerArgsParser.Parse(Environment.GetCommandLineArgs()).IsDedicatedServer)
+                !DedicatedServerArgsParser.Parse(DedicatedServerArgsParser.SafeGetCommandLineArgs()).IsDedicatedServer)
             {
                 FetchHealth(ResolveConfiguredServerUrl());
             }
@@ -164,8 +171,8 @@ namespace SunnySettlers.Networking
                 : null;
             return DedicatedServerArgsParser.ResolveMatchmakingServerUrl(
                 settings != null ? settings.MatchmakingServerUrl : null,
-                Environment.GetCommandLineArgs(),
-                Environment.GetEnvironmentVariable("SUNNY_MATCHMAKER_URL"));
+                DedicatedServerArgsParser.SafeGetCommandLineArgs(),
+                DedicatedServerArgsParser.SafeGetEnvVar("SUNNY_MATCHMAKER_URL"));
         }
 
         public void JoinQueue(MatchQueueType queue, string serverUrl, string playerId, string displayName)
@@ -231,7 +238,8 @@ namespace SunnySettlers.Networking
             {
                 playerId = string.IsNullOrEmpty(playerId) ? Guid.NewGuid().ToString("N") : playerId,
                 displayName = MatchmakingRatingUtility.SanitizeDisplayName(displayName),
-                queue = queue == MatchQueueType.Ranked ? "ranked" : "casual"
+                queue = queue == MatchQueueType.Ranked ? "ranked" : "casual",
+                clientVersion = Application.version
             });
 
             byte[] bodyBytes = Encoding.UTF8.GetBytes(reqJson);
@@ -247,7 +255,22 @@ namespace SunnySettlers.Networking
                 {
                     IsSearching = false;
                     _pollCoroutine = null;
-                    string err = $"Matchmaker unreachable ({serverUrl}): {req.error}";
+                    string serverMsg = "";
+                    try
+                    {
+                        if (req.downloadHandler != null && !string.IsNullOrEmpty(req.downloadHandler.text))
+                        {
+                            var errDto = JsonUtility.FromJson<QueueJoinResponseDto>(req.downloadHandler.text);
+                            if (!string.IsNullOrEmpty(errDto.error)) serverMsg = errDto.error;
+                        }
+                    }
+                    catch
+                    {
+                        serverMsg = "";
+                    }
+                    string err = !string.IsNullOrEmpty(serverMsg)
+                        ? serverMsg
+                        : $"Matchmaker unreachable ({serverUrl}): {req.error}";
                     OnQueueStatusUpdated?.Invoke(err, false);
                     OnMatchmakingError?.Invoke(err);
                     yield break;
@@ -431,10 +454,13 @@ namespace SunnySettlers.Networking
             try
             {
                 var dto = JsonUtility.FromJson<HealthResponseDto>(req.downloadHandler.text);
+                HasHealth = dto.ok;
+                LastHealth = dto;
                 if (!string.IsNullOrEmpty(dto.serverVersion))
                 {
                     SetRemoteServerVersion(dto.serverVersion);
                 }
+                OnHealthUpdated?.Invoke(dto);
                 onDone?.Invoke(dto);
             }
             catch (Exception ex)

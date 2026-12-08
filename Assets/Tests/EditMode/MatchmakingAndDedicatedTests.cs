@@ -146,6 +146,8 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(1u, PvPConfig.FullChunkMask(1));
             Assert.AreEqual(7u, PvPConfig.FullChunkMask(3));
             Assert.AreEqual(uint.MaxValue, PvPConfig.FullChunkMask(32));
+
+            Assert.AreEqual("https://sunnysettlers.markeyev.ru", DedicatedServerArgsParser.DefaultMatchmakingServerUrl);
         }
     }
 }

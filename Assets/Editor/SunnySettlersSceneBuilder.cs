@@ -1,5 +1,6 @@
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -48,6 +49,38 @@ namespace SunnySettlers.Editor
                     ? StandaloneBuildSubtarget.Player
                     : prevSubtarget;
                 if (prevTarget != BuildTarget.StandaloneLinux64)
+                {
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, prevTarget);
+                }
+            }
+        }
+
+        [MenuItem("SunnySettlers/Build WebGL (itch.io)")]
+        public static void BuildWebGLBatch()
+        {
+            BuildTarget prevTarget = EditorUserBuildSettings.activeBuildTarget;
+            try
+            {
+                Directory.CreateDirectory("Builds/WebGL");
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { "Assets/Scenes/MainGame.unity" },
+                    locationPathName = "Builds/WebGL",
+                    target = BuildTarget.WebGL,
+                    options = BuildOptions.None
+                };
+
+                var report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                {
+                    throw new System.Exception($"WebGL build failed: {report.summary.result} ({report.summary.totalErrors} errors)");
+                }
+
+                Debug.Log($"[SunnySettlersSceneBuilder] WebGL built cleanly ({report.summary.totalSize} bytes)");
+            }
+            finally
+            {
+                if (prevTarget != BuildTarget.WebGL)
                 {
                     EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, prevTarget);
                 }
@@ -229,6 +262,47 @@ namespace SunnySettlers.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             return $"Built {scenePath} | Quality={QualitySettings.names[QualitySettings.GetQualityLevel()]}";
+        }
+
+        [MenuItem("SunnySettlers/Apply itch.io Release Player Settings")]
+        public static void ApplyItchReleasePlayerSettings()
+        {
+            PlayerSettings.companyName = "SunnySettlersStudio";
+            PlayerSettings.productName = "Sunny Settlers";
+            PlayerSettings.bundleVersion = "0.28.0";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "com.sunnysettlersstudio.sunnysettlers");
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.sunnysettlersstudio.sunnysettlers");
+
+            const string iconPath = "Assets/Textures/AppIcon.png";
+            if (File.Exists(iconPath))
+            {
+                AssetDatabase.ImportAsset(iconPath, ImportAssetOptions.ForceUpdate);
+                var importer = AssetImporter.GetAtPath(iconPath) as TextureImporter;
+                if (importer != null)
+                {
+                    bool changed = false;
+                    if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; changed = true; }
+                    if (importer.npotScale != TextureImporterNPOTScale.None) { importer.npotScale = TextureImporterNPOTScale.None; changed = true; }
+                    if (!importer.isReadable) { importer.isReadable = true; changed = true; }
+                    if (changed) importer.SaveAndReimport();
+                }
+
+                Texture2D iconTex = AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath);
+                if (iconTex != null)
+                {
+                    PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { iconTex }, IconKind.Any);
+                }
+            }
+
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.defaultWebScreenWidth = 1280;
+            PlayerSettings.defaultWebScreenHeight = 720;
+            PlayerSettings.WebGL.template = "PROJECT:ItchResponsive";
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log($"[SunnySettlersSceneBuilder] Applied itch.io PlayerSettings (bundleVersion={PlayerSettings.bundleVersion}, id={PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone)}, WebGLTemplate={PlayerSettings.WebGL.template})");
         }
 
         private static Material SaveBaseMaterial(string assetPath, Shader shader, System.Action<Material> configure)

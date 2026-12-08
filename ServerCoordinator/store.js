@@ -6,8 +6,12 @@ const { STARTING_ELO, getRankTier, calculateEloUpdate } = require('./elo');
 
 function sanitizeDisplayName(raw) {
   if (typeof raw !== 'string') return 'Settler';
-  const trimmed = raw.trim().slice(0, 18);
-  return trimmed.length > 0 ? trimmed : 'Settler';
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 18);
+  return cleaned.length > 0 ? cleaned : 'Settler';
 }
 
 class DataStore {

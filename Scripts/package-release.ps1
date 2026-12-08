@@ -3,7 +3,8 @@ param(
     [string]$Version,
     [switch]$SkipBuild,
     [switch]$SkipWindows,
-    [switch]$SkipMacOS
+    [switch]$SkipMacOS,
+    [switch]$SkipWebGL
 )
 
 $ErrorActionPreference = "Stop"
@@ -209,6 +210,7 @@ if (-not $SkipWindows) {
     if (Test-Path $winStage) { Remove-Item -Path $winStage -Recurse -Force }
     Copy-FilteredTree -SourceDir $WindowsBuildDir -DestDir $winStage
     Copy-Item -Path $ReleaseNotesPath -Destination (Join-Path $winStage "RELEASE_NOTES.md") -Force
+    Set-Content -Path (Join-Path $winStage ".itch.toml") -Value "[[actions]]`nname = `"play`"`npath = `"SunnySettlers.exe`"`n" -NoNewline
 
     if (Test-Path $winZip) { Remove-Item -Path $winZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory(
@@ -243,9 +245,42 @@ if (-not $SkipMacOS) {
     New-Item -ItemType Directory -Path $macStage -Force | Out-Null
     Copy-FilteredTree -SourceDir $MacAppPath -DestDir (Join-Path $macStage "SunnySettlers.app")
     Copy-Item -Path $ReleaseNotesPath -Destination (Join-Path $macStage "RELEASE_NOTES.md") -Force
+    Set-Content -Path (Join-Path $macStage ".itch.toml") -Value "[[actions]]`nname = `"play`"`npath = `"SunnySettlers.app`"`n" -NoNewline
 
     New-PosixZipFromDirectory -SourceRootDir $macStage -BaseParentDir $StageParent -ZipPath $macZip
     Write-ArchiveSummary -ZipPath $macZip
+}
+
+# 3. WebGL (itch.io HTML5 Solo vs AI)
+if (-not $SkipWebGL) {
+    $WebGLBuildDir = Join-Path $ProjectRoot "Builds\WebGL"
+    $WebIndex = Join-Path $WebGLBuildDir "index.html"
+
+    if (-not $SkipBuild) {
+        Write-Host "Building SunnySettlers v$Version (WebGL)..."
+        & unity build $ProjectRoot --target WebGL --execute-method SunnySettlers.Editor.SunnySettlersSceneBuilder.BuildWebGLBatch --format json
+        if ($LASTEXITCODE -ne 0) {
+            throw "WebGL Unity build failed with exit code $LASTEXITCODE"
+        }
+    }
+    if (-not (Test-Path $WebIndex)) {
+        throw "Built WebGL index.html not found at $WebIndex"
+    }
+
+    $webFolder = "SunnySettlers-v$Version-webgl"
+    $webStage = Join-Path $StageParent $webFolder
+    $webZip = Join-Path $ReleasesDir "$webFolder.zip"
+    if (Test-Path $webStage) { Remove-Item -Path $webStage -Recurse -Force }
+    Copy-FilteredTree -SourceDir $WebGLBuildDir -DestDir $webStage
+
+    if (Test-Path $webZip) { Remove-Item -Path $webZip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $webStage,
+        $webZip,
+        [System.IO.Compression.CompressionLevel]::Optimal,
+        $false
+    )
+    Write-ArchiveSummary -ZipPath $webZip
 }
 
 Remove-Item -Path $StageParent -Recurse -Force -ErrorAction SilentlyContinue

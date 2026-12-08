@@ -10,7 +10,9 @@ const { STARTING_ELO, getRankTier, calculateEloUpdate } = require('../elo');
 const { DataStore } = require('../store');
 const { MatchmakingQueue } = require('../matchmaker');
 const { createCoordinatorServer } = require('../server');
-const expectedServerVersion = require('../version.json').serverVersion;
+const versionConfig = require('../version.json');
+const expectedServerVersion = versionConfig.serverVersion;
+const expectedMinClientVersion = versionConfig.minClientVersion;
 
 function makeTempDataPath() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunnysettlers-coord-'));
@@ -259,6 +261,74 @@ test('Port saturation queues extra players, casual skips ELO, aborted requires s
     await new Promise((r) => setTimeout(r, 120));
     const staleStatus = await fetch(`${baseUrl}/api/queue/status/${stale.ticketId}`).then((r) => r.json());
     assert.equal(staleStatus.status, 'expired');
+  } finally {
+    await coord.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Coordinator enforces minClientVersion (426), sanitizes display names, exposes health metadata, and rate-limits spam (429)', async () => {
+  const { dir, file } = makeTempDataPath();
+  const coord = createCoordinatorServer({
+    port: 0,
+    dataPath: file,
+    publicHost: '127.0.0.1',
+    minClientVersion: '0.27.1',
+    rateLimitPerMinute: 3,
+    mockServerMode: true
+  });
+
+  const addr = await coord.listen(0, '127.0.0.1');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const health = await fetch(`${baseUrl}/health`).then((r) => r.json());
+    assert.equal(health.minClientVersion, '0.27.1');
+    assert.equal(health.serverVersion, expectedServerVersion);
+    assert.ok(expectedMinClientVersion.length > 0);
+
+    // 1. Outdated client rejected with 426 UPDATE_REQUIRED
+    const outdatedRes = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'old1', displayName: 'OldClient', queue: 'ranked', clientVersion: '0.26.0' })
+    });
+    assert.equal(outdatedRes.status, 426);
+    const outdatedBody = await outdatedRes.json();
+    assert.equal(outdatedBody.code, 'UPDATE_REQUIRED');
+    assert.match(outdatedBody.error, /v0\.27\.1/);
+
+    // 2. Compatible client accepted and displayName control chars/length sanitized
+    const okRes = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerId: 'ok1',
+        displayName: "  King\n\tArthurOfCamelotTheGreat  ",
+        queue: 'casual',
+        clientVersion: '0.27.1'
+      })
+    });
+    assert.equal(okRes.status, 200);
+    const prof = await fetch(`${baseUrl}/api/profile/ok1`).then((r) => r.json());
+    assert.equal(prof.displayName, 'King ArthurOfCamel');
+
+    // 3. 3rd join succeeds, 4th within 60s returns 429 RATE_LIMITED
+    const res3 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'ok2', displayName: 'Two', queue: 'casual', clientVersion: '0.28.0' })
+    });
+    assert.equal(res3.status, 200);
+
+    const res4 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'ok3', displayName: 'Three', queue: 'casual', clientVersion: '0.28.0' })
+    });
+    assert.equal(res4.status, 429);
+    const body4 = await res4.json();
+    assert.equal(body4.code, 'RATE_LIMITED');
   } finally {
     await coord.close();
     fs.rmSync(dir, { recursive: true, force: true });

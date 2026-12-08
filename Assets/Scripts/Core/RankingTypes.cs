@@ -122,7 +122,39 @@ namespace SunnySettlers.Core
     /// </summary>
     public static class DedicatedServerArgsParser
     {
-        public const string DefaultMatchmakingServerUrl = "http://35.238.83.2:8080";
+        public const string DefaultMatchmakingServerUrl = "https://sunnysettlers.markeyev.ru";
+
+        public static string[] SafeGetCommandLineArgs()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return Array.Empty<string>();
+#else
+            try
+            {
+                return Environment.GetCommandLineArgs() ?? Array.Empty<string>();
+            }
+            catch
+            {
+                return Array.Empty<string>();
+            }
+#endif
+        }
+
+        public static string SafeGetEnvVar(string name)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return "";
+#else
+            try
+            {
+                return Environment.GetEnvironmentVariable(name) ?? "";
+            }
+            catch
+            {
+                return "";
+            }
+#endif
+        }
 
         public static DedicatedServerLaunchConfig Parse(string[] args)
         {

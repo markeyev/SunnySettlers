@@ -90,7 +90,7 @@ namespace SunnySettlers.Audio
 #if UNITY_SERVER && !UNITY_EDITOR
             return true;
 #else
-            return DedicatedServerArgsParser.Parse(System.Environment.GetCommandLineArgs()).IsDedicatedServer;
+            return DedicatedServerArgsParser.Parse(DedicatedServerArgsParser.SafeGetCommandLineArgs()).IsDedicatedServer;
 #endif
         }
 

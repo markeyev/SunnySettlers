@@ -8,19 +8,39 @@ const { DataStore } = require('./store');
 const { MatchmakingQueue } = require('./matchmaker');
 const { DedicatedServerPool } = require('./serverPool');
 
-function readServerVersionFromDisk() {
+function readVersionConfigFromDisk() {
   try {
     const versionFile = path.join(__dirname, 'version.json');
     if (fs.existsSync(versionFile)) {
       const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
-      if (parsed && typeof parsed.serverVersion === 'string' && parsed.serverVersion.trim()) {
-        return parsed.serverVersion.trim();
+      if (parsed && typeof parsed === 'object') {
+        const sv = typeof parsed.serverVersion === 'string' && parsed.serverVersion.trim()
+          ? parsed.serverVersion.trim()
+          : require('./package.json').version;
+        const mcv = typeof parsed.minClientVersion === 'string' ? parsed.minClientVersion.trim() : '';
+        return { serverVersion: sv, minClientVersion: mcv };
       }
     }
   } catch (_) {
     // Fallback below
   }
-  return require('./package.json').version;
+  return { serverVersion: require('./package.json').version, minClientVersion: '' };
+}
+
+function compareSemver(a, b) {
+  const parse = (v) => String(v || '').trim().replace(/^v/i, '').split('.').slice(0, 3).map((n) => {
+    const num = parseInt(n, 10);
+    return Number.isFinite(num) ? num : 0;
+  });
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < 3; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -88,7 +108,33 @@ function createCoordinatorServer(options = {}) {
   const mockServerMode = Boolean(options.mockServerMode ?? (process.env.MOCK_SERVER_MODE === 'true'));
   const noShowTimeoutSeconds = Number(options.noShowTimeoutSeconds ?? process.env.NOSHOW_TIMEOUT_SECONDS ?? 45);
   const ticketTtlMs = Number(options.ticketTtlMs ?? 30000);
-  const serverVersion = String(options.serverVersion || process.env.SERVER_VERSION || readServerVersionFromDisk());
+  const diskVersionConfig = readVersionConfigFromDisk();
+  const serverVersion = String(options.serverVersion || process.env.SERVER_VERSION || diskVersionConfig.serverVersion);
+  const minClientVersion = String(options.minClientVersion ?? process.env.MIN_CLIENT_VERSION ?? diskVersionConfig.minClientVersion ?? '');
+  const rateLimitPerMinute = Number(options.rateLimitPerMinute ?? process.env.RATE_LIMIT_PER_MINUTE ?? 30);
+  const joinBucketsByIp = new Map();
+
+  function getClientIp(req) {
+    const xff = req && req.headers ? req.headers['x-forwarded-for'] : '';
+    if (typeof xff === 'string' && xff.trim()) {
+      return xff.split(',')[0].trim();
+    }
+    return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+  }
+
+  function isJoinRateLimited(ip, nowMs) {
+    if (!(rateLimitPerMinute > 0)) return false;
+    const windowMs = 60000;
+    const prev = joinBucketsByIp.get(ip) || [];
+    const recent = prev.filter((ts) => nowMs - ts < windowMs);
+    if (recent.length >= rateLimitPerMinute) {
+      joinBucketsByIp.set(ip, recent);
+      return true;
+    }
+    recent.push(nowMs);
+    joinBucketsByIp.set(ip, recent);
+    return false;
+  }
 
   const store = new DataStore(dataPath);
   const matchmaker = new MatchmakingQueue({ ticketTtlMs });
@@ -200,6 +246,7 @@ function createCoordinatorServer(options = {}) {
         return sendJson(res, 200, {
           ok: true,
           serverVersion,
+          minClientVersion,
           activeMatches: pool.activeByMatchId.size,
           maxConcurrentMatches: pool.maxConcurrentMatches,
           rankedQueueSize: matchmaker.waiting.ranked.length,
@@ -208,7 +255,23 @@ function createCoordinatorServer(options = {}) {
       }
 
       if (req.method === 'POST' && pathname === '/api/queue/join') {
+        if (isJoinRateLimited(getClientIp(req), Date.now())) {
+          return sendJson(res, 429, {
+            error: 'Too many matchmaking requests. Please wait a moment.',
+            code: 'RATE_LIMITED',
+            serverVersion
+          });
+        }
         const body = await readJsonBody(req);
+        const clientVersion = typeof body.clientVersion === 'string' ? body.clientVersion.trim() : '';
+        if (minClientVersion && clientVersion && compareSemver(clientVersion, minClientVersion) < 0) {
+          return sendJson(res, 426, {
+            error: `Client update required (minimum v${minClientVersion}). Please download the latest Sunny Settlers build.`,
+            code: 'UPDATE_REQUIRED',
+            minClientVersion,
+            serverVersion
+          });
+        }
         const playerId = String(body.playerId || '').trim();
         if (!playerId) {
           return sendJson(res, 400, { error: 'playerId is required' });

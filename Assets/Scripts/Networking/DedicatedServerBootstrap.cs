@@ -22,7 +22,7 @@ namespace SunnySettlers.Networking
         private void Start()
         {
             if (_started) return;
-            _config ??= DedicatedServerArgsParser.Parse(Environment.GetCommandLineArgs());
+            _config ??= DedicatedServerArgsParser.Parse(DedicatedServerArgsParser.SafeGetCommandLineArgs());
 
 #if UNITY_SERVER && !UNITY_EDITOR
             _config.IsDedicatedServer = true;

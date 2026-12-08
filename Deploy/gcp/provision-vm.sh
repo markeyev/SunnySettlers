@@ -28,6 +28,17 @@ if ! gcloud compute firewall-rules describe sunnysettlers-coordinator-http --pro
     --quiet
 fi
 
+if ! gcloud compute firewall-rules describe sunnysettlers-coordinator-https --project="$PROJECT_ID" >/dev/null 2>&1; then
+  gcloud compute firewall-rules create sunnysettlers-coordinator-https \
+    --project="$PROJECT_ID" \
+    --direction=INGRESS \
+    --action=ALLOW \
+    --rules=tcp:80,443 \
+    --source-ranges=0.0.0.0/0 \
+    --target-tags="$NETWORK_TAG" \
+    --quiet
+fi
+
 if ! gcloud compute firewall-rules describe sunnysettlers-dedicated-udp --project="$PROJECT_ID" >/dev/null 2>&1; then
   gcloud compute firewall-rules create sunnysettlers-dedicated-udp \
     --project="$PROJECT_ID" \

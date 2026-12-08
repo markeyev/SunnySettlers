@@ -1,5 +1,22 @@
 # Sunny Settlers — Release Notes
 
+## v0.28.0 (2026-12-08)
+### Client (`v0.28.0`)
+- **itch.io Browser Edition (Solo vs AI WebGL, `ItchResponsive`, `GameShellUI.cs`)**:
+  - Added `UNITY_WEBGL` runtime adaptation with Solo-vs-AI browser gameplay, live HTTPS Ranked Leaderboard viewer, `"ONLINE 1v1 (DESKTOP)"` info modal, hidden desktop quit button, responsive fullscreen template (`Assets/WebGLTemplates/ItchResponsive/index.html` with Gzip + decompression fallback), and browser `PlayerPrefs` persistence (`LocalPlatformService.cs`).
+- **Domain HTTPS Switch, Identity, Icon, & FTUE (`RankingTypes.cs`, `ProjectSettings.asset`, `GameShellUI.cs`)**:
+  - Updated default coordinator URL to `https://sunnysettlers.markeyev.ru` (auto-migrating `127.0.0.1:8080` and `35.238.83.2:8080` settings), set bundle identifier to `com.sunnysettlersstudio.sunnysettlers`, added custom `512x512` toy-diorama app icon (`Assets/Textures/AppIcon.png`), added a **"HOW TO PLAY"** controls & buildings guide modal on Title and Pause screens, and added a live dedicated-server queue/match counter in the Multiplayer lobby (`MatchmakingClient.cs`).
+- **itch.io Distribution & Storefront Tooling (`package-release.ps1`, `publish-itch.ps1`, `Deploy/itch/`)**:
+  - Extended release packaging with `.itch.toml` manifests for desktop builds, `SunnySettlers-v0.28.0-webgl.zip`, automated `butler` upload script (`publish-itch.ps1`), storefront cover (`630x500`) & banner (`960x240`) artwork, and ready-to-paste copy (`ITCH_STORE_COPY.md`).
+- **Automated Verification**:
+  - Verified **31/31** EditMode tests, **24/24** PlayMode tests, live 3-process Ranked E2E (`e2e-live.js`), and live headless Chromium/WebView smoke test of the built WebGL bundle (Title Screen + Solo-vs-AI gameplay rendering).
+
+### Server (`v0.28.0`) — Hosted Only (No GitHub Release Binary)
+- **HTTPS Reverse Proxy, Static IP & Public Launch Hardening (`Deploy/gcp/`, `server.js`, `store.js`)**:
+  - Promoted `35.238.83.2` to Static IP (`sunnysettlers-ip`), opened `tcp:80,443` (`sunnysettlers-coordinator-https`), and configured Caddy automatic TLS for `https://sunnysettlers.markeyev.ru` (while keeping `:8080` open for legacy `v0.27.x` clients).
+  - Added `minClientVersion: "0.27.1"` enforcement (`426 UPDATE_REQUIRED` on older clients), `/api/queue/join` per-IP sliding-window rate limiting (`429 RATE_LIMITED`), `minClientVersion` exposure on `/health`, and control-character/whitespace display-name sanitization.
+  - Verified **5/5** `ServerCoordinator` Node tests (`coordinator.test.js`) and live Let's Encrypt HTTPS `/health` (`serverVersion: "0.28.0", minClientVersion: "0.27.1"`).
+
 ## v0.27.1 (2026-12-08)
 ### Client (`v0.27.1`)
 - **Non-Blocking PvP State Replication (`PvPNetworkTypes.cs`, `PvPNetworkController.cs`, `MainGame.unity`)**:

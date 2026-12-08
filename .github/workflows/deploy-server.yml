@@ -67,6 +67,7 @@ jobs:
           scp -i ~/.ssh/gcp_deploy_key \
             Deploy/gcp/setup-vm.sh \
             Deploy/gcp/sunnysettlers-coordinator.service \
+            Deploy/gcp/Caddyfile \
             "${GCP_VM_USER}@${GCP_VM_HOST}:/tmp/"
 
       - name: Install setup & restart service on VM

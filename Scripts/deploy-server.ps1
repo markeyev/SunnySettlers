@@ -14,6 +14,7 @@ $ServerBinPath = Join-Path $ServerBuildDir "SunnySettlers.x86_64"
 $CoordDir = Join-Path $ProjectRoot "ServerCoordinator"
 $SetupScript = Join-Path $ProjectRoot "Deploy\gcp\setup-vm.sh"
 $ServiceFile = Join-Path $ProjectRoot "Deploy\gcp\sunnysettlers-coordinator.service"
+$CaddyFile = Join-Path $ProjectRoot "Deploy\gcp\Caddyfile"
 
 if (-not (Test-Path $SshKey)) {
     throw "SSH private key not found at $SshKey"
@@ -36,7 +37,7 @@ $coordItems = Get-ChildItem -Path $CoordDir | Where-Object { $_.Name -ne "data" 
 & scp -i $SshKey -r @($coordItems.FullName) "${target}:/tmp/ss-coord-stage/"
 if ($LASTEXITCODE -ne 0) { throw "SCP coordinator upload failed" }
 
-& scp -i $SshKey $SetupScript $ServiceFile "${target}:/tmp/"
+& scp -i $SshKey $SetupScript $ServiceFile $CaddyFile "${target}:/tmp/"
 if ($LASTEXITCODE -ne 0) { throw "SCP deploy unit upload failed" }
 
 & ssh -i $SshKey -o BatchMode=yes $target "sudo bash /tmp/setup-vm.sh && sudo cp -r /tmp/ss-coord-stage/* /opt/sunnysettlers/coordinator/ && rm -rf /tmp/ss-coord-stage"

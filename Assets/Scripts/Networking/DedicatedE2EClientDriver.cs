@@ -23,7 +23,7 @@ namespace SunnySettlers.Networking
 
         private void Awake()
         {
-            string[] args = Environment.GetCommandLineArgs();
+            string[] args = DedicatedServerArgsParser.SafeGetCommandLineArgs();
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "-e2e-client", StringComparison.OrdinalIgnoreCase))

@@ -31,4 +31,15 @@ if [ -f "/tmp/sunnysettlers-coordinator.service" ]; then
   sudo systemctl enable "$SERVICE_NAME"
 fi
 
+if ! command -v caddy >/dev/null 2>&1; then
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq caddy
+fi
+
+if [ -f "/tmp/Caddyfile" ]; then
+  sudo cp /tmp/Caddyfile /etc/caddy/Caddyfile
+  sudo systemctl enable --now caddy
+  sudo systemctl reload caddy
+fi
+
 echo "Setup complete. Node: $(node -v). Swap: $(free -m | awk '/Swap:/ {print $2}') MB. Dir: $INSTALL_DIR"

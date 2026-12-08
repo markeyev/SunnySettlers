@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>{{{ PRODUCT_NAME }}}</title>
+    <style>
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #1f242c;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: #f4ebd9;
+      }
+      #unity-container {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at center, #2d3440 0%, #171b22 100%);
+      }
+      #unity-canvas {
+        width: 100%;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        display: block;
+        background: #1f242c;
+        outline: none;
+      }
+      #loading-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: rgba(24, 28, 35, 0.94);
+        z-index: 10;
+        transition: opacity 0.25s ease;
+      }
+      #loading-overlay.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .game-title {
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: 3px;
+        color: #f3c15a;
+        margin-bottom: 6px;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+      }
+      .game-sub {
+        font-size: 13px;
+        letter-spacing: 1px;
+        color: #d8ccb8;
+        margin-bottom: 22px;
+      }
+      .progress-track {
+        width: min(360px, 78vw);
+        height: 16px;
+        background: #2f261e;
+        border: 2px solid #946c43;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      #progress-fill {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #e0a53c, #f6d365);
+        transition: width 0.1s linear;
+      }
+      #loading-percent {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #d8ccb8;
+      }
+      #fullscreen-btn {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 5;
+        padding: 6px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #f4ebd9;
+        background: rgba(45, 36, 28, 0.82);
+        border: 1px solid #946c43;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #fullscreen-btn:hover {
+        background: rgba(80, 62, 44, 0.95);
+      }
+      #error-banner {
+        position: absolute;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: 86vw;
+        padding: 10px 16px;
+        background: rgba(168, 44, 44, 0.94);
+        color: #fff;
+        border-radius: 6px;
+        font-size: 13px;
+        display: none;
+        z-index: 20;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="unity-container">
+      <canvas id="unity-canvas" width="{{{ WIDTH }}}" height="{{{ HEIGHT }}}" tabindex="-1"></canvas>
+      <button id="fullscreen-btn" type="button" title="Toggle Fullscreen">Fullscreen</button>
+      <div id="loading-overlay">
+        <div class="game-title">SUNNY SETTLERS</div>
+        <div class="game-sub">Solo vs AI Browser Edition · v{{{ PRODUCT_VERSION }}}</div>
+        <div class="progress-track"><div id="progress-fill"></div></div>
+        <div id="loading-percent">Loading... 0%</div>
+      </div>
+      <div id="error-banner"></div>
+    </div>
+
+    <script>
+      const container = document.getElementById("unity-container");
+      const canvas = document.getElementById("unity-canvas");
+      const loadingOverlay = document.getElementById("loading-overlay");
+      const progressFill = document.getElementById("progress-fill");
+      const loadingPercent = document.getElementById("loading-percent");
+      const fullscreenBtn = document.getElementById("fullscreen-btn");
+      const errorBanner = document.getElementById("error-banner");
+
+      function showBanner(msg, type) {
+        if (type === "error" || type === "warning") {
+          errorBanner.textContent = msg;
+          errorBanner.style.display = "block";
+        }
+      }
+
+      const buildUrl = "Build";
+      const loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
+      const config = {
+        arguments: [],
+#if PROGRESSIVE_ASSET_LOADING
+        primaryDataUrls: {{{ JSON.stringify(PRIMARY_DATA_FILES) }}},
+        secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
+#else
+        dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+#endif
+        frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+        codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+        symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+#endif
+        streamingAssetsUrl: "StreamingAssets",
+        fullscreenElementID: "unity-container",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+        showBanner: showBanner
+      };
+
+      const script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = () => {
+        createUnityInstance(canvas, config, (progress) => {
+          const pct = Math.min(100, Math.round(progress * 100));
+          progressFill.style.width = pct + "%";
+          loadingPercent.textContent = "Loading... " + pct + "%";
+        }).then((unityInstance) => {
+          loadingOverlay.classList.add("hidden");
+          setTimeout(() => { loadingOverlay.style.display = "none"; }, 300);
+          fullscreenBtn.onclick = () => {
+            unityInstance.SetFullscreen(1);
+          };
+        }).catch((message) => {
+          showBanner("Failed to launch WebGL build: " + message, "error");
+        });
+      };
+      script.onerror = () => {
+        showBanner("Could not load Unity WebGL loader script.", "error");
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

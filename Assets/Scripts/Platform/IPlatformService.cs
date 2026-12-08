@@ -14,7 +14,7 @@ namespace SunnySettlers.Platform
         public string[] UnlockedAchievements = Array.Empty<string>();
         public string PlayerId = "";
         public string DisplayName = "";
-        public string MatchmakingServerUrl = "http://35.238.83.2:8080";
+        public string MatchmakingServerUrl = "https://sunnysettlers.markeyev.ru";
     }
 
     /// <summary>

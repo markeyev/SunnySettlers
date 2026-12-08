@@ -80,7 +80,7 @@ namespace SunnySettlers.Bootstrap
             var shellUi = uiObj.AddComponent<GameShellUI>();
             shellUi.Initialize(null, director, placement);
 
-            DedicatedServerLaunchConfig dedicatedCfg = DedicatedServerArgsParser.Parse(Environment.GetCommandLineArgs());
+            DedicatedServerLaunchConfig dedicatedCfg = DedicatedServerArgsParser.Parse(DedicatedServerArgsParser.SafeGetCommandLineArgs());
             var dsObj = new GameObject("DedicatedServerBootstrap");
             var dsBoot = dsObj.AddComponent<DedicatedServerBootstrap>();
             dsBoot.Initialize(dedicatedCfg);

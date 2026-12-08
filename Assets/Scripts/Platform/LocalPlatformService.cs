@@ -11,6 +11,7 @@ namespace SunnySettlers.Platform
     /// </summary>
     public class LocalPlatformService : IPlatformService
     {
+        private const string WebPrefsKey = "SunnySettlers_ProfileJson";
         private readonly string _savePath;
         private PersistentUserSettings _cached;
 
@@ -49,6 +50,15 @@ namespace SunnySettlers.Platform
             if (_cached != null) return _cached;
             try
             {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                string json = PlayerPrefs.GetString(WebPrefsKey, "");
+                if (!string.IsNullOrEmpty(json))
+                {
+                    _cached = JsonUtility.FromJson<PersistentUserSettings>(json) ?? new PersistentUserSettings();
+                    EnsureIdentityDefaults(_cached, saveIfChanged: true);
+                    return _cached;
+                }
+#else
                 if (File.Exists(_savePath))
                 {
                     string json = File.ReadAllText(_savePath);
@@ -56,6 +66,7 @@ namespace SunnySettlers.Platform
                     EnsureIdentityDefaults(_cached, saveIfChanged: true);
                     return _cached;
                 }
+#endif
             }
             catch (Exception e)
             {
@@ -77,11 +88,17 @@ namespace SunnySettlers.Platform
             }
             if (string.IsNullOrWhiteSpace(settings.DisplayName))
             {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                settings.DisplayName = "Settler";
+#else
                 settings.DisplayName = MatchmakingRatingUtility.SanitizeDisplayName(Environment.UserName);
+#endif
                 changed = true;
             }
-            if (string.IsNullOrWhiteSpace(settings.MatchmakingServerUrl) ||
-                string.Equals(settings.MatchmakingServerUrl.Trim().TrimEnd('/'), "http://127.0.0.1:8080", StringComparison.OrdinalIgnoreCase))
+            string cleanUrl = settings.MatchmakingServerUrl != null ? settings.MatchmakingServerUrl.Trim().TrimEnd('/') : "";
+            if (string.IsNullOrEmpty(cleanUrl) ||
+                string.Equals(cleanUrl, "http://127.0.0.1:8080", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cleanUrl, "http://35.238.83.2:8080", StringComparison.OrdinalIgnoreCase))
             {
                 settings.MatchmakingServerUrl = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
                 changed = true;
@@ -97,12 +114,18 @@ namespace SunnySettlers.Platform
             _cached = settings ?? new PersistentUserSettings();
             try
             {
+                string json = JsonUtility.ToJson(_cached, true);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                PlayerPrefs.SetString(WebPrefsKey, json);
+                PlayerPrefs.Save();
+#else
                 string dir = Path.GetDirectoryName(_savePath);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 {
                     Directory.CreateDirectory(dir);
                 }
-                File.WriteAllText(_savePath, JsonUtility.ToJson(_cached, true));
+                File.WriteAllText(_savePath, json);
+#endif
             }
             catch (Exception e)
             {
