@@ -201,7 +201,10 @@ namespace SunnySettlers.Gameplay
 
         private void Update()
         {
-            if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing)
+            if (GameManager.Instance != null &&
+                (GameManager.Instance.State != GameState.Playing ||
+                 GameManager.Instance.IsLocalLiveMenuOpen ||
+                 GameManager.Instance.IsDedicatedServer))
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);

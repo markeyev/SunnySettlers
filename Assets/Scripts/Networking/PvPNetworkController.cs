@@ -1,7 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Text;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.Networking;
 using SunnySettlers.Audio;
 using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
@@ -13,13 +16,35 @@ using SunnySettlers.World;
 namespace SunnySettlers.Networking
 {
     /// <summary>
-    /// Host-authoritative Netcode for GameObjects replicator for 1v1 PvP (Host = Blue, Client = Red).
-    /// Syncs deterministic WorldSeed, economies, 25-zone Fog bitmasks, batched building/unit/resource snapshots,
-    /// arrow visuals, mutual pause state, and validated client build/demolish command RPCs.
+    /// Server-authoritative Netcode for GameObjects replicator for 1v1 PvP.
+    /// Supports both Client-Hosted Listen Server (Host = Blue, Client = Red) and headless Dedicated Server
+    /// (0 local players, BlueClientId + RedClientId remote clients, ranked rules, per-client privacy).
     /// </summary>
     public class PvPNetworkController : NetworkBehaviour
     {
         public static PvPNetworkController Instance { get; private set; }
+
+        [Serializable]
+        private struct CoordinatorResultRequest
+        {
+            public string winnerFaction;
+            public string reason;
+            public float durationSeconds;
+        }
+
+        [Serializable]
+        private struct CoordinatorResultResponse
+        {
+            public bool ok;
+            public bool isRanked;
+            public int blueBefore;
+            public int blueAfter;
+            public int blueDelta;
+            public int redBefore;
+            public int redAfter;
+            public int redDelta;
+            public string reason;
+        }
 
         public readonly NetworkVariable<int> WorldSeed = new NetworkVariable<int>(
             0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -30,8 +55,17 @@ namespace SunnySettlers.Networking
         public readonly NetworkVariable<byte> MatchPhase = new NetworkVariable<byte>(
             (byte)PvPMatchPhase.WaitingForOpponent, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        public readonly NetworkVariable<ulong> BlueClientId = new NetworkVariable<ulong>(
+            ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
         public readonly NetworkVariable<ulong> RedClientId = new NetworkVariable<ulong>(
             ulong.MaxValue, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> IsDedicatedServerMatch = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> IsRankedMatch = new NetworkVariable<bool>(
+            false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public readonly NetworkVariable<PvPEconomySnapshot> EconomyState = new NetworkVariable<PvPEconomySnapshot>(
             default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -39,11 +73,36 @@ namespace SunnySettlers.Networking
         private float _unitSyncTimer;
         private float _buildingSyncTimer;
         private float _resourceSyncTimer;
+        private float _dedicatedWaitTimer;
         private bool _buildingsDirty;
         private bool _hostMatchStarted;
+        private bool _hostMatchEnded;
+        private bool _resultReported;
         private bool _clientWorldInitialized;
         private bool _clientInitialFogApplied;
+        private bool _clientAuthSent;
         private int _appliedClientSeed;
+        private Faction _appliedClientFaction = Faction.None;
+        private DedicatedServerLaunchConfig _dedicatedConfig;
+
+        private string _matchBlueName = "Blue";
+        private string _matchRedName = "Red";
+        private int _matchBlueElo = MatchmakingRatingUtility.StartingElo;
+        private int _matchRedElo = MatchmakingRatingUtility.StartingElo;
+
+        public bool IsDedicatedServerRuntime => IsServer && !IsClient;
+
+        public void ConfigureDedicatedServer(DedicatedServerLaunchConfig config)
+        {
+            _dedicatedConfig = config;
+            if (_dedicatedConfig != null)
+            {
+                _matchBlueName = _dedicatedConfig.BlueName;
+                _matchRedName = _dedicatedConfig.RedName;
+                _matchBlueElo = _dedicatedConfig.BlueElo;
+                _matchRedElo = _dedicatedConfig.RedElo;
+            }
+        }
 
         private readonly Dictionary<int, BuildingInstance> _replicaBuildingsById = new Dictionary<int, BuildingInstance>();
         private readonly Dictionary<int, SettlerUnit> _replicaUnitsById = new Dictionary<int, SettlerUnit>();
@@ -61,14 +120,23 @@ namespace SunnySettlers.Networking
             _unitSyncTimer = 0f;
             _buildingSyncTimer = 0f;
             _resourceSyncTimer = 0f;
+            _dedicatedWaitTimer = 0f;
             _buildingsDirty = false;
             _hostMatchStarted = false;
+            _hostMatchEnded = false;
+            _resultReported = false;
             _clientWorldInitialized = false;
             _clientInitialFogApplied = false;
+            _clientAuthSent = false;
             _appliedClientSeed = 0;
+            _appliedClientFaction = Faction.None;
 
             if (IsServer)
             {
+                bool dedicated = !IsClient;
+                IsDedicatedServerMatch.Value = dedicated;
+                IsRankedMatch.Value = dedicated && _dedicatedConfig != null && _dedicatedConfig.Queue == MatchQueueType.Ranked;
+                BlueClientId.Value = dedicated ? ulong.MaxValue : NetworkManager.ServerClientId;
                 RedClientId.Value = ulong.MaxValue;
                 MatchPhase.Value = (byte)PvPMatchPhase.WaitingForOpponent;
                 WinnerFaction.Value = (byte)Faction.None;
@@ -79,29 +147,29 @@ namespace SunnySettlers.Networking
                     NetworkManager.OnClientConnectedCallback += HandleServerClientConnected;
                     NetworkManager.OnClientDisconnectCallback += HandleServerClientDisconnected;
 
-                    // Check if a remote client already connected before this NetworkObject spawned
+                    // Check if remote clients already connected before this NetworkObject spawned
                     IReadOnlyList<ulong> ids = NetworkManager.ConnectedClientsIds;
                     for (int i = 0; i < ids.Count; i++)
                     {
-                        if (ids[i] != NetworkManager.ServerClientId)
+                        if (!IsClient || ids[i] != NetworkManager.ServerClientId)
                         {
                             HandleServerClientConnected(ids[i]);
-                            break;
                         }
                     }
                 }
             }
             else
             {
+                IsDedicatedServerMatch.OnValueChanged += HandleClientDedicatedModeChanged;
+                BlueClientId.OnValueChanged += HandleClientSlotChanged;
+                RedClientId.OnValueChanged += HandleClientSlotChanged;
                 WorldSeed.OnValueChanged += HandleClientSeedChanged;
                 WinnerFaction.OnValueChanged += HandleClientWinnerChanged;
                 MatchPhase.OnValueChanged += HandleClientPhaseChanged;
                 EconomyState.OnValueChanged += HandleClientEconomyChanged;
 
-                if (WorldSeed.Value != 0)
-                {
-                    InitializeClientMatch(WorldSeed.Value);
-                }
+                SendDedicatedAuthIfNeeded();
+                TryInitializeClientMatch();
             }
         }
 
@@ -117,6 +185,9 @@ namespace SunnySettlers.Networking
             }
             else
             {
+                IsDedicatedServerMatch.OnValueChanged -= HandleClientDedicatedModeChanged;
+                BlueClientId.OnValueChanged -= HandleClientSlotChanged;
+                RedClientId.OnValueChanged -= HandleClientSlotChanged;
                 WorldSeed.OnValueChanged -= HandleClientSeedChanged;
                 WinnerFaction.OnValueChanged -= HandleClientWinnerChanged;
                 MatchPhase.OnValueChanged -= HandleClientPhaseChanged;
@@ -137,6 +208,7 @@ namespace SunnySettlers.Networking
             if (director != null)
             {
                 director.OnArrowFiredVisual -= HandleHostArrowFiredVisual;
+                director.OnMatchWinnerResolved -= HandleAuthoritativeMatchWinner;
             }
 
             var gm = GameManager.Instance;
@@ -158,10 +230,47 @@ namespace SunnySettlers.Networking
             }
         }
 
+        private bool RequiresTokenAuth =>
+            _dedicatedConfig != null &&
+            (!string.IsNullOrEmpty(_dedicatedConfig.BlueToken) || !string.IsNullOrEmpty(_dedicatedConfig.RedToken));
+
         private void HandleServerClientConnected(ulong clientId)
         {
-            if (!IsServer || clientId == NetworkManager.ServerClientId) return;
+            if (!IsServer) return;
+            if (IsClient && clientId == NetworkManager.ServerClientId) return;
 
+            if (IsDedicatedServerRuntime)
+            {
+                if (RequiresTokenAuth)
+                {
+                    if (BlueClientId.Value != ulong.MaxValue && RedClientId.Value != ulong.MaxValue &&
+                        BlueClientId.Value != clientId && RedClientId.Value != clientId)
+                    {
+                        NetworkManager.DisconnectClient(clientId, "Match already has 2 players.");
+                    }
+                    return;
+                }
+
+                // Tokenless direct dedicated-server test mode: first client is Blue, second is Red
+                if (BlueClientId.Value == ulong.MaxValue)
+                {
+                    BlueClientId.Value = clientId;
+                }
+                else if (RedClientId.Value == ulong.MaxValue && BlueClientId.Value != clientId)
+                {
+                    RedClientId.Value = clientId;
+                }
+                else if (BlueClientId.Value != clientId && RedClientId.Value != clientId)
+                {
+                    NetworkManager.DisconnectClient(clientId, "Match already has 2 players.");
+                    return;
+                }
+
+                TryStartDedicatedMatchIfReady();
+                return;
+            }
+
+            // Listen Host mode (Blue = Host, Red = first remote client)
             if (RedClientId.Value != ulong.MaxValue && RedClientId.Value != clientId)
             {
                 NetworkManager.DisconnectClient(clientId, "Match already has 2 players.");
@@ -184,18 +293,91 @@ namespace SunnySettlers.Networking
             }
         }
 
+        [Rpc(SendTo.Server)]
+        private void AuthenticateSlotRpc(string joinToken, RpcParams rpcParams = default)
+        {
+            if (!IsServer || !IsDedicatedServerRuntime) return;
+            ulong senderId = rpcParams.Receive.SenderClientId;
+
+            if (!RequiresTokenAuth)
+            {
+                HandleServerClientConnected(senderId);
+                return;
+            }
+
+            string clean = joinToken ?? "";
+            if (!string.IsNullOrEmpty(_dedicatedConfig.BlueToken) && string.Equals(clean, _dedicatedConfig.BlueToken, StringComparison.Ordinal))
+            {
+                if (BlueClientId.Value != ulong.MaxValue && BlueClientId.Value != senderId && NetworkManager.ConnectedClients.ContainsKey(BlueClientId.Value))
+                {
+                    NetworkManager.DisconnectClient(senderId, "Blue slot already claimed.");
+                    return;
+                }
+                BlueClientId.Value = senderId;
+            }
+            else if (!string.IsNullOrEmpty(_dedicatedConfig.RedToken) && string.Equals(clean, _dedicatedConfig.RedToken, StringComparison.Ordinal))
+            {
+                if (RedClientId.Value != ulong.MaxValue && RedClientId.Value != senderId && NetworkManager.ConnectedClients.ContainsKey(RedClientId.Value))
+                {
+                    NetworkManager.DisconnectClient(senderId, "Red slot already claimed.");
+                    return;
+                }
+                RedClientId.Value = senderId;
+            }
+            else
+            {
+                NetworkManager.DisconnectClient(senderId, "Invalid match join token.");
+                return;
+            }
+
+            TryStartDedicatedMatchIfReady();
+        }
+
+        private void TryStartDedicatedMatchIfReady()
+        {
+            if (!_hostMatchStarted && BlueClientId.Value != ulong.MaxValue && RedClientId.Value != ulong.MaxValue)
+            {
+                int? seedOverride = _dedicatedConfig != null && _dedicatedConfig.Seed > 0 ? _dedicatedConfig.Seed : (int?)null;
+                StartAuthoritativePvPMatch(seedOverride);
+            }
+            else if (_hostMatchStarted)
+            {
+                _buildingsDirty = true;
+                PushEconomyAndFogState();
+                PushBuildingsSnapshot();
+                PushUnitsSnapshot();
+                PushResourcesAndWildlifeSnapshot();
+            }
+        }
+
         private void HandleServerClientDisconnected(ulong clientId)
         {
             if (!IsServer) return;
-            if (clientId != RedClientId.Value) return;
 
-            if (_hostMatchStarted && (PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Ended)
+            Faction disconnected = ResolveSenderFaction(clientId);
+            if (disconnected == Faction.None) return;
+
+            if (!_hostMatchStarted)
             {
-                WinnerFaction.Value = (byte)Faction.Blue;
-                MatchPhase.Value = (byte)PvPMatchPhase.Ended;
-                NotifyMatchEndedRpc((byte)Faction.Blue);
-                GameShellUI.Instance?.ShowToast("Red opponent disconnected — Blue wins by forfeit!", false);
-                SettlementDirector.Instance?.EndMatch(true);
+                if (IsDedicatedServerRuntime)
+                {
+                    if (BlueClientId.Value == clientId) BlueClientId.Value = ulong.MaxValue;
+                    if (RedClientId.Value == clientId) RedClientId.Value = ulong.MaxValue;
+                }
+                return;
+            }
+
+            if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Ended)
+            {
+                Faction winner = FactionUtility.GetEnemy(disconnected);
+                CompleteAuthoritativeMatch(winner, "forfeit");
+                BroadcastToastRpc($"{FactionUtility.GetDisplayName(disconnected)} opponent disconnected — {FactionUtility.GetDisplayName(winner)} wins by forfeit!", false);
+
+                if (!IsDedicatedServerRuntime)
+                {
+                    GameShellUI.Instance?.ShowToast("Red opponent disconnected — Blue wins by forfeit!", false);
+                    SettlementDirector.Instance?.EndMatchWithWinner(winner);
+                }
             }
         }
 
@@ -203,15 +385,20 @@ namespace SunnySettlers.Networking
         {
             if (!IsServer) return;
             _hostMatchStarted = true;
+            _hostMatchEnded = false;
 
             int seed = overrideSeed.HasValue
                 ? Mathf.Max(1, Mathf.Abs(overrideSeed.Value))
                 : (Mathf.Abs(Guid.NewGuid().GetHashCode()) | 1);
 
+            bool dedicated = IsDedicatedServerRuntime;
+            MatchMode serverMode = dedicated ? MatchMode.DedicatedServer : MatchMode.OnlinePvPHost;
+            Faction serverFaction = dedicated ? Faction.None : Faction.Blue;
+
             GameManager gm = GameManager.Instance;
             if (gm != null)
             {
-                gm.ConfigureMatch(MatchMode.OnlinePvPHost, Faction.Blue);
+                gm.ConfigureMatch(serverMode, serverFaction, IsRankedMatch.Value);
                 gm.OnNetworkPauseToggleRequested = RequestPauseToggleFromUI;
                 gm.OnMatchEndedCallback = HandleHostMatchEnded;
                 gm.OnMatchExitCleanup = HandleMatchExitCleanup;
@@ -223,19 +410,31 @@ namespace SunnySettlers.Networking
                 director.ResetForSeed(seed, Faction.Blue, authoritativeSim: true);
                 director.OnArrowFiredVisual -= HandleHostArrowFiredVisual;
                 director.OnArrowFiredVisual += HandleHostArrowFiredVisual;
+                director.OnMatchWinnerResolved -= HandleAuthoritativeMatchWinner;
+                director.OnMatchWinnerResolved += HandleAuthoritativeMatchWinner;
             }
 
-            var camCtrl = FindAnyObjectByType<DioramaCameraController>();
-            camCtrl?.FocusOnFactionHome(Faction.Blue);
-
-            BindPlacementHooks();
+            if (!dedicated)
+            {
+                var camCtrl = FindAnyObjectByType<DioramaCameraController>();
+                camCtrl?.FocusOnFactionHome(Faction.Blue);
+                BindPlacementHooks();
+            }
+            else
+            {
+                SyncMatchMetadataRpc(_matchBlueName, _matchBlueElo, _matchRedName, _matchRedElo);
+                Debug.Log($"[DedicatedServer] Match started | seed={seed} | queue={(IsRankedMatch.Value ? "ranked" : "casual")}");
+            }
 
             WinnerFaction.Value = (byte)Faction.None;
             WorldSeed.Value = seed;
             MatchPhase.Value = (byte)PvPMatchPhase.Playing;
 
             gm?.StartNewGame();
-            GameShellUI.Instance?.ShowToast("1v1 PvP Started! You command Blue Kingdom.", false);
+            if (!dedicated)
+            {
+                GameShellUI.Instance?.ShowToast("1v1 PvP Started! You command Blue Kingdom.", false);
+            }
 
             PushEconomyAndFogState();
             PushBuildingsSnapshot();
@@ -265,11 +464,149 @@ namespace SunnySettlers.Networking
         {
             if (!IsServer) return;
             Faction winner = hostBlueWon ? Faction.Blue : Faction.Red;
+            CompleteAuthoritativeMatch(winner, "conquest");
+        }
+
+        private void HandleAuthoritativeMatchWinner(Faction winner)
+        {
+            if (!IsServer || winner == Faction.None) return;
+            CompleteAuthoritativeMatch(winner, "conquest");
+        }
+
+        private void CompleteAuthoritativeMatch(Faction winner, string reason)
+        {
+            if (!IsServer || _hostMatchEnded || (PvPMatchPhase)MatchPhase.Value == PvPMatchPhase.Ended) return;
+            _hostMatchEnded = true;
+
             WinnerFaction.Value = (byte)winner;
             MatchPhase.Value = (byte)PvPMatchPhase.Ended;
             PushEconomyAndFogState();
             PushBuildingsSnapshot();
             NotifyMatchEndedRpc((byte)winner);
+
+            if (IsDedicatedServerRuntime)
+            {
+                Debug.Log($"[DedicatedServer] Match ended | winner={winner} | reason={reason}");
+                if (!_resultReported)
+                {
+                    _resultReported = true;
+                    StartCoroutine(ReportMatchResultAndShutdownCoroutine(winner, reason));
+                }
+            }
+        }
+
+        private IEnumerator ReportMatchResultAndShutdownCoroutine(Faction winner, string reason)
+        {
+            float durationSec = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : 0f;
+            RankedResultSummary summary = new RankedResultSummary
+            {
+                IsRanked = IsRankedMatch.Value,
+                WinnerFaction = (byte)winner,
+                BlueBefore = _matchBlueElo,
+                BlueAfter = _matchBlueElo,
+                BlueDelta = 0,
+                RedBefore = _matchRedElo,
+                RedAfter = _matchRedElo,
+                RedDelta = 0,
+                Reason = reason
+            };
+
+            if (_dedicatedConfig != null &&
+                !string.IsNullOrEmpty(_dedicatedConfig.CoordinatorUrl) &&
+                !string.IsNullOrEmpty(_dedicatedConfig.MatchId))
+            {
+                string endpoint = $"{_dedicatedConfig.CoordinatorUrl}/internal/matches/{_dedicatedConfig.MatchId}/result";
+                string payload = JsonUtility.ToJson(new CoordinatorResultRequest
+                {
+                    winnerFaction = winner == Faction.Blue ? "Blue" : "Red",
+                    reason = reason,
+                    durationSeconds = durationSec
+                });
+
+                byte[] bodyBytes = Encoding.UTF8.GetBytes(payload);
+                using var req = new UnityWebRequest(endpoint, UnityWebRequest.kHttpVerbPOST);
+                req.uploadHandler = new UploadHandlerRaw(bodyBytes);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(_dedicatedConfig.ServerSecret))
+                {
+                    req.SetRequestHeader("X-Server-Secret", _dedicatedConfig.ServerSecret);
+                }
+                req.timeout = 10;
+                yield return req.SendWebRequest();
+
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    try
+                    {
+                        var resp = JsonUtility.FromJson<CoordinatorResultResponse>(req.downloadHandler.text);
+                        if (resp.ok)
+                        {
+                            summary.IsRanked = resp.isRanked;
+                            summary.BlueBefore = resp.blueBefore;
+                            summary.BlueAfter = resp.blueAfter;
+                            summary.BlueDelta = resp.blueDelta;
+                            summary.RedBefore = resp.redBefore;
+                            summary.RedAfter = resp.redAfter;
+                            summary.RedDelta = resp.redDelta;
+                            if (!string.IsNullOrEmpty(resp.reason)) summary.Reason = resp.reason;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[DedicatedServer] Could not parse coordinator result response: {ex.Message}");
+                    }
+                }
+                else
+                {
+                    Debug.LogWarning($"[DedicatedServer] Failed to report match result: {req.error}");
+                }
+            }
+
+            if (IsSpawned && NetworkManager != null && NetworkManager.IsListening)
+            {
+                NotifyRankedResultRpc(
+                    summary.IsRanked,
+                    summary.WinnerFaction,
+                    summary.BlueBefore,
+                    summary.BlueAfter,
+                    summary.BlueDelta,
+                    summary.RedBefore,
+                    summary.RedAfter,
+                    summary.RedDelta,
+                    summary.Reason ?? "conquest");
+            }
+
+            yield return new WaitForSecondsRealtime(4.0f);
+#if !UNITY_EDITOR
+            Application.Quit(0);
+#endif
+        }
+
+        private IEnumerator ReportMatchAbortedAndShutdownCoroutine()
+        {
+            Debug.Log("[DedicatedServer] Timed out waiting for both players; aborting match cleanly.");
+            if (_dedicatedConfig != null &&
+                !string.IsNullOrEmpty(_dedicatedConfig.CoordinatorUrl) &&
+                !string.IsNullOrEmpty(_dedicatedConfig.MatchId))
+            {
+                string endpoint = $"{_dedicatedConfig.CoordinatorUrl}/internal/matches/{_dedicatedConfig.MatchId}/aborted";
+                byte[] bodyBytes = Encoding.UTF8.GetBytes("{\"reason\":\"noshow\"}");
+                using var req = new UnityWebRequest(endpoint, UnityWebRequest.kHttpVerbPOST);
+                req.uploadHandler = new UploadHandlerRaw(bodyBytes);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(_dedicatedConfig.ServerSecret))
+                {
+                    req.SetRequestHeader("X-Server-Secret", _dedicatedConfig.ServerSecret);
+                }
+                req.timeout = 8;
+                yield return req.SendWebRequest();
+            }
+
+#if !UNITY_EDITOR
+            Application.Quit(0);
+#endif
         }
 
         private void HandleMatchExitCleanup()
@@ -293,9 +630,15 @@ namespace SunnySettlers.Networking
 
         private Faction ResolveSenderFaction(ulong senderClientId)
         {
-            if (senderClientId == NetworkManager.ServerClientId) return Faction.Blue;
+            if (senderClientId == BlueClientId.Value) return Faction.Blue;
+            if (!IsDedicatedServerRuntime && senderClientId == NetworkManager.ServerClientId) return Faction.Blue;
             if (senderClientId == RedClientId.Value) return Faction.Red;
             return Faction.None;
+        }
+
+        private bool ShouldSendFeedbackToSender(ulong senderClientId)
+        {
+            return IsDedicatedServerRuntime || senderClientId != NetworkManager.ServerClientId;
         }
 
         [Rpc(SendTo.Server)]
@@ -303,7 +646,8 @@ namespace SunnySettlers.Networking
         {
             if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
 
-            Faction senderFaction = ResolveSenderFaction(rpcParams.Receive.SenderClientId);
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            Faction senderFaction = ResolveSenderFaction(senderId);
             if (senderFaction == Faction.None) return;
 
             SettlementDirector director = SettlementDirector.Instance;
@@ -317,9 +661,9 @@ namespace SunnySettlers.Networking
                 PushEconomyAndFogState();
             }
 
-            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId)
+            if (ShouldSendFeedbackToSender(senderId))
             {
-                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(senderId, RpcTargetUse.Temp));
             }
         }
 
@@ -328,7 +672,8 @@ namespace SunnySettlers.Networking
         {
             if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
 
-            Faction senderFaction = ResolveSenderFaction(rpcParams.Receive.SenderClientId);
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            Faction senderFaction = ResolveSenderFaction(senderId);
             if (senderFaction == Faction.None) return;
 
             SettlementDirector director = SettlementDirector.Instance;
@@ -337,9 +682,9 @@ namespace SunnySettlers.Networking
             BuildingInstance target = director.FindBuildingByNetworkId(buildingNetworkId);
             if (target == null)
             {
-                if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId)
+                if (ShouldSendFeedbackToSender(senderId))
                 {
-                    CommandFeedbackRpc("Building no longer exists.", true, RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+                    CommandFeedbackRpc("Building no longer exists.", true, RpcTarget.Single(senderId, RpcTargetUse.Temp));
                 }
                 return;
             }
@@ -351,17 +696,27 @@ namespace SunnySettlers.Networking
                 PushEconomyAndFogState();
             }
 
-            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId)
+            if (ShouldSendFeedbackToSender(senderId))
             {
-                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(senderId, RpcTargetUse.Temp));
             }
         }
 
         [Rpc(SendTo.Server)]
         public void RequestTogglePauseRpc(RpcParams rpcParams = default)
         {
-            Faction senderFaction = ResolveSenderFaction(rpcParams.Receive.SenderClientId);
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            Faction senderFaction = ResolveSenderFaction(senderId);
             if (senderFaction == Faction.None) return;
+
+            if (IsRankedMatch.Value)
+            {
+                if (ShouldSendFeedbackToSender(senderId))
+                {
+                    CommandFeedbackRpc("Pause is disabled in Ranked matches.", true, RpcTarget.Single(senderId, RpcTargetUse.Temp));
+                }
+                return;
+            }
 
             PvPMatchPhase phase = (PvPMatchPhase)MatchPhase.Value;
             if (phase == PvPMatchPhase.Playing)
@@ -409,15 +764,29 @@ namespace SunnySettlers.Networking
 
         private void Update()
         {
-            if (!IsSpawned || !IsServer || !_hostMatchStarted) return;
+            if (!IsSpawned || !IsServer) return;
+
+            float dt = Time.unscaledDeltaTime;
+            if (!_hostMatchStarted)
+            {
+                if (IsDedicatedServerRuntime && !_resultReported && _dedicatedConfig != null && _dedicatedConfig.NoShowTimeoutSeconds > 0f)
+                {
+                    _dedicatedWaitTimer += dt;
+                    if (_dedicatedWaitTimer >= _dedicatedConfig.NoShowTimeoutSeconds)
+                    {
+                        _resultReported = true;
+                        StartCoroutine(ReportMatchAbortedAndShutdownCoroutine());
+                    }
+                }
+                return;
+            }
 
             PvPMatchPhase phase = (PvPMatchPhase)MatchPhase.Value;
             if (phase != PvPMatchPhase.Playing) return;
 
-            bool hasRemoteClient = NetworkManager != null && NetworkManager.ConnectedClientsIds.Count > 1;
+            int minClients = IsDedicatedServerRuntime ? 1 : 2;
+            bool hasRemoteClient = NetworkManager != null && NetworkManager.ConnectedClientsIds.Count >= minClients;
             if (!hasRemoteClient) return;
-
-            float dt = Time.unscaledDeltaTime;
 
             PushEconomyAndFogState();
 
@@ -478,15 +847,36 @@ namespace SunnySettlers.Networking
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
+            if (IsDedicatedServerRuntime)
+            {
+                PushBuildingsSnapshotToClient(director, BlueClientId.Value, Faction.Blue);
+                PushBuildingsSnapshotToClient(director, RedClientId.Value, Faction.Red);
+            }
+            else
+            {
+                PushBuildingsSnapshotToClient(director, RedClientId.Value, Faction.Red);
+            }
+        }
+
+        private void PushBuildingsSnapshotToClient(SettlementDirector director, ulong targetClientId, Faction viewerFaction)
+        {
+            if (targetClientId == ulong.MaxValue || NetworkManager == null || !NetworkManager.ConnectedClients.ContainsKey(targetClientId))
+            {
+                return;
+            }
+
             _buildingSnapBuffer.Clear();
             for (int i = 0; i < director.Buildings.Count; i++)
             {
                 BuildingInstance b = director.Buildings[i];
                 if (b == null || b.IsDestroyed) continue;
 
-                // Privacy: only send Barracks soldier training progress for the client's own faction (Red)
+                // Privacy: only send Barracks soldier training progress for the receiving player's own faction
                 byte trainProgressByte = 255;
-                if (b.Type == BuildingType.Barracks && b.Owner == Faction.Red && b.State == BuildingState.Complete && b.IsTrainingSoldier)
+                if (b.Type == BuildingType.Barracks &&
+                    MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(b.Owner, viewerFaction) &&
+                    b.State == BuildingState.Complete &&
+                    b.IsTrainingSoldier)
                 {
                     float duration = Mathf.Max(0.01f, GameConfig.GetSoldierTrainDuration(b.Owner));
                     trainProgressByte = PvPBuildingSnapshot.EncodeTrainProgress(true, b.TrainTimer / duration);
@@ -521,7 +911,7 @@ namespace SunnySettlers.Networking
                 _buildingSnapBuffer.CopyTo(_buildingSnapArray);
             }
 
-            SyncBuildingsRpc(_buildingSnapArray);
+            SyncBuildingsRpc(_buildingSnapArray, RpcTarget.Single(targetClientId, RpcTargetUse.Temp));
         }
 
         private void PushUnitsSnapshot()
@@ -602,24 +992,68 @@ namespace SunnySettlers.Networking
             SyncResourcesAndWildlifeRpc(_resourceAmountBuffer, _wildlifeSnapBuffer);
         }
 
+        private void HandleClientDedicatedModeChanged(bool previous, bool current)
+        {
+            if (IsServer) return;
+            SendDedicatedAuthIfNeeded();
+            TryInitializeClientMatch();
+        }
+
+        private void HandleClientSlotChanged(ulong previous, ulong current)
+        {
+            if (IsServer) return;
+            TryInitializeClientMatch();
+        }
+
         private void HandleClientSeedChanged(int previous, int current)
         {
             if (IsServer || current == 0) return;
-            InitializeClientMatch(current);
+            TryInitializeClientMatch();
         }
 
-        private void InitializeClientMatch(int seed)
+        private void SendDedicatedAuthIfNeeded()
         {
-            if (_clientWorldInitialized && _appliedClientSeed == seed) return;
+            if (IsServer || !IsDedicatedServerMatch.Value || _clientAuthSent) return;
+            _clientAuthSent = true;
+            string token = PvPSessionManager.Instance != null ? PvPSessionManager.Instance.PendingJoinToken : "";
+            AuthenticateSlotRpc(token ?? "");
+        }
+
+        private Faction ResolveLocalClientFaction()
+        {
+            if (NetworkManager == null) return Faction.None;
+            ulong localId = NetworkManager.LocalClientId;
+            if (localId == BlueClientId.Value) return Faction.Blue;
+            if (localId == RedClientId.Value) return Faction.Red;
+            if (!IsDedicatedServerMatch.Value) return Faction.Red;
+            return Faction.None;
+        }
+
+        private void TryInitializeClientMatch()
+        {
+            int seed = WorldSeed.Value;
+            if (seed == 0) return;
+
+            Faction localFaction = ResolveLocalClientFaction();
+            if (localFaction == Faction.None) return;
+
+            if (_clientWorldInitialized && _appliedClientSeed == seed && _appliedClientFaction == localFaction) return;
             _clientWorldInitialized = true;
             _appliedClientSeed = seed;
+            _appliedClientFaction = localFaction;
             _replicaBuildingsById.Clear();
             _replicaUnitsById.Clear();
+
+            bool isRanked = IsRankedMatch.Value;
+            if (PvPSessionManager.Instance != null)
+            {
+                PvPSessionManager.Instance.ActiveMatchIsRanked = isRanked;
+            }
 
             GameManager gm = GameManager.Instance;
             if (gm != null)
             {
-                gm.ConfigureMatch(MatchMode.OnlinePvPClient, Faction.Red);
+                gm.ConfigureMatch(MatchMode.OnlinePvPClient, localFaction, isRanked);
                 gm.OnNetworkPauseToggleRequested = RequestPauseToggleFromUI;
                 gm.OnMatchExitCleanup = HandleMatchExitCleanup;
             }
@@ -627,11 +1061,11 @@ namespace SunnySettlers.Networking
             SettlementDirector director = SettlementDirector.Instance;
             if (director != null)
             {
-                director.ResetForSeed(seed, Faction.Red, authoritativeSim: false);
+                director.ResetForSeed(seed, localFaction, authoritativeSim: false);
             }
 
             var camCtrl = FindAnyObjectByType<DioramaCameraController>();
-            camCtrl?.FocusOnFactionHome(Faction.Red);
+            camCtrl?.FocusOnFactionHome(localFaction);
 
             BindPlacementHooks();
 
@@ -639,10 +1073,55 @@ namespace SunnySettlers.Networking
             {
                 gm.StartNewGame();
             }
-            GameShellUI.Instance?.ShowToast("1v1 PvP Started! You command Red Kingdom.", false);
+
+            string factionName = FactionUtility.GetDisplayName(localFaction);
+            string toast = isRanked
+                ? $"Ranked 1v1 ({_matchBlueName} [{_matchBlueElo}] vs {_matchRedName} [{_matchRedElo}]) — You command {factionName}!"
+                : $"1v1 PvP Started! You command {factionName} Kingdom.";
+            GameShellUI.Instance?.ShowToast(toast, false);
 
             ApplyEconomySnapshotToClient(EconomyState.Value);
             ApplyPhaseToClient((PvPMatchPhase)MatchPhase.Value);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void SyncMatchMetadataRpc(string blueName, int blueElo, string redName, int redElo)
+        {
+            _matchBlueName = string.IsNullOrEmpty(blueName) ? "Blue" : blueName;
+            _matchRedName = string.IsNullOrEmpty(redName) ? "Red" : redName;
+            _matchBlueElo = blueElo;
+            _matchRedElo = redElo;
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void NotifyRankedResultRpc(
+            bool isRanked,
+            byte winnerFaction,
+            int blueBefore,
+            int blueAfter,
+            int blueDelta,
+            int redBefore,
+            int redAfter,
+            int redDelta,
+            string reason)
+        {
+            var summary = new RankedResultSummary
+            {
+                IsRanked = isRanked,
+                WinnerFaction = winnerFaction,
+                BlueBefore = blueBefore,
+                BlueAfter = blueAfter,
+                BlueDelta = blueDelta,
+                RedBefore = redBefore,
+                RedAfter = redAfter,
+                RedDelta = redDelta,
+                Reason = reason ?? "conquest"
+            };
+            if (PvPSessionManager.Instance != null)
+            {
+                PvPSessionManager.Instance.LastRankedResult = summary;
+            }
+            GameShellUI.Instance?.RefreshEndPanelWithRankedResult(summary);
         }
 
         private void HandleClientEconomyChanged(PvPEconomySnapshot previous, PvPEconomySnapshot current)
@@ -742,8 +1221,8 @@ namespace SunnySettlers.Networking
             TryApplyClientMatchEnd((Faction)winnerFactionByte);
         }
 
-        [Rpc(SendTo.NotServer)]
-        private void SyncBuildingsRpc(PvPBuildingSnapshot[] snapshots)
+        [Rpc(SendTo.SpecifiedInParams)]
+        private void SyncBuildingsRpc(PvPBuildingSnapshot[] snapshots, RpcParams rpcParams = default)
         {
             if (!_clientWorldInitialized || snapshots == null) return;
 

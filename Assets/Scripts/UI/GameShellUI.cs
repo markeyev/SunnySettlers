@@ -25,12 +25,24 @@ namespace SunnySettlers.UI
         private GameObject _pausePanel;
         private GameObject _endPanel;
         private GameObject _pvpLobbyPanel;
-        private GameObject _pvpHostSection;
-        private GameObject _pvpJoinSection;
+        private GameObject _mmSection;
+        private GameObject _leaderboardSection;
+        private GameObject _privateSection;
+        private Button _tabMmBtn;
+        private Button _tabLbBtn;
+        private Button _tabPrivBtn;
+        private TMP_InputField _mmNameInput;
+        private TMP_InputField _mmServerUrlInput;
+        private TextMeshProUGUI _mmProfileText;
+        private GameObject _mmFindRankedBtn;
+        private GameObject _mmFindCasualBtn;
+        private GameObject _mmCancelBtn;
+        private TextMeshProUGUI _leaderboardBodyText;
         private TextMeshProUGUI _pvpHeadingText;
         private TextMeshProUGUI _pvpCodeText;
         private TextMeshProUGUI _pvpStatusText;
         private TMP_InputField _pvpJoinInput;
+        private int _activePvpTab;
         private Image _fadeOverlay;
 
         private TextMeshProUGUI _titlePromptText;
@@ -54,6 +66,14 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _endHeading;
         private TextMeshProUGUI _endSummary;
         private RectTransform _endCardRect;
+        private GameObject _againBtnObj;
+
+        private TextMeshProUGUI _pauseHeadingText;
+        private GameObject _resumeBtnObj;
+        private TextMeshProUGUI _resumeBtnLabel;
+        private GameObject _restartBtnObj;
+        private TextMeshProUGUI _titleBtnLabel;
+        private TextMeshProUGUI _pauseBtnLabel;
 
         private GameObject _hoverTooltipObj;
         private RectTransform _hoverTooltipRect;
@@ -83,15 +103,22 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _fpsCapBtnLabel;
         private TextMeshProUGUI _qualityBtnLabel;
         private MatchMode _lastVersionMatchMode = (MatchMode)(-1);
+        private bool _lastVersionIsRanked;
         private bool _versionBadgeInitialized;
 
         public TextMeshProUGUI VersionLabel => _versionBadgeText;
         public string VersionLabelText => _versionBadgeText != null ? _versionBadgeText.text : string.Empty;
         public bool IsPvPLobbyOpen => _pvpLobbyPanel != null && _pvpLobbyPanel.activeSelf;
+        public int ActivePvPLobbyTab => _activePvpTab;
 
         public void SetPvPLobbyOverlayActiveForTest(bool active)
         {
             if (_pvpLobbyPanel != null) _pvpLobbyPanel.SetActive(active);
+        }
+
+        public void SelectPvPLobbyTabForTest(int tabIndex)
+        {
+            SelectPvPLobbyTab(tabIndex);
         }
 
         private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
@@ -152,17 +179,59 @@ namespace SunnySettlers.UI
                 _pvpLobbyPanel.SetActive(false);
             }
             _hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
-            _pausePanel.SetActive(state == GameState.Paused);
+
+            bool liveRankedMenu = state == GameState.Playing && GameManager.Instance != null && GameManager.Instance.IsLocalLiveMenuOpen;
+            _pausePanel.SetActive(state == GameState.Paused || liveRankedMenu);
             _endPanel.SetActive(state == GameState.Victory || state == GameState.Defeat);
 
             if (state == GameState.Paused)
             {
+                ConfigurePausePanelAppearance(isLiveRankedMenu: false);
+                RefreshPauseSettingsLabels();
+            }
+            else if (liveRankedMenu)
+            {
+                ConfigurePausePanelAppearance(isLiveRankedMenu: true);
                 RefreshPauseSettingsLabels();
             }
 
             if (state == GameState.Victory || state == GameState.Defeat)
             {
                 PopulateEndPanel(state == GameState.Victory);
+            }
+        }
+
+        public void SetRankedLiveMenuOpen(bool open)
+        {
+            if (_pausePanel == null) return;
+            _pausePanel.SetActive(open);
+            if (open)
+            {
+                ConfigurePausePanelAppearance(isLiveRankedMenu: true);
+                RefreshPauseSettingsLabels();
+            }
+        }
+
+        private void ConfigurePausePanelAppearance(bool isLiveRankedMenu)
+        {
+            bool isPvP = GameManager.Instance != null && GameManager.Instance.IsOnlinePvP;
+            bool isRanked = GameManager.Instance != null && GameManager.Instance.IsRankedMatch;
+
+            if (_pauseHeadingText != null)
+            {
+                _pauseHeadingText.text = isLiveRankedMenu ? "RANKED MENU (LIVE)" : "GAME PAUSED";
+            }
+            if (_resumeBtnLabel != null)
+            {
+                _resumeBtnLabel.text = isLiveRankedMenu ? "CLOSE MENU" : "RESUME";
+            }
+            if (_restartBtnObj != null)
+            {
+                _restartBtnObj.SetActive(!isPvP);
+            }
+            if (_titleBtnLabel != null)
+            {
+                _titleBtnLabel.text = isRanked ? "SURRENDER & LEAVE" : "MAIN TITLE";
             }
         }
 
@@ -240,19 +309,19 @@ namespace SunnySettlers.UI
             });
             _titlePromptText = playBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-            var hostBtn = CreateButton(_titlePanel.transform, "HostPvpButton", "HOST 1v1 PVP", new Vector2(0.5f, 0.19f), new Vector2(210f, 46f), Palette.TeamBlue, Palette.UiTextLight, 17, () =>
+            var publicBtn = CreateButton(_titlePanel.transform, "PublicPvpButton", "RANKED / PUBLIC 1v1", new Vector2(0.5f, 0.19f), new Vector2(246f, 46f), Palette.TeamBlue, Palette.UiTextLight, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
-                OpenPvPLobby(isHost: true);
+                OpenPvPLobby(tabIndex: 0);
             });
-            hostBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-114f, 0f);
+            publicBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-132f, 0f);
 
-            var joinBtn = CreateButton(_titlePanel.transform, "JoinPvpButton", "JOIN 1v1 PVP", new Vector2(0.5f, 0.19f), new Vector2(210f, 46f), Palette.AccentGold, Palette.UiTextDark, 17, () =>
+            var privateBtn = CreateButton(_titlePanel.transform, "PrivatePvpButton", "PRIVATE ROOM", new Vector2(0.5f, 0.19f), new Vector2(224f, 46f), Palette.AccentGold, Palette.UiTextDark, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
-                OpenPvPLobby(isHost: false);
+                OpenPvPLobby(tabIndex: 2);
             });
-            joinBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(114f, 0f);
+            privateBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(124f, 0f);
 
             CreateButton(_titlePanel.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.09f), new Vector2(220f, 40f), Palette.UiWoodPanel, Palette.UiParchment, 14, () =>
             {
@@ -263,19 +332,113 @@ namespace SunnySettlers.UI
 
         private void BuildPvPLobbyOverlay()
         {
-            _pvpLobbyPanel = CreatePanel("PvPLobbyOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.72f));
-            var card = CreatePanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(520f, 340f), Vector2.zero, Palette.UiWoodPanel);
+            _pvpLobbyPanel = CreatePanel("PvPLobbyOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.76f));
+            var card = CreatePanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(640f, 470f), Vector2.zero, Palette.UiWoodPanel);
             AddStyledBorder(card, Palette.AccentGold);
 
-            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "1v1 ONLINE PVP", 28, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 118f), new Vector2(460f, 44f));
+            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "ONLINE 1v1 MULTIPLAYER", 26, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 196f), new Vector2(580f, 40f));
 
-            // Host section
-            _pvpHostSection = CreateContainer("HostSection", card.transform, Vector2.zero, Vector2.one);
-            var codeBg = CreatePanel("CodeBox", _pvpHostSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(300f, 56f), new Vector2(-60f, 34f), Palette.ShadowSlate);
+            // Top Tab Row
+            var mmTabGo = CreateButton(card.transform, "TabMatchmakingBtn", "MATCHMAKING", new Vector2(0.5f, 0.5f), new Vector2(184f, 36f), Palette.AccentGold, Palette.UiTextDark, 14, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                SelectPvPLobbyTab(0);
+            });
+            mmTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(-194f, 152f);
+            _tabMmBtn = mmTabGo.GetComponent<Button>();
+
+            var lbTabGo = CreateButton(card.transform, "TabLeaderboardBtn", "LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(184f, 36f), Palette.TimberLight, Palette.UiTextDark, 14, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                SelectPvPLobbyTab(1);
+            });
+            lbTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 152f);
+            _tabLbBtn = lbTabGo.GetComponent<Button>();
+
+            var privTabGo = CreateButton(card.transform, "TabPrivateBtn", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(184f, 36f), Palette.TimberLight, Palette.UiTextDark, 14, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                SelectPvPLobbyTab(2);
+            });
+            privTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(194f, 152f);
+            _tabPrivBtn = privTabGo.GetComponent<Button>();
+
+            // Tab 0: Public & Ranked Matchmaking
+            _mmSection = CreateContainer("MatchmakingSection", card.transform, Vector2.zero, Vector2.one);
+            CreateText(_mmSection.transform, "NameLbl", "PLAYER", 12, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(-215f, 110f), new Vector2(130f, 20f));
+            _mmNameInput = CreateInputField(_mmSection.transform, "MmNameInput", new Vector2(-190f, 82f), new Vector2(180f, 38f), "SETTLER", 16, 18, TMP_InputField.CharacterValidation.None);
+
+            CreateText(_mmSection.transform, "ServerLbl", "COORDINATOR URL", 12, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(44f, 110f), new Vector2(240f, 20f));
+            _mmServerUrlInput = CreateInputField(_mmSection.transform, "MmServerInput", new Vector2(46f, 82f), new Vector2(264f, 38f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 13, 120, TMP_InputField.CharacterValidation.None);
+
+            var refreshProfileBtn = CreateButton(_mmSection.transform, "RefreshProfileBtn", "SYNC", new Vector2(0.5f, 0.5f), new Vector2(96f, 38f), Palette.UiParchment, Palette.UiTextDark, 13, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                SaveMatchmakingSettingsFromUI();
+                RefreshPlayerProfile();
+            });
+            refreshProfileBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(236f, 82f);
+
+            var profileBanner = CreatePanel("ProfileBanner", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560f, 44f), new Vector2(0f, 28f), Palette.ShadowSlate);
+            AddStyledBorder(profileBanner, Palette.UiWoodBorder);
+            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "ELO 1000 · BRONZE   |   0W - 0L (Ranked)", 16, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(540f, 36f));
+
+            _mmFindRankedBtn = CreateButton(_mmSection.transform, "FindRankedBtn", "FIND RANKED (ELO)", new Vector2(0.5f, 0.5f), new Vector2(268f, 52f), Palette.AccentGold, Palette.UiTextDark, 16, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                StartMatchmakingSearch(MatchQueueType.Ranked);
+            });
+            _mmFindRankedBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-144f, -32f);
+
+            _mmFindCasualBtn = CreateButton(_mmSection.transform, "FindCasualBtn", "FIND PUBLIC MATCH", new Vector2(0.5f, 0.5f), new Vector2(268f, 52f), Palette.TeamBlue, Palette.UiTextLight, 16, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                StartMatchmakingSearch(MatchQueueType.Casual);
+            });
+            _mmFindCasualBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(144f, -32f);
+
+            _mmCancelBtn = CreateButton(_mmSection.transform, "CancelSearchBtn", "CANCEL SEARCH", new Vector2(0.5f, 0.5f), new Vector2(240f, 46f), Palette.AlertCoral, Palette.UiTextLight, 15, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                MatchmakingClient.Instance?.CancelQueue();
+                UpdateMatchmakingButtonsState(false);
+            });
+            _mmCancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -32f);
+            _mmCancelBtn.SetActive(false);
+
+            // Tab 1: Ranked Leaderboard
+            _leaderboardSection = CreateContainer("LeaderboardSection", card.transform, Vector2.zero, Vector2.one);
+            var lbBox = CreatePanel("LeaderboardBox", _leaderboardSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560f, 204f), new Vector2(0f, 16f), Palette.ShadowSlate);
+            AddStyledBorder(lbBox, Palette.UiWoodBorder);
+            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH to load top Ranked kingdoms.", 14, Palette.UiParchment, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(532f, 184f));
+
+            var lbRefreshBtn = CreateButton(_leaderboardSection.transform, "LbRefreshBtn", "REFRESH STANDINGS", new Vector2(0.5f, 0.5f), new Vector2(220f, 36f), Palette.UiParchment, Palette.UiTextDark, 14, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                RefreshLeaderboard();
+            });
+            lbRefreshBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -108f);
+
+            // Tab 2: Private Room (Relay Host / Join by Code)
+            _privateSection = CreateContainer("PrivateRoomSection", card.transform, Vector2.zero, Vector2.one);
+            var hostBtn = CreateButton(_privateSection.transform, "PrivateCreateBtn", "CREATE ROOM CODE", new Vector2(0.5f, 0.5f), new Vector2(204f, 48f), Palette.TeamBlue, Palette.UiTextLight, 14, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                if (_pvpCodeText != null) _pvpCodeText.text = "CREATING...";
+                if (_pvpStatusText != null)
+                {
+                    _pvpStatusText.color = Palette.UiParchment;
+                    _pvpStatusText.text = "Signing in and allocating Relay room...";
+                }
+                PvPSessionManager.Instance?.StartHostRelayFromUI();
+            });
+            hostBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-180f, 70f);
+
+            var codeBg = CreatePanel("CodeBox", _privateSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(206f, 48f), new Vector2(36f, 70f), Palette.ShadowSlate);
             AddStyledBorder(codeBg, Palette.UiWoodBorder);
-            _pvpCodeText = CreateText(codeBg.transform, "RoomCode", "CREATING...", 26, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(280f, 46f));
+            _pvpCodeText = CreateText(codeBg.transform, "RoomCode", "---", 22, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(190f, 40f));
 
-            var copyBtn = CreateButton(_pvpHostSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(104f, 56f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
+            var copyBtn = CreateButton(_privateSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(96f, 48f), Palette.UiParchment, Palette.UiTextDark, 15, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 string code = PvPSessionManager.Instance != null ? PvPSessionManager.Instance.CurrentJoinCode : "";
@@ -285,30 +448,11 @@ namespace SunnySettlers.UI
                     ShowToast($"Copied code: {code}", false);
                 }
             });
-            copyBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(154f, 34f);
+            copyBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(196f, 70f);
 
-            // Join section
-            _pvpJoinSection = CreateContainer("JoinSection", card.transform, Vector2.zero, Vector2.one);
-            var inputBg = CreatePanel("JoinCodeInput", _pvpJoinSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(280f, 52f), new Vector2(-68f, 34f), Palette.UiParchment);
-            AddStyledBorder(inputBg, Palette.UiTextDark);
+            _pvpJoinInput = CreateInputField(_privateSection.transform, "JoinCodeInput", new Vector2(-72f, -4f), new Vector2(280f, 48f), "ENTER ROOM CODE", 20, 10, TMP_InputField.CharacterValidation.Alphanumeric);
 
-            var textArea = CreateContainer("TextArea", inputBg.transform, Vector2.zero, Vector2.one);
-            var taRect = textArea.GetComponent<RectTransform>();
-            taRect.offsetMin = new Vector2(12f, 6f);
-            taRect.offsetMax = new Vector2(-12f, -6f);
-            textArea.AddComponent<RectMask2D>();
-
-            var placeholder = CreateText(textArea.transform, "Placeholder", "ENTER ROOM CODE", 18, new Color(0.45f, 0.40f, 0.34f, 0.85f), TextAlignmentOptions.Center, Vector2.zero, new Vector2(256f, 40f));
-            var inputText = CreateText(textArea.transform, "Text", "", 22, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, new Vector2(256f, 40f));
-
-            _pvpJoinInput = inputBg.AddComponent<TMP_InputField>();
-            _pvpJoinInput.textViewport = taRect;
-            _pvpJoinInput.textComponent = inputText;
-            _pvpJoinInput.placeholder = placeholder;
-            _pvpJoinInput.characterLimit = 10;
-            _pvpJoinInput.characterValidation = TMP_InputField.CharacterValidation.Alphanumeric;
-
-            var joinGoBtn = CreateButton(_pvpJoinSection.transform, "ConfirmJoinBtn", "JOIN", new Vector2(0.5f, 0.5f), new Vector2(118f, 52f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            var joinGoBtn = CreateButton(_privateSection.transform, "ConfirmJoinBtn", "JOIN CODE", new Vector2(0.5f, 0.5f), new Vector2(140f, 48f), Palette.ValidMint, Palette.UiTextLight, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 if (_pvpJoinInput != null)
@@ -316,73 +460,285 @@ namespace SunnySettlers.UI
                     PvPSessionManager.Instance?.StartJoinRelayFromUI(_pvpJoinInput.text);
                 }
             });
-            joinGoBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(142f, 34f);
+            joinGoBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(154f, -4f);
 
-            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Waiting...", 15, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -46f), new Vector2(460f, 58f));
+            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Ready.", 14, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -120f), new Vector2(580f, 48f));
 
-            var cancelBtn = CreateButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(220f, 44f), Palette.RoofTerracotta, Palette.UiTextLight, 16, () =>
+            var cancelBtn = CreateButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(220f, 42f), Palette.RoofTerracotta, Palette.UiTextLight, 15, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
+                MatchmakingClient.Instance?.CancelQueueSilently();
                 PvPSessionManager.Instance?.ShutdownImmediate();
                 _pvpLobbyPanel.SetActive(false);
             });
-            cancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -120f);
+            cancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -186f);
 
             _pvpLobbyPanel.SetActive(false);
         }
 
-        private void OpenPvPLobby(bool isHost)
+        private TMP_InputField CreateInputField(
+            Transform parent,
+            string name,
+            Vector2 pos,
+            Vector2 size,
+            string placeholderStr,
+            int fontSize,
+            int charLimit,
+            TMP_InputField.CharacterValidation validation)
+        {
+            var inputBg = CreatePanel(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), size, pos, Palette.UiParchment);
+            AddStyledBorder(inputBg, Palette.UiTextDark);
+
+            var textArea = CreateContainer("TextArea", inputBg.transform, Vector2.zero, Vector2.one);
+            var taRect = textArea.GetComponent<RectTransform>();
+            taRect.offsetMin = new Vector2(10f, 4f);
+            taRect.offsetMax = new Vector2(-10f, -4f);
+            textArea.AddComponent<RectMask2D>();
+
+            Vector2 textSize = size - new Vector2(20f, 8f);
+            var placeholder = CreateText(textArea.transform, "Placeholder", placeholderStr, Mathf.Max(11, fontSize - 2), new Color(0.45f, 0.40f, 0.34f, 0.85f), TextAlignmentOptions.Center, Vector2.zero, textSize);
+            var inputText = CreateText(textArea.transform, "Text", "", fontSize, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, textSize);
+
+            var field = inputBg.AddComponent<TMP_InputField>();
+            field.textViewport = taRect;
+            field.textComponent = inputText;
+            field.placeholder = placeholder;
+            field.characterLimit = charLimit;
+            field.characterValidation = validation;
+            return field;
+        }
+
+        private void OpenPvPLobby(int tabIndex)
         {
             if (_pvpLobbyPanel == null) return;
+            EnsureMatchmakingEventsHooked();
             _pvpLobbyPanel.SetActive(true);
-            _pvpHostSection?.SetActive(isHost);
-            _pvpJoinSection?.SetActive(!isHost);
 
-            if (isHost)
+            var settings = GameManager.Instance != null && GameManager.Instance.Platform != null
+                ? GameManager.Instance.Platform.LoadSettings()
+                : null;
+            if (_mmNameInput != null)
             {
-                if (_pvpHeadingText != null) _pvpHeadingText.text = "HOST 1v1 PVP (BLUE)";
-                if (_pvpCodeText != null) _pvpCodeText.text = "CREATING...";
-                if (_pvpStatusText != null)
+                _mmNameInput.text = settings != null && !string.IsNullOrWhiteSpace(settings.DisplayName)
+                    ? settings.DisplayName
+                    : "Settler";
+            }
+            if (_mmServerUrlInput != null)
+            {
+                _mmServerUrlInput.text = MatchmakingClient.ResolveConfiguredServerUrl();
+            }
+
+            SelectPvPLobbyTab(tabIndex);
+        }
+
+        private void SelectPvPLobbyTab(int tabIndex)
+        {
+            _activePvpTab = Mathf.Clamp(tabIndex, 0, 2);
+            _mmSection?.SetActive(_activePvpTab == 0);
+            _leaderboardSection?.SetActive(_activePvpTab == 1);
+            _privateSection?.SetActive(_activePvpTab == 2);
+
+            UpdateTabButtonVisual(_tabMmBtn, _activePvpTab == 0);
+            UpdateTabButtonVisual(_tabLbBtn, _activePvpTab == 1);
+            UpdateTabButtonVisual(_tabPrivBtn, _activePvpTab == 2);
+
+            if (_pvpHeadingText != null)
+            {
+                _pvpHeadingText.text = _activePvpTab == 0
+                    ? "ONLINE MATCHMAKING (DEDICATED)"
+                    : (_activePvpTab == 1 ? "RANKED ELO LEADERBOARD" : "PRIVATE ROOM (JOIN CODE)");
+            }
+
+            if (_activePvpTab == 0)
+            {
+                bool searching = MatchmakingClient.Instance != null && MatchmakingClient.Instance.IsSearching;
+                UpdateMatchmakingButtonsState(searching);
+                if (!searching && _pvpStatusText != null)
                 {
                     _pvpStatusText.color = Palette.UiParchment;
-                    _pvpStatusText.text = "Signing in and allocating Relay room...";
+                    _pvpStatusText.text = "Ranked updates your ELO (1000 start). Disconnects count as forfeit.";
                 }
-                PvPSessionManager.Instance?.StartHostRelayFromUI();
+                RefreshPlayerProfile();
+            }
+            else if (_activePvpTab == 1)
+            {
+                RefreshLeaderboard();
             }
             else
             {
-                if (_pvpHeadingText != null) _pvpHeadingText.text = "JOIN 1v1 PVP (RED)";
-                if (_pvpJoinInput != null)
-                {
-                    _pvpJoinInput.text = "";
-                    _pvpJoinInput.ActivateInputField();
-                }
                 if (_pvpStatusText != null)
                 {
                     _pvpStatusText.color = Palette.UiParchment;
-                    _pvpStatusText.text = "Enter your friend's room code and click JOIN.";
+                    _pvpStatusText.text = "Create a private Relay code or enter your friend's code.";
                 }
             }
+        }
+
+        private static void UpdateTabButtonVisual(Button btn, bool active)
+        {
+            if (btn == null) return;
+            var img = btn.GetComponent<Image>();
+            if (img != null) img.color = active ? Palette.AccentGold : Palette.TimberLight;
+        }
+
+        private void SaveMatchmakingSettingsFromUI()
+        {
+            var platform = GameManager.Instance != null ? GameManager.Instance.Platform : null;
+            if (platform == null) return;
+
+            var settings = platform.LoadSettings();
+            if (_mmNameInput != null)
+            {
+                settings.DisplayName = MatchmakingRatingUtility.SanitizeDisplayName(_mmNameInput.text);
+                _mmNameInput.text = settings.DisplayName;
+            }
+            if (_mmServerUrlInput != null)
+            {
+                settings.MatchmakingServerUrl = DedicatedServerArgsParser.NormalizeUrl(_mmServerUrlInput.text);
+                _mmServerUrlInput.text = settings.MatchmakingServerUrl;
+            }
+            platform.SaveSettings(settings);
+        }
+
+        private string GetConfiguredServerUrlFromUI()
+        {
+            if (_mmServerUrlInput != null && !string.IsNullOrWhiteSpace(_mmServerUrlInput.text))
+            {
+                return DedicatedServerArgsParser.NormalizeUrl(_mmServerUrlInput.text);
+            }
+            return MatchmakingClient.ResolveConfiguredServerUrl();
+        }
+
+        private void StartMatchmakingSearch(MatchQueueType queue)
+        {
+            SaveMatchmakingSettingsFromUI();
+            var platform = GameManager.Instance != null ? GameManager.Instance.Platform : null;
+            string playerId = platform != null ? platform.PlayerId : System.Guid.NewGuid().ToString("N");
+            string displayName = platform != null ? platform.PlayerDisplayName : "Settler";
+            string url = GetConfiguredServerUrlFromUI();
+
+            UpdateMatchmakingButtonsState(true);
+            MatchmakingClient.Instance?.JoinQueue(queue, url, playerId, displayName);
+        }
+
+        private void UpdateMatchmakingButtonsState(bool searching)
+        {
+            _mmFindRankedBtn?.SetActive(!searching);
+            _mmFindCasualBtn?.SetActive(!searching);
+            _mmCancelBtn?.SetActive(searching);
+        }
+
+        private void RefreshPlayerProfile()
+        {
+            if (_mmProfileText == null) return;
+            var platform = GameManager.Instance != null ? GameManager.Instance.Platform : null;
+            string playerId = platform != null ? platform.PlayerId : "";
+            if (string.IsNullOrEmpty(playerId) || MatchmakingClient.Instance == null) return;
+
+            string url = GetConfiguredServerUrlFromUI();
+            MatchmakingClient.Instance.FetchProfile(
+                url,
+                playerId,
+                profile =>
+                {
+                    if (_mmProfileText != null)
+                    {
+                        _mmProfileText.color = Palette.AccentGold;
+                        _mmProfileText.text = $"ELO {profile.elo} · {profile.tier.ToUpperInvariant()}   |   {profile.rankedWins}W - {profile.rankedLosses}L (Ranked)";
+                    }
+                },
+                err =>
+                {
+                    if (_mmProfileText != null)
+                    {
+                        _mmProfileText.color = Palette.UiParchment;
+                        _mmProfileText.text = "Coordinator offline — verify Server URL or start local Coordinator";
+                    }
+                });
+        }
+
+        private void RefreshLeaderboard()
+        {
+            if (_leaderboardBodyText == null || MatchmakingClient.Instance == null) return;
+            _leaderboardBodyText.text = "Loading leaderboard...";
+            string url = GetConfiguredServerUrlFromUI();
+            MatchmakingClient.Instance.FetchLeaderboard(
+                url,
+                10,
+                resp =>
+                {
+                    if (_leaderboardBodyText == null) return;
+                    if (resp.entries == null || resp.entries.Length == 0)
+                    {
+                        _leaderboardBodyText.text = "No ranked matches settled yet.\nBe the first kingdom on the leaderboard!";
+                        return;
+                    }
+
+                    var sb = new System.Text.StringBuilder();
+                    for (int i = 0; i < resp.entries.Length; i++)
+                    {
+                        LeaderboardEntryDto e = resp.entries[i];
+                        sb.AppendLine($"#{e.rank,-2}  {e.displayName,-16}  {e.elo} ELO ({e.tier})   {e.rankedWins}W-{e.rankedLosses}L");
+                    }
+                    _leaderboardBodyText.text = sb.ToString();
+                },
+                err =>
+                {
+                    if (_leaderboardBodyText != null)
+                    {
+                        _leaderboardBodyText.text = $"Could not load leaderboard: {err}";
+                    }
+                });
+        }
+
+        private bool _matchmakingEventsHooked;
+
+        private void EnsureMatchmakingEventsHooked()
+        {
+            if (_matchmakingEventsHooked) return;
+            var mm = MatchmakingClient.Instance;
+            if (mm == null) return;
+            _matchmakingEventsHooked = true;
+            mm.OnQueueStatusUpdated += HandleQueueStatusUpdated;
+            mm.OnMatchmakingError += HandleLobbyError;
+        }
+
+        private void HandleQueueStatusUpdated(string status, bool searching)
+        {
+            UpdateMatchmakingButtonsState(searching);
+            HandleLobbyStatus(status);
         }
 
         private void HookPvPSessionEvents()
         {
             var mgr = PvPSessionManager.Instance;
-            if (mgr == null) return;
-            mgr.OnLobbyStatusChanged += HandleLobbyStatus;
-            mgr.OnJoinCodeReady += HandleLobbyCodeReady;
-            mgr.OnLobbyError += HandleLobbyError;
-            mgr.OnSessionClosed += HandleSessionClosed;
+            if (mgr != null)
+            {
+                mgr.OnLobbyStatusChanged += HandleLobbyStatus;
+                mgr.OnJoinCodeReady += HandleLobbyCodeReady;
+                mgr.OnLobbyError += HandleLobbyError;
+                mgr.OnSessionClosed += HandleSessionClosed;
+            }
+            EnsureMatchmakingEventsHooked();
         }
 
         private void UnhookPvPSessionEvents()
         {
             var mgr = PvPSessionManager.Instance;
-            if (mgr == null) return;
-            mgr.OnLobbyStatusChanged -= HandleLobbyStatus;
-            mgr.OnJoinCodeReady -= HandleLobbyCodeReady;
-            mgr.OnLobbyError -= HandleLobbyError;
-            mgr.OnSessionClosed -= HandleSessionClosed;
+            if (mgr != null)
+            {
+                mgr.OnLobbyStatusChanged -= HandleLobbyStatus;
+                mgr.OnJoinCodeReady -= HandleLobbyCodeReady;
+                mgr.OnLobbyError -= HandleLobbyError;
+                mgr.OnSessionClosed -= HandleSessionClosed;
+            }
+            var mm = MatchmakingClient.Instance;
+            if (mm != null && _matchmakingEventsHooked)
+            {
+                _matchmakingEventsHooked = false;
+                mm.OnQueueStatusUpdated -= HandleQueueStatusUpdated;
+                mm.OnMatchmakingError -= HandleLobbyError;
+            }
         }
 
         private void HandleLobbyStatus(string msg)
@@ -466,6 +822,7 @@ namespace SunnySettlers.UI
                 GameManager.Instance?.TogglePause();
             });
             pauseBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(525f, 0f);
+            _pauseBtnLabel = pauseBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             // Placement Status Banner
             _placementBannerObj = CreatePanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(720f, 38f), new Vector2(0f, 138f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.92f));
@@ -610,7 +967,7 @@ namespace SunnySettlers.UI
             var card = CreatePanel("PauseCard", _pausePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(440f, 470f), Vector2.zero, Palette.UiWoodPanel);
             AddStyledBorder(card, Palette.AccentGold);
 
-            CreateText(card.transform, "PauseHeading", "GAME PAUSED", 34, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 190f), new Vector2(380f, 50f));
+            _pauseHeadingText = CreateText(card.transform, "PauseHeading", "GAME PAUSED", 32, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 190f), new Vector2(390f, 50f));
 
             CreateSliderRow(card.transform, "MUSIC VOLUME", 128f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f, val =>
             {
@@ -646,19 +1003,20 @@ namespace SunnySettlers.UI
 
             RefreshPauseSettingsLabels();
 
-            var resumeBtn = CreateButton(card.transform, "ResumeBtn", "RESUME", new Vector2(0.5f, 0.5f), new Vector2(260f, 46f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            _resumeBtnObj = CreateButton(card.transform, "ResumeBtn", "RESUME", new Vector2(0.5f, 0.5f), new Vector2(260f, 46f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.TogglePause();
             });
-            resumeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -94f);
+            _resumeBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -94f);
+            _resumeBtnLabel = _resumeBtnObj.GetComponentInChildren<TextMeshProUGUI>();
 
-            var restartBtn = CreateButton(card.transform, "RestartBtn", "RESTART MATCH", new Vector2(0.5f, 0.5f), new Vector2(260f, 44f), Palette.TimberLight, Palette.UiTextDark, 17, () =>
+            _restartBtnObj = CreateButton(card.transform, "RestartBtn", "RESTART MATCH", new Vector2(0.5f, 0.5f), new Vector2(260f, 44f), Palette.TimberLight, Palette.UiTextDark, 17, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.RestartMatch();
             });
-            restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -146f);
+            _restartBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -146f);
 
             var titleBtn = CreateButton(card.transform, "TitleBtn", "MAIN TITLE", new Vector2(0.5f, 0.5f), new Vector2(260f, 42f), Palette.RoofTerracotta, Palette.UiTextLight, 16, () =>
             {
@@ -666,6 +1024,7 @@ namespace SunnySettlers.UI
                 GameManager.Instance?.ReturnToTitle();
             });
             titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -196f);
+            _titleBtnLabel = titleBtn.GetComponentInChildren<TextMeshProUGUI>();
         }
 
         private void RefreshPauseSettingsLabels()
@@ -699,14 +1058,14 @@ namespace SunnySettlers.UI
             _endCardRect = card.GetComponent<RectTransform>();
 
             _endHeading = CreateText(card.transform, "EndHeading", "VICTORY!", 44, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 106f), new Vector2(460f, 64f));
-            _endSummary = CreateText(card.transform, "EndSummary", "", 19, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, 14f), new Vector2(450f, 110f));
+            _endSummary = CreateText(card.transform, "EndSummary", "", 18, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, 8f), new Vector2(468f, 128f));
 
-            var againBtn = CreateButton(card.transform, "AgainBtn", "PLAY AGAIN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            _againBtnObj = CreateButton(card.transform, "AgainBtn", "PLAY AGAIN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.RestartMatch();
             });
-            againBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-115f, -105f);
+            _againBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(-115f, -105f);
 
             var menuBtn = CreateButton(card.transform, "MenuBtn", "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.UiParchment, Palette.UiTextDark, 18, () =>
             {
@@ -744,13 +1103,17 @@ namespace SunnySettlers.UI
         {
             if (_versionBadgeText == null) return;
             MatchMode mode = GameManager.Instance != null ? GameManager.Instance.CurrentMatchMode : MatchMode.SinglePlayerVsAI;
-            if (!force && _versionBadgeInitialized && mode == _lastVersionMatchMode) return;
+            bool isRanked = GameManager.Instance != null && GameManager.Instance.IsRankedMatch;
+            if (!force && _versionBadgeInitialized && mode == _lastVersionMatchMode && isRanked == _lastVersionIsRanked) return;
 
             _lastVersionMatchMode = mode;
+            _lastVersionIsRanked = isRanked;
             _versionBadgeInitialized = true;
             _versionBadgeText.text = mode == MatchMode.OnlinePvPHost
                 ? $"v{Application.version} · PvP Host"
-                : (mode == MatchMode.OnlinePvPClient ? $"v{Application.version} · PvP Client" : $"v{Application.version}");
+                : (mode == MatchMode.OnlinePvPClient
+                    ? (isRanked ? $"v{Application.version} · Ranked" : $"v{Application.version} · PvP Client")
+                    : $"v{Application.version}");
         }
 
         private void BuildFrameStatsOverlay()
@@ -773,20 +1136,55 @@ namespace SunnySettlers.UI
                 _endHeading.text = won ? "KINGDOM VICTORY!" : "KINGDOM FALLEN";
                 _endHeading.color = won ? Palette.AccentGold : Palette.AlertCoral;
             }
-            if (_endSummary != null && _director != null)
+            if (_againBtnObj != null)
             {
-                float mins = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds / 60f : 0f;
-                _endSummary.text =
-                    $"Land Controlled: {_director.Territory.GetOwnedPercent(LocalFaction):F0}%\n" +
-                    $"Houses Built: {_director.PlayerBuildingsBuilt}   |   Assaults Won: {_director.PlayerBattlesWon}\n" +
-                    $"Match Time: {mins:F1} min";
+                bool isPvP = GameManager.Instance != null && GameManager.Instance.IsOnlinePvP;
+                _againBtnObj.SetActive(!isPvP);
             }
+            RankedResultSummary? ranked = PvPSessionManager.Instance != null ? PvPSessionManager.Instance.LastRankedResult : null;
+            BuildEndPanelSummaryText(ranked);
             if (_endCardRect != null)
             {
                 StartCoroutine(Ease.Tween(0.35f, t =>
                 {
                     if (_endCardRect != null) _endCardRect.localScale = Vector3.one * t;
                 }, Ease.OutBack, true));
+            }
+        }
+
+        public void RefreshEndPanelWithRankedResult(RankedResultSummary summary)
+        {
+            if (_endSummary == null) return;
+            BuildEndPanelSummaryText(summary);
+        }
+
+        private void BuildEndPanelSummaryText(RankedResultSummary? summary)
+        {
+            if (_endSummary == null || _director == null) return;
+            float mins = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds / 60f : 0f;
+            string baseText =
+                $"Land Controlled: {_director.Territory.GetOwnedPercent(LocalFaction):F0}%\n" +
+                $"Houses Built: {_director.PlayerBuildingsBuilt}   |   Assaults Won: {_director.PlayerBattlesWon}\n" +
+                $"Match Time: {mins:F1} min";
+
+            if (summary.HasValue && summary.Value.IsRanked)
+            {
+                RankedResultSummary s = summary.Value;
+                bool localBlue = LocalFaction == Faction.Blue;
+                int before = localBlue ? s.BlueBefore : s.RedBefore;
+                int after = localBlue ? s.BlueAfter : s.RedAfter;
+                int delta = localBlue ? s.BlueDelta : s.RedDelta;
+                string tier = MatchmakingRatingUtility.GetRankTier(after);
+                string forfeitNote = string.Equals(s.Reason, "forfeit", System.StringComparison.OrdinalIgnoreCase) ? " · Forfeit" : "";
+                _endSummary.text = $"{baseText}\nRanked ELO: {before} -> {after} ({MatchmakingRatingUtility.FormatDelta(delta)}) · {tier}{forfeitNote}";
+            }
+            else if (GameManager.Instance != null && GameManager.Instance.IsRankedMatch)
+            {
+                _endSummary.text = $"{baseText}\nRanked ELO: Settling result with server...";
+            }
+            else
+            {
+                _endSummary.text = baseText;
             }
         }
 
@@ -910,6 +1308,15 @@ namespace SunnySettlers.UI
                 {
                     _lastSpeedStr = speedStr;
                     _speedBtnLabel.text = speedStr;
+                }
+            }
+
+            if (_pauseBtnLabel != null && GameManager.Instance != null)
+            {
+                string desiredPauseLabel = GameManager.Instance.IsRankedMatch ? "MENU" : "PAUSE";
+                if (_pauseBtnLabel.text != desiredPauseLabel)
+                {
+                    _pauseBtnLabel.text = desiredPauseLabel;
                 }
             }
 

@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.26.0 (2026-12-08)
+### Public & Ranked 1v1 Matchmaking, Dedicated Server & Single-VM Coordinator
+- **Headless Dedicated Server Mode (`PvPNetworkController.cs`, `PvPSessionManager.cs`, `DedicatedServerBootstrap.cs`, `RankingTypes.cs`)**:
+  - Generalized `PvPNetworkController` from listen-host (`Host == Blue`) to support true headless 0-local-player Dedicated Servers (`MatchMode.DedicatedServer`, `-dedicated-server` CLI args) where both **Blue** and **Red** are remote clients authenticated via per-match tokens (`AuthenticateSlotRpc`).
+  - Enforced per-client Barracks training progress privacy (`ShouldExposeBarracksTrainProgress`), immediate disconnect-forfeit resolution, and Ranked no-pause rules (`RequestTogglePauseRpc` blocked + non-freezing `RANKED MENU (LIVE)` for surrender/settings).
+- **Public & Ranked 1v1 Lobby + ELO Leaderboard (`MatchmakingClient.cs`, `GameShellUI.cs`, `LocalPlatformService.cs`)**:
+  - Updated Title Screen & Multiplayer Hub with three tabs (**Matchmaking**, **Leaderboard**, **Private Room** — keeping existing Host/Join Relay room codes intact).
+  - Supports **Ranked (ELO)** (`1000` start, `K=32`, tiers Wood → Crown), **Public Unranked**, persistent player ID/display name/server URL settings, live ELO delta display on match end, and `v0.26.0 · Ranked` version badge.
+- **All-in-One Coordinator & GCP Deployment (`ServerCoordinator/`, `Deploy/gcp/`, `SERVER_HOSTING.md`, `NETWORKING.md`)**:
+  - Added zero-dependency Node.js Matchmaker + server-authoritative ELO/Leaderboard service + Dedicated Server UDP process pool (`ServerCoordinator/`), along with idempotent GCP Compute Engine `e2-micro` / `e2-small` provisioning and `systemd` deployment scripts (`Deploy/gcp/`).
+- **Automated Verification (`MatchmakingAndDedicatedTests.cs`, `GameplayRegressionTests.cs`, `coordinator.test.js`)**:
+  - Verified **3/3** `ServerCoordinator` Node tests, **29/29** Unity EditMode tests, and **23/23** Unity PlayMode tests passing (`0` failures), plus live headless Dedicated Server startup & auto-abort smoke test.
+
 ## v0.25.0 (2026-12-08)
 ### Coastal Builder Fix & Pace-Adaptive Home-Securing AI
 - **Coastal / Edge Builder Fix (`BuildingInstance.cs`, `SettlerUnit.cs`)**:

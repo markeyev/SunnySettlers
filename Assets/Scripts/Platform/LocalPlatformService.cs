@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using SunnySettlers.Core;
 using UnityEngine;
 
 namespace SunnySettlers.Platform
@@ -14,7 +15,8 @@ namespace SunnySettlers.Platform
         private PersistentUserSettings _cached;
 
         public bool IsInitialized { get; } = true;
-        public string PlayerDisplayName => Environment.UserName;
+        public string PlayerId => LoadSettings().PlayerId;
+        public string PlayerDisplayName => LoadSettings().DisplayName;
 
         public LocalPlatformService()
         {
@@ -51,6 +53,7 @@ namespace SunnySettlers.Platform
                 {
                     string json = File.ReadAllText(_savePath);
                     _cached = JsonUtility.FromJson<PersistentUserSettings>(json) ?? new PersistentUserSettings();
+                    EnsureIdentityDefaults(_cached, saveIfChanged: true);
                     return _cached;
                 }
             }
@@ -60,7 +63,32 @@ namespace SunnySettlers.Platform
             }
 
             _cached = new PersistentUserSettings();
+            EnsureIdentityDefaults(_cached, saveIfChanged: true);
             return _cached;
+        }
+
+        private void EnsureIdentityDefaults(PersistentUserSettings settings, bool saveIfChanged)
+        {
+            bool changed = false;
+            if (string.IsNullOrWhiteSpace(settings.PlayerId))
+            {
+                settings.PlayerId = Guid.NewGuid().ToString("N");
+                changed = true;
+            }
+            if (string.IsNullOrWhiteSpace(settings.DisplayName))
+            {
+                settings.DisplayName = MatchmakingRatingUtility.SanitizeDisplayName(Environment.UserName);
+                changed = true;
+            }
+            if (string.IsNullOrWhiteSpace(settings.MatchmakingServerUrl))
+            {
+                settings.MatchmakingServerUrl = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
+                changed = true;
+            }
+            if (changed && saveIfChanged)
+            {
+                SaveSettings(settings);
+            }
         }
 
         public void SaveSettings(PersistentUserSettings settings)

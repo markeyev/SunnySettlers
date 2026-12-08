@@ -89,7 +89,8 @@ namespace SunnySettlers.Core
     {
         SinglePlayerVsAI = 0,
         OnlinePvPHost = 1,
-        OnlinePvPClient = 2
+        OnlinePvPClient = 2,
+        DedicatedServer = 3
     }
 
     public static class FactionUtility

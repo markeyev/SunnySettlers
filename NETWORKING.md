@@ -13,12 +13,14 @@
 
 ## Architecture Decision
 - **Netcode Stack**: **Netcode for GameObjects (`com.unity.netcode.gameobjects`)**
-- **Topology & Authority**: **Client-Hosted Listen Server (`Host = Faction.Blue`, `Client = Faction.Red`)** using **Unity Multiplayer Services Sessions + Relay (`WithRelayNetwork`)** for Host / Join by Code across home networks.
+- **Two Supported Topologies**:
+  1. **Private Room (Client-Hosted Listen Server)**: `Host = Faction.Blue`, `Client = Faction.Red` using **Unity Multiplayer Services Sessions + Relay (`WithRelayNetwork`)** for Host / Join by Code across home networks.
+  2. **Public & Ranked Matchmaking (Headless Dedicated Server)**: `MatchMode.DedicatedServer` (`0` local players; both `BlueClientId` and `RedClientId` remote clients over `UnityTransport` UDP), paired by the single-VM `ServerCoordinator/` service (`http` matchmaking + ELO store + child process UDP pool) documented in `SERVER_HOSTING.md`.
 - **Deciding Requirements**:
-  1. Private 1v1 PvP matches between friends via **Host / Join by Code** (trusted desktop session, zero dedicated server hosting bills).
+  1. Ranked play requires a trusted dedicated server (`IsRankedMatch`) so neither player controls simulation or submits client-reported ELO updates.
   2. Existing `MonoBehaviour` / procedural `GameObject` architecture (`SettlementDirector`, `SettlerUnit`, `BuildingInstance`, `DioramaWorldBuilder`).
   3. Slow-paced RTS command model: ~50–150 ms server confirmation delay for placing/demolishing buildings is acceptable, so rollback-and-replay prediction (`com.unity.netcode`) is not required.
-  4. Online PvP locks simulation speed to **1x** (`GameManager.IsOnlinePvP`) and disables `EnemyAIController`.
+  4. Online PvP locks simulation speed to **1x** (`GameManager.IsOnlinePvP`) and disables `EnemyAIController`; Ranked mode additionally disables match pause (`RequestTogglePauseRpc` rejected; `Esc`/`MENU` opens live non-freezing settings/surrender overlay).
 
 ## Networking Budgets (`PvPConfig`)
 All budgets are declared as constants in `Assets/Scripts/Networking/PvPNetworkTypes.cs` and verified by EditMode tests:
@@ -33,17 +35,17 @@ All budgets are declared as constants in `Assets/Scripts/Networking/PvPNetworkTy
 ## Replication Contract (`PvPNetworkController`)
 | State | Authority / Writer | Mechanism | Client Presentation |
 |---|---|---|---|
-| `WorldSeed`, `MatchPhase`, `WinnerFaction`, `RedClientId` | Host (Server) | `NetworkVariable<int>` / `NetworkVariable<byte>` / `NetworkVariable<ulong>` | Client generates identical island from `WorldSeed` (`DioramaWorldBuilder.BuildWorld`) with `LocalFaction = Faction.Red` |
-| `BlueEconomy`, `RedEconomy`, `Blue/Red FogBitmask`, `MatchElapsed` | Host (Server) | `NetworkVariable<PvPEconomySnapshot>` (`INetworkSerializeByMemcpy`) | HUD animates counters; `FogOfWarSystem` reveals explored cloud blanket locally |
-| Build & Demolish Commands | Client Request -> Host Validates | `RequestPlaceBuildingRpc` / `RequestDemolishBuildingRpc` (`[Rpc(SendTo.Server)]`) | Server executes `TryPlaceBuilding` / `TryDemolishBuilding` as sender's faction (`Blue` or `Red`) and replies via `CommandFeedbackRpc` |
-| Pause Toggle | Either Player -> Host Decides | `RequestTogglePauseRpc` (`[Rpc(SendTo.Server)]`) | Host transitions `MatchPhase` (`Playing <-> Paused`) and both peers call `GameManager.ApplyNetworkPause` |
-| Buildings, Units, Trees/Stone/Deer | Host (`SettlementDirector`) | Batched RPC snapshots (`SyncBuildingsRpc`, `SyncUnitsRpc`, `SyncResourcesAndWildlifeRpc`, `[Rpc(SendTo.NotServer)]`) | Client spawns/updates `IsNetworkReplica` entities, interpolates unit & deer positions locally, derives animations/FX/SFX locally |
-| Tower/Hall Arrow Projectiles | Host | `SpawnArrowVisualRpc` (`[Rpc(SendTo.NotServer)]`) | Visual-only `ArrowProjectile.Spawn` when explored by `LocalFaction` |
+| `WorldSeed`, `MatchPhase`, `WinnerFaction`, `BlueClientId`, `RedClientId`, `IsDedicatedServerMatch`, `IsRankedMatch` | Host / Dedicated Server | `NetworkVariable<int>` / `<byte>` / `<ulong>` / `<bool>` | Clients generate identical island from `WorldSeed` (`DioramaWorldBuilder.BuildWorld`) with assigned `LocalFaction` (`Blue` or `Red`) |
+| `BlueEconomy`, `RedEconomy`, `Blue/Red FogBitmask`, `MatchElapsed` | Host / Server | `NetworkVariable<PvPEconomySnapshot>` (`INetworkSerializeByMemcpy`) | HUD animates counters; `FogOfWarSystem` reveals explored cloud blanket locally |
+| Slot Authentication & Metadata | Client -> Dedicated Server | `AuthenticateSlotRpc(joinToken)` / `SyncMatchMetadataRpc` | Server maps Blue & Red tokens to separate remote `ClientId`s |
+| Build & Demolish Commands | Client Request -> Server Validates | `RequestPlaceBuildingRpc` / `RequestDemolishBuildingRpc` (`[Rpc(SendTo.Server)]`) | Server executes `TryPlaceBuilding` / `TryDemolishBuilding` as sender's faction (`Blue` or `Red`) and replies via `CommandFeedbackRpc` |
+| Pause Toggle (Private / Casual) | Either Player -> Server Decides | `RequestTogglePauseRpc` (`[Rpc(SendTo.Server)]`) | Server rejects in `IsRankedMatch`; otherwise toggles `MatchPhase` (`Playing <-> Paused`) |
+| Buildings, Units, Trees/Stone/Deer | Server (`SettlementDirector`) | Targeted `SyncBuildingsRpc` (`SpecifiedInParams` — Barracks training % visible only to owning client), `SyncUnitsRpc`, `SyncResourcesAndWildlifeRpc` | Client spawns/updates `IsNetworkReplica` entities, interpolates unit & deer positions locally, derives animations/FX/SFX locally |
+| Tower/Hall Arrow & Ranked Outcome | Server | `SpawnArrowVisualRpc` / `NotifyRankedResultRpc` | Visual arrow when explored; authoritative ELO delta summary on End screen |
 
 ## Lifecycle & Disconnect Policy
-- **Slot Assignment**: Server assigns `Host -> Faction.Blue` and first connecting client (`RedClientId`) -> `Faction.Red`. Rejects > 2 players / no client-chosen faction spoofing.
-- **Host Leave / Timeout**: Listen-server ends; client detects disconnect cleanly via `NetworkManager.OnClientDisconnectCallback`, shuts down `NetworkManager` & session, and returns to Title with status message.
-- **Client Disconnect Mid-Match**: Host treats opponent departure as a forfeit victory (`WinnerFaction = Faction.Blue`) and transitions cleanly.
+- **Slot Assignment**: Listen-Host assigns `Host -> Blue` and client -> `Red`. Dedicated Server validates `BlueToken`/`RedToken` via `AuthenticateSlotRpc`, binds both remote `ClientId`s, and enforces 2-player cap.
+- **Disconnect Mid-Match**: Server immediately resolves opponent forfeit victory (`CompleteAuthoritativeMatch(opponent, "forfeit")`), updates Ranked ELO if `IsRankedMatch`, notifies remaining client, and exits cleanly (`ServerCoordinator` reclaims UDP port).
 
 ## Verification Evidence
 

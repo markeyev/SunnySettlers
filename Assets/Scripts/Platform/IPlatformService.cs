@@ -12,6 +12,9 @@ namespace SunnySettlers.Platform
         public int MatchesWon;
         public int MatchesPlayed;
         public string[] UnlockedAchievements = Array.Empty<string>();
+        public string PlayerId = "";
+        public string DisplayName = "";
+        public string MatchmakingServerUrl = "http://127.0.0.1:8080";
     }
 
     /// <summary>
@@ -20,6 +23,7 @@ namespace SunnySettlers.Platform
     public interface IPlatformService
     {
         bool IsInitialized { get; }
+        string PlayerId { get; }
         string PlayerDisplayName { get; }
         void UnlockAchievement(string achievementId);
         void RecordMatchResult(bool won);

@@ -1251,6 +1251,87 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsFalse(ai.LastPacing.AllowNonSecurityExpansion, "AI 2+ zones ahead with safe home neighbors should stop sprawling out");
         }
 
+        [UnityTest]
+        public IEnumerator DedicatedServer_Mode_DisablesAI_LocksSpeed_AndRankedBlocksPauseFreeze()
+        {
+            yield return BootMainGameCoroutine();
+
+            var gm = GameManager.Instance;
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var ai = Object.FindAnyObjectByType<EnemyAIController>();
+            Assert.IsNotNull(gm);
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(ai);
+
+            // 1. Dedicated Server mode behaves as non-local authoritative PvP
+            gm.ConfigureMatch(MatchMode.DedicatedServer, Faction.None, isRanked: true);
+            Assert.IsTrue(gm.IsDedicatedServer);
+            Assert.IsTrue(gm.IsOnlinePvP);
+            Assert.IsTrue(gm.IsRankedMatch);
+
+            int buildingsBefore = director.Buildings.Count;
+            ai.GetType().GetField("_thinkTimer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.SetValue(ai, 0.01f);
+            yield return new WaitForSecondsRealtime(0.25f);
+            Assert.AreEqual(buildingsBefore, director.Buildings.Count, "EnemyAIController must remain disabled in DedicatedServer mode");
+
+            // Dedicated Server never pauses on Escape / TogglePause
+            gm.TogglePause();
+            Assert.AreEqual(GameState.Playing, gm.State);
+            Assert.AreEqual(1f, Time.timeScale, 0.001f);
+
+            // 2. Ranked client opens live menu without freezing Time.timeScale
+            gm.ConfigureMatch(MatchMode.OnlinePvPClient, Faction.Blue, isRanked: true);
+            gm.ToggleSpeed();
+            Assert.AreEqual(1f, gm.SpeedMultiplier, 0.001f);
+
+            gm.TogglePause();
+            yield return null;
+            Assert.AreEqual(GameState.Playing, gm.State, "Ranked matches must stay in Playing state");
+            Assert.AreEqual(1f, Time.timeScale, 0.001f, "Ranked live menu must NOT freeze Time.timeScale");
+            Assert.IsTrue(gm.IsLocalLiveMenuOpen, "Ranked live menu should open cleanly");
+
+            gm.ApplyNetworkPause(true);
+            Assert.AreEqual(GameState.Playing, gm.State, "Ranked client must ignore pause freezes");
+            Assert.AreEqual(1f, Time.timeScale, 0.001f);
+
+            gm.TogglePause();
+            yield return null;
+            Assert.IsFalse(gm.IsLocalLiveMenuOpen, "Second TogglePause should close Ranked live menu");
+        }
+
+        [UnityTest]
+        public IEnumerator PvPLobby_MatchmakingAndPrivateTabs_KeepVersionBadgeVisible()
+        {
+            SceneManager.LoadScene("MainGame");
+            yield return null;
+
+            SunnySettlers.UI.GameShellUI shell = null;
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                shell = SunnySettlers.UI.GameShellUI.Instance;
+                if (shell != null && shell.VersionLabel != null && GameManager.Instance != null) break;
+                yield return null;
+            }
+
+            Assert.IsNotNull(shell);
+            shell.SetPvPLobbyOverlayActiveForTest(true);
+            yield return null;
+            Assert.IsTrue(shell.IsPvPLobbyOpen);
+
+            for (int tab = 0; tab <= 2; tab++)
+            {
+                shell.SelectPvPLobbyTabForTest(tab);
+                yield return null;
+                Assert.AreEqual(tab, shell.ActivePvPLobbyTab);
+                Assert.IsTrue(shell.VersionLabel.gameObject.activeInHierarchy, $"Version badge hidden on lobby tab {tab}");
+                Assert.IsFalse(shell.VersionLabel.raycastTarget);
+                Assert.IsTrue(shell.VersionLabel.text.Contains(Application.version));
+            }
+
+            shell.SetPvPLobbyOverlayActiveForTest(false);
+        }
+
         private static SettlerUnit FindScout(SettlementDirector director, Faction faction)
         {
             for (int i = 0; i < director.Units.Count; i++)

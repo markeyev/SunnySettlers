@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -7,6 +8,7 @@ using SunnySettlers.Audio;
 using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
 using SunnySettlers.Gameplay;
+using SunnySettlers.Networking;
 using SunnySettlers.UI;
 using SunnySettlers.World;
 
@@ -71,9 +73,17 @@ namespace SunnySettlers.Bootstrap
             var placement = placeObj.AddComponent<BuildPlacementController>();
             placement.Initialize(director);
 
+            var mmObj = new GameObject("MatchmakingClient");
+            mmObj.AddComponent<MatchmakingClient>();
+
             var uiObj = new GameObject("GameShellCanvas");
             var shellUi = uiObj.AddComponent<GameShellUI>();
             shellUi.Initialize(null, director, placement);
+
+            DedicatedServerLaunchConfig dedicatedCfg = DedicatedServerArgsParser.Parse(Environment.GetCommandLineArgs());
+            var dsObj = new GameObject("DedicatedServerBootstrap");
+            var dsBoot = dsObj.AddComponent<DedicatedServerBootstrap>();
+            dsBoot.Initialize(dedicatedCfg);
         }
 
         private void EnsureAtmosphereDefaults()

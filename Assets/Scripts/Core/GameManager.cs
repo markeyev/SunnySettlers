@@ -24,7 +24,13 @@ namespace SunnySettlers.Core
         public GameState State { get; private set; } = GameState.Title;
         public MatchMode CurrentMatchMode { get; private set; } = MatchMode.SinglePlayerVsAI;
         public Faction LocalFaction { get; private set; } = Faction.Blue;
-        public bool IsOnlinePvP => CurrentMatchMode == MatchMode.OnlinePvPHost || CurrentMatchMode == MatchMode.OnlinePvPClient;
+        public bool IsDedicatedServer => CurrentMatchMode == MatchMode.DedicatedServer;
+        public bool IsRankedMatch { get; private set; }
+        public bool IsLocalLiveMenuOpen { get; private set; }
+        public bool IsOnlinePvP =>
+            CurrentMatchMode == MatchMode.OnlinePvPHost ||
+            CurrentMatchMode == MatchMode.OnlinePvPClient ||
+            CurrentMatchMode == MatchMode.DedicatedServer;
         public float SpeedMultiplier { get; private set; } = 1f;
         public float MatchElapsedSeconds { get; private set; }
         public IPlatformService Platform { get; private set; }
@@ -61,10 +67,12 @@ namespace SunnySettlers.Core
             }
         }
 
-        public void ConfigureMatch(MatchMode mode, Faction localFaction)
+        public void ConfigureMatch(MatchMode mode, Faction localFaction, bool isRanked = false)
         {
             CurrentMatchMode = mode;
             LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            IsRankedMatch = isRanked && (mode == MatchMode.OnlinePvPClient || mode == MatchMode.DedicatedServer);
+            IsLocalLiveMenuOpen = false;
             if (IsOnlinePvP)
             {
                 SpeedMultiplier = 1f;
@@ -82,9 +90,11 @@ namespace SunnySettlers.Core
 
         public void ApplyNetworkPause(bool paused)
         {
+            if (IsRankedMatch && paused) return;
             GameState target = paused ? GameState.Paused : GameState.Playing;
             State = target;
             Time.timeScale = paused ? 0f : SpeedMultiplier;
+            if (IsDedicatedServer) return;
             ToyAudioManager.Instance?.SetPausedDuck(paused);
             DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.ApplyStateImmediate(target);
@@ -96,6 +106,8 @@ namespace SunnySettlers.Core
             SpeedMultiplier = 1f;
             Time.timeScale = 1f;
             State = GameState.Playing;
+            IsLocalLiveMenuOpen = false;
+            if (IsDedicatedServer) return;
             ToyAudioManager.Instance?.SetPausedDuck(false);
             DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.SyncState(GameState.Playing);
@@ -104,6 +116,13 @@ namespace SunnySettlers.Core
 
         public void TogglePause()
         {
+            if (IsDedicatedServer) return;
+            if (IsRankedMatch && State == GameState.Playing)
+            {
+                IsLocalLiveMenuOpen = !IsLocalLiveMenuOpen;
+                GameShellUI.Instance?.SetRankedLiveMenuOpen(IsLocalLiveMenuOpen);
+                return;
+            }
             if (IsOnlinePvP && OnNetworkPauseToggleRequested != null)
             {
                 OnNetworkPauseToggleRequested.Invoke();
@@ -145,6 +164,12 @@ namespace SunnySettlers.Core
         {
             State = playerWon ? GameState.Victory : GameState.Defeat;
             Time.timeScale = 1f;
+            IsLocalLiveMenuOpen = false;
+            if (IsDedicatedServer)
+            {
+                OnMatchEndedCallback?.Invoke(playerWon);
+                return;
+            }
             Platform?.RecordMatchResult(playerWon);
             if (playerWon)
             {

@@ -1,0 +1,159 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { STARTING_ELO, getRankTier, calculateEloUpdate } = require('../elo');
+const { DataStore } = require('../store');
+const { MatchmakingQueue } = require('../matchmaker');
+const { createCoordinatorServer } = require('../server');
+
+function makeTempDataPath() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunnysettlers-coord-'));
+  return { dir, file: path.join(dir, 'rankings.json') };
+}
+
+test('ELO calculations and tiers match specification', () => {
+  assert.equal(STARTING_ELO, 1000);
+  assert.equal(getRankTier(850), 'Wood');
+  assert.equal(getRankTier(1000), 'Bronze');
+  assert.equal(getRankTier(1150), 'Silver');
+  assert.equal(getRankTier(1350), 'Gold');
+  assert.equal(getRankTier(1550), 'Platinum');
+  assert.equal(getRankTier(1750), 'Crown');
+
+  const equal = calculateEloUpdate(1000, 1000);
+  assert.equal(equal.winnerDelta, 16);
+  assert.equal(equal.loserDelta, -16);
+  assert.equal(equal.winnerAfter, 1016);
+  assert.equal(equal.loserAfter, 984);
+
+  const upset = calculateEloUpdate(900, 1200);
+  const expected = calculateEloUpdate(1200, 900);
+  assert.ok(upset.winnerDelta > expected.winnerDelta);
+  assert.ok(expected.winnerDelta >= 1);
+
+  const floored = calculateEloUpdate(100, 101);
+  assert.equal(floored.loserAfter, 100);
+  assert.equal(floored.loserDelta, -1);
+});
+
+test('MatchmakingQueue pairs casual immediately and widens ranked window over time', () => {
+  const mm = new MatchmakingQueue({ ticketTtlMs: 30000 });
+  const t0 = 100000;
+
+  const a = mm.join({ playerId: 'p1', displayName: 'Alice', elo: 1000, queue: 'ranked', now: t0 });
+  const b = mm.join({ playerId: 'p2', displayName: 'Bob', elo: 1250, queue: 'ranked', now: t0 });
+
+  // Initially +/-100 ELO window should NOT match 1000 vs 1250
+  assert.equal(mm.findPair('ranked', t0), null);
+
+  // After 30s wait: window is 100 + 3*50 = 250 -> matches cleanly!
+  const pair = mm.findPair('ranked', t0 + 30000);
+  assert.ok(pair);
+  assert.equal(pair.length, 2);
+
+  // Same player cannot duplicate queue or match themselves
+  const c1 = mm.join({ playerId: 'self1', displayName: 'Solo', elo: 1000, queue: 'casual', now: t0 });
+  const c2 = mm.join({ playerId: 'self1', displayName: 'Solo', elo: 1000, queue: 'casual', now: t0 + 100 });
+  assert.equal(mm.findPair('casual', t0 + 200), null);
+  assert.ok(mm.cancel(c2.ticketId));
+  assert.equal(mm.getStatus(c1.ticketId, t0 + 200).status, 'expired');
+});
+
+test('Coordinator server rejects forged ELO reports, settles ranked atomically, and persists leaderboard', async () => {
+  const { dir, file } = makeTempDataPath();
+  const coord = createCoordinatorServer({
+    port: 0,
+    dataPath: file,
+    publicHost: '127.0.0.1',
+    udpPortStart: 7810,
+    maxConcurrentMatches: 2,
+    mockServerMode: true
+  });
+
+  const addr = await coord.listen(0, '127.0.0.1');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const r1 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'alpha', displayName: 'KingAlpha', queue: 'ranked' })
+    }).then((r) => r.json());
+    assert.ok(r1.ticketId);
+
+    const r2 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'beta', displayName: 'LordBeta', queue: 'ranked' })
+    }).then((r) => r.json());
+    assert.ok(r2.ticketId);
+
+    const s1 = await fetch(`${baseUrl}/api/queue/status/${r1.ticketId}`).then((r) => r.json());
+    const s2 = await fetch(`${baseUrl}/api/queue/status/${r2.ticketId}`).then((r) => r.json());
+
+    assert.equal(s1.status, 'matched');
+    assert.equal(s2.status, 'matched');
+    assert.equal(s1.matchId, s2.matchId);
+    assert.equal(s1.serverPort, 7810);
+    assert.notEqual(s1.faction, s2.faction);
+    assert.notEqual(s1.joinToken, s2.joinToken);
+
+    // Client / unauthenticated caller must get 403 Forbidden
+    const unauth = await fetch(`${baseUrl}/internal/matches/${s1.matchId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ winnerFaction: 'Blue', reason: 'conquest' })
+    });
+    assert.equal(unauth.status, 403);
+
+    const alloc = coord.store.getMatch(s1.matchId);
+    const blueId = alloc.bluePlayerId;
+    const redId = alloc.redPlayerId;
+
+    // Authorized Dedicated Server reports Blue forfeit win -> settle & release slot
+    const settleRes = await fetch(`${baseUrl}/internal/matches/${s1.matchId}/result`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Server-Secret': alloc.serverSecret
+      },
+      body: JSON.stringify({ winnerFaction: 'Blue', reason: 'forfeit', durationSeconds: 95 })
+    }).then((r) => r.json());
+
+    assert.equal(settleRes.ok, true);
+    assert.equal(settleRes.isRanked, true);
+    assert.equal(settleRes.blueAfter, 1016);
+    assert.equal(settleRes.redAfter, 984);
+
+    // Duplicate POST must be idempotent (no second +16/-16)
+    const dupRes = await fetch(`${baseUrl}/internal/matches/${s1.matchId}/result`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Server-Secret': alloc.serverSecret
+      },
+      body: JSON.stringify({ winnerFaction: 'Blue', reason: 'forfeit', durationSeconds: 95 })
+    }).then((r) => r.json());
+    assert.equal(dupRes.blueAfter, 1016);
+
+    const lb = await fetch(`${baseUrl}/api/leaderboard?limit=10`).then((r) => r.json());
+    assert.equal(lb.entries.length, 2);
+    assert.equal(lb.entries[0].playerId, blueId);
+    assert.equal(lb.entries[0].elo, 1016);
+    assert.equal(lb.entries[1].playerId, redId);
+    assert.equal(lb.entries[1].elo, 984);
+
+    // Reload store from disk and verify persistence
+    const reloaded = new DataStore(file);
+    assert.equal(reloaded.getProfile(blueId).elo, 1016);
+    assert.equal(reloaded.getProfile(redId).rankedLosses, 1);
+  } finally {
+    await coord.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

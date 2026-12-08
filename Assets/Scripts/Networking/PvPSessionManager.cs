@@ -21,6 +21,10 @@ namespace SunnySettlers.Networking
         [SerializeField] private GameObject pvpControllerPrefab;
 
         public string CurrentJoinCode { get; private set; } = "";
+        public string PendingJoinToken { get; private set; } = "";
+        public string ActiveMatchId { get; private set; } = "";
+        public bool ActiveMatchIsRanked { get; set; }
+        public RankedResultSummary? LastRankedResult { get; set; }
         public bool IsBusy { get; private set; }
         public bool IsInSession => _activeSession != null || (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening);
 
@@ -179,6 +183,10 @@ namespace SunnySettlers.Networking
 
             _intentionalLeave = false;
             CurrentJoinCode = "";
+            PendingJoinToken = "";
+            ActiveMatchId = "";
+            ActiveMatchIsRanked = false;
+            LastRankedResult = null;
             if (!nm.StartHost())
             {
                 OnLobbyError?.Invoke("Failed to start Direct Host.");
@@ -191,7 +199,47 @@ namespace SunnySettlers.Networking
             return true;
         }
 
+        public bool StartDedicatedServer(DedicatedServerLaunchConfig config)
+        {
+            NetworkManager nm = NetworkManager.Singleton;
+            if (nm == null)
+            {
+                Debug.LogError("[DedicatedServer] NetworkManager missing in scene.");
+                return false;
+            }
+
+            config ??= new DedicatedServerLaunchConfig { IsDedicatedServer = true };
+            var utp = nm.GetComponent<UnityTransport>();
+            if (utp != null)
+            {
+                utp.SetConnectionData("0.0.0.0", (ushort)config.Port, "0.0.0.0");
+            }
+
+            _intentionalLeave = false;
+            CurrentJoinCode = "";
+            PendingJoinToken = "";
+            ActiveMatchId = config.MatchId ?? "";
+            ActiveMatchIsRanked = config.Queue == MatchQueueType.Ranked;
+            LastRankedResult = null;
+
+            if (!nm.StartServer())
+            {
+                Debug.LogError($"[DedicatedServer] Failed to start server on 0.0.0.0:{config.Port}");
+                return false;
+            }
+
+            HookNetworkCallbacks();
+            SpawnNetworkControllerIfHost(config);
+            Debug.Log($"[DedicatedServer] Listening on 0.0.0.0:{config.Port} | match={ActiveMatchId} | queue={config.Queue}");
+            return true;
+        }
+
         public bool JoinDirectMatch(string serverAddress = "127.0.0.1", ushort port = 7777)
+        {
+            return JoinDedicatedMatch(serverAddress, port, "", false, "");
+        }
+
+        public bool JoinDedicatedMatch(string serverHost, ushort port, string joinToken, bool isRanked, string matchId)
         {
             NetworkManager nm = NetworkManager.Singleton;
             if (nm == null)
@@ -203,22 +251,28 @@ namespace SunnySettlers.Networking
             var utp = nm.GetComponent<UnityTransport>();
             if (utp != null)
             {
-                utp.SetConnectionData(serverAddress, port);
+                utp.SetConnectionData(serverHost, port);
             }
 
             _intentionalLeave = false;
+            CurrentJoinCode = "";
+            PendingJoinToken = joinToken ?? "";
+            ActiveMatchId = matchId ?? "";
+            ActiveMatchIsRanked = isRanked;
+            LastRankedResult = null;
+
             if (!nm.StartClient())
             {
-                OnLobbyError?.Invoke("Failed to start Direct Client.");
+                OnLobbyError?.Invoke("Failed to connect to dedicated match server.");
                 return false;
             }
 
             HookNetworkCallbacks();
-            OnLobbyStatusChanged?.Invoke($"Connecting to {serverAddress}:{port}...");
+            OnLobbyStatusChanged?.Invoke($"Connecting to match server {serverHost}:{port}...");
             return true;
         }
 
-        private void SpawnNetworkControllerIfHost()
+        private void SpawnNetworkControllerIfHost(DedicatedServerLaunchConfig dedicatedConfig = null)
         {
             NetworkManager nm = NetworkManager.Singleton;
             if (nm == null || !nm.IsServer || pvpControllerPrefab == null) return;
@@ -227,6 +281,10 @@ namespace SunnySettlers.Networking
             GameObject go = Instantiate(pvpControllerPrefab);
             var netObj = go.GetComponent<NetworkObject>();
             _spawnedController = go.GetComponent<PvPNetworkController>();
+            if (_spawnedController != null && dedicatedConfig != null)
+            {
+                _spawnedController.ConfigureDedicatedServer(dedicatedConfig);
+            }
             if (netObj != null && !netObj.IsSpawned)
             {
                 netObj.Spawn(destroyWithScene: true);
@@ -264,9 +322,16 @@ namespace SunnySettlers.Networking
 
             if (!nm.IsServer && clientId == nm.LocalClientId && !_intentionalLeave)
             {
+                GameState gmState = GameManager.Instance != null ? GameManager.Instance.State : GameState.Title;
+                if (gmState == GameState.Victory || gmState == GameState.Defeat)
+                {
+                    ShutdownImmediate();
+                    return;
+                }
+
                 string reason = !string.IsNullOrEmpty(nm.DisconnectReason)
                     ? nm.DisconnectReason
-                    : "Host disconnected.";
+                    : "Server disconnected.";
                 ShutdownImmediate();
                 OnSessionClosed?.Invoke(reason);
                 GameManager.Instance?.ReturnToTitle();
@@ -281,6 +346,11 @@ namespace SunnySettlers.Networking
             ISession sessionToClose = _activeSession;
             _activeSession = null;
             CurrentJoinCode = "";
+            PendingJoinToken = "";
+            ActiveMatchId = "";
+            ActiveMatchIsRanked = false;
+
+            MatchmakingClient.Instance?.CancelQueueSilently();
 
             if (sessionToClose != null)
             {

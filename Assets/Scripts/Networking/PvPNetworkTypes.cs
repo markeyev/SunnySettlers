@@ -38,6 +38,19 @@ namespace SunnySettlers.Networking
         Ended = 3
     }
 
+    public struct RankedResultSummary
+    {
+        public bool IsRanked;
+        public byte WinnerFaction;
+        public int BlueBefore;
+        public int BlueAfter;
+        public int BlueDelta;
+        public int RedBefore;
+        public int RedAfter;
+        public int RedDelta;
+        public string Reason;
+    }
+
     public struct PvPEconomySnapshot : INetworkSerializeByMemcpy, IEquatable<PvPEconomySnapshot>
     {
         public short BlueWood, BlueStone, BlueFood, BlueReservedWood, BlueReservedStone;

@@ -1,0 +1,116 @@
+using NUnit.Framework;
+using SunnySettlers.Core;
+
+namespace SunnySettlers.Tests.EditMode
+{
+    public class MatchmakingAndDedicatedTests
+    {
+        [Test]
+        public void ComputeEloUpdate_HandlesEqualUpsetAndFloor()
+        {
+            Assert.AreEqual(1000, MatchmakingRatingUtility.StartingElo);
+            Assert.AreEqual(32, MatchmakingRatingUtility.DefaultKFactor);
+
+            EloMatchDelta equal = MatchmakingRatingUtility.ComputeEloUpdate(1000, 1000);
+            Assert.AreEqual(16, equal.WinnerDelta);
+            Assert.AreEqual(-16, equal.LoserDelta);
+            Assert.AreEqual(1016, equal.WinnerAfter);
+            Assert.AreEqual(984, equal.LoserAfter);
+
+            EloMatchDelta upset = MatchmakingRatingUtility.ComputeEloUpdate(900, 1200);
+            EloMatchDelta expected = MatchmakingRatingUtility.ComputeEloUpdate(1200, 900);
+            Assert.Greater(upset.WinnerDelta, expected.WinnerDelta);
+            Assert.GreaterOrEqual(expected.WinnerDelta, 1);
+
+            EloMatchDelta floored = MatchmakingRatingUtility.ComputeEloUpdate(100, 101);
+            Assert.AreEqual(100, floored.LoserAfter);
+            Assert.AreEqual(-1, floored.LoserDelta);
+        }
+
+        [Test]
+        public void RankTiers_AndDeltaFormatting_MatchThresholds()
+        {
+            Assert.AreEqual("Wood", MatchmakingRatingUtility.GetRankTier(850));
+            Assert.AreEqual("Bronze", MatchmakingRatingUtility.GetRankTier(1000));
+            Assert.AreEqual("Silver", MatchmakingRatingUtility.GetRankTier(1150));
+            Assert.AreEqual("Gold", MatchmakingRatingUtility.GetRankTier(1350));
+            Assert.AreEqual("Platinum", MatchmakingRatingUtility.GetRankTier(1550));
+            Assert.AreEqual("Crown", MatchmakingRatingUtility.GetRankTier(1750));
+
+            Assert.AreEqual("+16", MatchmakingRatingUtility.FormatDelta(16));
+            Assert.AreEqual("0", MatchmakingRatingUtility.FormatDelta(0));
+            Assert.AreEqual("-16", MatchmakingRatingUtility.FormatDelta(-16));
+        }
+
+        [Test]
+        public void DedicatedServerArgsParser_ParsesFlagsAndUrlPrecedence()
+        {
+            var args = new[]
+            {
+                "-batchmode",
+                "-nographics",
+                "-dedicated-server",
+                "-port", "7788",
+                "-match-id", "m_abc123",
+                "-queue", "ranked",
+                "-seed", "4242",
+                "-blue-token", "btok",
+                "-red-token", "rtok",
+                "-blue-name", "Alice",
+                "-red-name", "Bob",
+                "-blue-elo", "1050",
+                "-red-elo", "990",
+                "-coordinator-url", "http://127.0.0.1:8080/",
+                "-server-secret", "sec999",
+                "-noshow-timeout=25"
+            };
+
+            DedicatedServerLaunchConfig cfg = DedicatedServerArgsParser.Parse(args);
+            Assert.IsTrue(cfg.IsDedicatedServer);
+            Assert.AreEqual(7788, cfg.Port);
+            Assert.AreEqual("m_abc123", cfg.MatchId);
+            Assert.AreEqual(MatchQueueType.Ranked, cfg.Queue);
+            Assert.AreEqual(4242, cfg.Seed);
+            Assert.AreEqual("btok", cfg.BlueToken);
+            Assert.AreEqual("rtok", cfg.RedToken);
+            Assert.AreEqual("Alice", cfg.BlueName);
+            Assert.AreEqual("Bob", cfg.RedName);
+            Assert.AreEqual(1050, cfg.BlueElo);
+            Assert.AreEqual(990, cfg.RedElo);
+            Assert.AreEqual("http://127.0.0.1:8080", cfg.CoordinatorUrl);
+            Assert.AreEqual("sec999", cfg.ServerSecret);
+            Assert.AreEqual(25f, cfg.NoShowTimeoutSeconds, 0.01f);
+
+            string cliWin = DedicatedServerArgsParser.ResolveMatchmakingServerUrl(
+                "http://saved:8080",
+                new[] { "-matchmaking-url", "http://cli:9090/" },
+                "http://env:8080");
+            Assert.AreEqual("http://cli:9090", cliWin);
+
+            string envWin = DedicatedServerArgsParser.ResolveMatchmakingServerUrl(
+                "http://saved:8080",
+                new string[0],
+                "http://env:8081/");
+            Assert.AreEqual("http://env:8081", envWin);
+
+            string savedWin = DedicatedServerArgsParser.ResolveMatchmakingServerUrl(
+                "http://saved:8082/",
+                null,
+                "");
+            Assert.AreEqual("http://saved:8082", savedWin);
+        }
+
+        [Test]
+        public void ShouldExposeBarracksTrainProgress_EnforcesPerClientPrivacy()
+        {
+            Assert.IsTrue(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Blue, Faction.Blue));
+            Assert.IsFalse(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Red, Faction.Blue));
+
+            Assert.IsTrue(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Red, Faction.Red));
+            Assert.IsFalse(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Blue, Faction.Red));
+
+            Assert.IsFalse(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Blue, Faction.None));
+            Assert.IsFalse(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Red, Faction.None));
+        }
+    }
+}

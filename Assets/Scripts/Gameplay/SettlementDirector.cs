@@ -40,6 +40,7 @@ namespace SunnySettlers.Gameplay
 
         public event Action<string, bool> OnStatusToast;
         public event Action<Vector3, Vector3> OnArrowFiredVisual;
+        public event Action<Faction> OnMatchWinnerResolved;
 
         private Transform _buildingsRoot;
         private Transform _unitsRoot;
@@ -595,8 +596,7 @@ namespace SunnySettlers.Gameplay
             if (destroyedBuilding == null) return;
             if (destroyedBuilding.Type == BuildingType.TownHall)
             {
-                bool playerWon = destroyedBuilding.Owner != LocalFaction;
-                EndMatch(playerWon);
+                EndMatchWithWinner(FactionUtility.GetEnemy(destroyedBuilding.Owner));
                 return;
             }
             Territory.Recalculate(Buildings, ActiveAssaults);
@@ -655,13 +655,23 @@ namespace SunnySettlers.Gameplay
             }
         }
 
-        public void EndMatch(bool playerWon)
+        public void EndMatchWithWinner(Faction winner)
         {
-            if (_matchEnded) return;
+            if (_matchEnded || winner == Faction.None) return;
             _matchEnded = true;
             IsCombatActive = false;
             ActiveFighterCount = 0;
-            GameManager.Instance?.TriggerMatchEnd(playerWon);
+            OnMatchWinnerResolved?.Invoke(winner);
+            if (GameManager.Instance != null && GameManager.Instance.IsDedicatedServer)
+            {
+                return;
+            }
+            GameManager.Instance?.TriggerMatchEnd(winner == LocalFaction);
+        }
+
+        public void EndMatch(bool playerWon)
+        {
+            EndMatchWithWinner(playerWon ? LocalFaction : EnemyFaction);
         }
 
         public void NotifyCombatEvent(Vector3 worldPos)

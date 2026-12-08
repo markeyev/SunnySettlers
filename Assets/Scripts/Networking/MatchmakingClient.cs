@@ -1,0 +1,416 @@
+using System;
+using System.Collections;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Networking;
+using SunnySettlers.Core;
+
+namespace SunnySettlers.Networking
+{
+    [Serializable]
+    public struct PlayerProfileDto
+    {
+        public string playerId;
+        public string displayName;
+        public int elo;
+        public string tier;
+        public int rankedWins;
+        public int rankedLosses;
+        public int casualWins;
+        public int casualLosses;
+    }
+
+    [Serializable]
+    public struct LeaderboardEntryDto
+    {
+        public int rank;
+        public string playerId;
+        public string displayName;
+        public int elo;
+        public string tier;
+        public int rankedWins;
+        public int rankedLosses;
+    }
+
+    [Serializable]
+    public struct LeaderboardResponseDto
+    {
+        public LeaderboardEntryDto[] entries;
+    }
+
+    [Serializable]
+    public struct MatchAssignmentDto
+    {
+        public string matchId;
+        public string queue;
+        public string serverHost;
+        public int serverPort;
+        public string joinToken;
+        public string faction;
+        public string opponentName;
+        public int opponentElo;
+        public int seed;
+    }
+
+    /// <summary>
+    /// UnityWebRequest client for the Sunny Settlers Coordinator:
+    /// handles Ranked/Public queue join & polling, cancellation, player profile, and Top-10 leaderboard.
+    /// </summary>
+    public class MatchmakingClient : MonoBehaviour
+    {
+        public static MatchmakingClient Instance { get; private set; }
+
+        [Serializable]
+        private struct QueueJoinRequestDto
+        {
+            public string playerId;
+            public string displayName;
+            public string queue;
+        }
+
+        [Serializable]
+        private struct QueueJoinResponseDto
+        {
+            public string ticketId;
+            public string status;
+            public int elo;
+            public string tier;
+            public string error;
+        }
+
+        [Serializable]
+        private struct QueueStatusResponseDto
+        {
+            public string ticketId;
+            public string status;
+            public int queueSize;
+            public int searchWindowElo;
+            public string matchId;
+            public string queue;
+            public string serverHost;
+            public int serverPort;
+            public string joinToken;
+            public string faction;
+            public string opponentName;
+            public int opponentElo;
+            public int seed;
+            public string error;
+        }
+
+        public bool IsSearching { get; private set; }
+        public MatchQueueType ActiveQueue { get; private set; }
+        public string ActiveTicketId { get; private set; } = "";
+        public string ActiveServerUrl { get; private set; } = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
+
+        public event Action<string, bool> OnQueueStatusUpdated;
+        public event Action<PlayerProfileDto> OnProfileUpdated;
+        public event Action<LeaderboardEntryDto[]> OnLeaderboardUpdated;
+        public event Action<MatchAssignmentDto> OnMatchFound;
+        public event Action<string> OnMatchmakingError;
+
+        private Coroutine _pollCoroutine;
+        private float _searchStartTime;
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        public static string ResolveConfiguredServerUrl()
+        {
+            var settings = GameManager.Instance != null && GameManager.Instance.Platform != null
+                ? GameManager.Instance.Platform.LoadSettings()
+                : null;
+            return DedicatedServerArgsParser.ResolveMatchmakingServerUrl(
+                settings != null ? settings.MatchmakingServerUrl : null,
+                Environment.GetCommandLineArgs(),
+                Environment.GetEnvironmentVariable("SUNNY_MATCHMAKER_URL"));
+        }
+
+        public void JoinQueue(MatchQueueType queue, string serverUrl, string playerId, string displayName)
+        {
+            CancelQueueSilently();
+            ActiveServerUrl = DedicatedServerArgsParser.NormalizeUrl(serverUrl);
+            ActiveQueue = queue;
+            IsSearching = true;
+            _searchStartTime = Time.realtimeSinceStartup;
+            _pollCoroutine = StartCoroutine(JoinAndPollCoroutine(queue, ActiveServerUrl, playerId, displayName));
+        }
+
+        public void CancelQueue()
+        {
+            CancelQueueSilently();
+            OnQueueStatusUpdated?.Invoke("Matchmaking cancelled.", false);
+        }
+
+        public void CancelQueueSilently()
+        {
+            string ticketToDelete = ActiveTicketId;
+            string url = ActiveServerUrl;
+
+            if (_pollCoroutine != null)
+            {
+                StopCoroutine(_pollCoroutine);
+                _pollCoroutine = null;
+            }
+
+            IsSearching = false;
+            ActiveTicketId = "";
+
+            if (!string.IsNullOrEmpty(ticketToDelete) && !string.IsNullOrEmpty(url))
+            {
+                StartCoroutine(DeleteTicketCoroutine(url, ticketToDelete));
+            }
+        }
+
+        public void FetchProfile(string serverUrl, string playerId, Action<PlayerProfileDto> onDone = null, Action<string> onError = null)
+        {
+            string cleanUrl = DedicatedServerArgsParser.NormalizeUrl(serverUrl);
+            StartCoroutine(FetchProfileCoroutine(cleanUrl, playerId, onDone, onError));
+        }
+
+        public void FetchLeaderboard(string serverUrl, int limit = 10, Action<LeaderboardResponseDto> onDone = null, Action<string> onError = null)
+        {
+            string cleanUrl = DedicatedServerArgsParser.NormalizeUrl(serverUrl);
+            StartCoroutine(FetchLeaderboardCoroutine(cleanUrl, limit, onDone, onError));
+        }
+
+        private IEnumerator JoinAndPollCoroutine(MatchQueueType queue, string serverUrl, string playerId, string displayName)
+        {
+            string queueLabel = queue == MatchQueueType.Ranked ? "Ranked" : "Public";
+            OnQueueStatusUpdated?.Invoke($"Connecting to {queueLabel} queue...", true);
+
+            string reqJson = JsonUtility.ToJson(new QueueJoinRequestDto
+            {
+                playerId = string.IsNullOrEmpty(playerId) ? Guid.NewGuid().ToString("N") : playerId,
+                displayName = MatchmakingRatingUtility.SanitizeDisplayName(displayName),
+                queue = queue == MatchQueueType.Ranked ? "ranked" : "casual"
+            });
+
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(reqJson);
+            using (var req = new UnityWebRequest($"{serverUrl}/api/queue/join", UnityWebRequest.kHttpVerbPOST))
+            {
+                req.uploadHandler = new UploadHandlerRaw(bodyBytes);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.timeout = 8;
+                yield return req.SendWebRequest();
+
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    IsSearching = false;
+                    _pollCoroutine = null;
+                    string err = $"Matchmaker unreachable ({serverUrl}): {req.error}";
+                    OnQueueStatusUpdated?.Invoke(err, false);
+                    OnMatchmakingError?.Invoke(err);
+                    yield break;
+                }
+
+                QueueJoinResponseDto resp;
+                try
+                {
+                    resp = JsonUtility.FromJson<QueueJoinResponseDto>(req.downloadHandler.text);
+                }
+                catch (Exception ex)
+                {
+                    IsSearching = false;
+                    _pollCoroutine = null;
+                    string err = $"Invalid matchmaker response: {ex.Message}";
+                    OnQueueStatusUpdated?.Invoke(err, false);
+                    OnMatchmakingError?.Invoke(err);
+                    yield break;
+                }
+
+                if (string.IsNullOrEmpty(resp.ticketId))
+                {
+                    IsSearching = false;
+                    _pollCoroutine = null;
+                    string err = !string.IsNullOrEmpty(resp.error) ? resp.error : "Failed to join matchmaking queue.";
+                    OnQueueStatusUpdated?.Invoke(err, false);
+                    OnMatchmakingError?.Invoke(err);
+                    yield break;
+                }
+
+                ActiveTicketId = resp.ticketId;
+                OnQueueStatusUpdated?.Invoke($"Searching {queueLabel} (ELO {resp.elo} · {resp.tier})...", true);
+            }
+
+            while (IsSearching && !string.IsNullOrEmpty(ActiveTicketId))
+            {
+                using (var poll = UnityWebRequest.Get($"{serverUrl}/api/queue/status/{ActiveTicketId}"))
+                {
+                    poll.timeout = 8;
+                    yield return poll.SendWebRequest();
+
+                    if (poll.result != UnityWebRequest.Result.Success)
+                    {
+                        IsSearching = false;
+                        ActiveTicketId = "";
+                        _pollCoroutine = null;
+                        string err = $"Lost connection to matchmaker: {poll.error}";
+                        OnQueueStatusUpdated?.Invoke(err, false);
+                        OnMatchmakingError?.Invoke(err);
+                        yield break;
+                    }
+
+                    QueueStatusResponseDto statusDto = default;
+                    bool parseOk = false;
+                    try
+                    {
+                        statusDto = JsonUtility.FromJson<QueueStatusResponseDto>(poll.downloadHandler.text);
+                        parseOk = true;
+                    }
+                    catch
+                    {
+                        parseOk = false;
+                    }
+                    if (!parseOk)
+                    {
+                        yield return new WaitForSecondsRealtime(1.5f);
+                        continue;
+                    }
+
+                    if (string.Equals(statusDto.status, "matched", StringComparison.OrdinalIgnoreCase))
+                    {
+                        IsSearching = false;
+                        ActiveTicketId = "";
+                        _pollCoroutine = null;
+
+                        string host = string.IsNullOrEmpty(statusDto.serverHost)
+                            ? ExtractHostFromUrl(serverUrl)
+                            : statusDto.serverHost;
+
+                        var assignment = new MatchAssignmentDto
+                        {
+                            matchId = statusDto.matchId,
+                            queue = statusDto.queue,
+                            serverHost = host,
+                            serverPort = statusDto.serverPort > 0 ? statusDto.serverPort : 7777,
+                            joinToken = statusDto.joinToken,
+                            faction = statusDto.faction,
+                            opponentName = statusDto.opponentName,
+                            opponentElo = statusDto.opponentElo,
+                            seed = statusDto.seed
+                        };
+
+                        OnQueueStatusUpdated?.Invoke(
+                            $"Match found vs {assignment.opponentName} ({assignment.opponentElo})! Connecting...",
+                            false);
+                        OnMatchFound?.Invoke(assignment);
+
+                        bool isRanked = string.Equals(assignment.queue, "ranked", StringComparison.OrdinalIgnoreCase);
+                        PvPSessionManager.Instance?.JoinDedicatedMatch(
+                            assignment.serverHost,
+                            (ushort)assignment.serverPort,
+                            assignment.joinToken,
+                            isRanked,
+                            assignment.matchId);
+                        yield break;
+                    }
+
+                    if (string.Equals(statusDto.status, "error", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(statusDto.status, "expired", StringComparison.OrdinalIgnoreCase))
+                    {
+                        IsSearching = false;
+                        ActiveTicketId = "";
+                        _pollCoroutine = null;
+                        string err = !string.IsNullOrEmpty(statusDto.error) ? statusDto.error : $"Ticket {statusDto.status}.";
+                        OnQueueStatusUpdated?.Invoke(err, false);
+                        OnMatchmakingError?.Invoke(err);
+                        yield break;
+                    }
+
+                    int elapsedSec = Mathf.RoundToInt(Time.realtimeSinceStartup - _searchStartTime);
+                    string windowTxt = queue == MatchQueueType.Ranked
+                        ? (statusDto.searchWindowElo > 0 ? $" ±{statusDto.searchWindowElo} ELO" : " (any ELO)")
+                        : "";
+                    OnQueueStatusUpdated?.Invoke(
+                        $"Searching {queueLabel}{windowTxt}... {elapsedSec}s | {Mathf.Max(1, statusDto.queueSize)} in queue",
+                        true);
+                }
+
+                yield return new WaitForSecondsRealtime(1.5f);
+            }
+        }
+
+        private IEnumerator DeleteTicketCoroutine(string serverUrl, string ticketId)
+        {
+            using var req = UnityWebRequest.Delete($"{serverUrl}/api/queue/{ticketId}");
+            req.timeout = 4;
+            yield return req.SendWebRequest();
+        }
+
+        private IEnumerator FetchProfileCoroutine(string serverUrl, string playerId, Action<PlayerProfileDto> onDone, Action<string> onError)
+        {
+            string url = $"{serverUrl}/api/profile/{UnityWebRequest.EscapeURL(playerId ?? "")}";
+            using var req = UnityWebRequest.Get(url);
+            req.timeout = 6;
+            yield return req.SendWebRequest();
+
+            if (req.result != UnityWebRequest.Result.Success)
+            {
+                onError?.Invoke(req.error);
+                yield break;
+            }
+
+            try
+            {
+                var dto = JsonUtility.FromJson<PlayerProfileDto>(req.downloadHandler.text);
+                OnProfileUpdated?.Invoke(dto);
+                onDone?.Invoke(dto);
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+            }
+        }
+
+        private IEnumerator FetchLeaderboardCoroutine(string serverUrl, int limit, Action<LeaderboardResponseDto> onDone, Action<string> onError)
+        {
+            string url = $"{serverUrl}/api/leaderboard?limit={Mathf.Clamp(limit, 1, 50)}";
+            using var req = UnityWebRequest.Get(url);
+            req.timeout = 6;
+            yield return req.SendWebRequest();
+
+            if (req.result != UnityWebRequest.Result.Success)
+            {
+                onError?.Invoke(req.error);
+                yield break;
+            }
+
+            try
+            {
+                var dto = JsonUtility.FromJson<LeaderboardResponseDto>(req.downloadHandler.text);
+                OnLeaderboardUpdated?.Invoke(dto.entries ?? Array.Empty<LeaderboardEntryDto>());
+                onDone?.Invoke(dto);
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+            }
+        }
+
+        private static string ExtractHostFromUrl(string serverUrl)
+        {
+            try
+            {
+                var uri = new Uri(serverUrl);
+                return string.IsNullOrEmpty(uri.Host) ? "127.0.0.1" : uri.Host;
+            }
+            catch
+            {
+                return "127.0.0.1";
+            }
+        }
+    }
+}
