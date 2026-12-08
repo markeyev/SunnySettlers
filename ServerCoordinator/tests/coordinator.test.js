@@ -176,7 +176,7 @@ test('Port saturation queues extra players, casual skips ELO, aborted requires s
     udpPortStart: 7820,
     maxConcurrentMatches: 1,
     serverVersion: expectedServerVersion,
-    ticketTtlMs: 80,
+    ticketTtlMs: 250,
     mockServerMode: true
   });
 
@@ -258,7 +258,7 @@ test('Port saturation queues extra players, casual skips ELO, aborted requires s
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ playerId: 'stale1', displayName: 'Stale', queue: 'ranked' })
     }).then((r) => r.json());
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 320));
     const staleStatus = await fetch(`${baseUrl}/api/queue/status/${stale.ticketId}`).then((r) => r.json());
     assert.equal(staleStatus.status, 'expired');
   } finally {
