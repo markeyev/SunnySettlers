@@ -10,6 +10,7 @@ const { STARTING_ELO, getRankTier, calculateEloUpdate } = require('../elo');
 const { DataStore } = require('../store');
 const { MatchmakingQueue } = require('../matchmaker');
 const { createCoordinatorServer } = require('../server');
+const expectedServerVersion = require('../version.json').serverVersion;
 
 function makeTempDataPath() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunnysettlers-coord-'));
@@ -156,7 +157,7 @@ test('Coordinator server rejects forged ELO reports, settles ranked atomically, 
     // Health endpoint exposes serverVersion and freed slot
     const health = await fetch(`${baseUrl}/health`).then((r) => r.json());
     assert.equal(health.ok, true);
-    assert.equal(health.serverVersion, '0.27.0');
+    assert.equal(health.serverVersion, expectedServerVersion);
     assert.equal(health.activeMatches, 0);
   } finally {
     await coord.close();
@@ -172,7 +173,7 @@ test('Port saturation queues extra players, casual skips ELO, aborted requires s
     publicHost: '127.0.0.1',
     udpPortStart: 7820,
     maxConcurrentMatches: 1,
-    serverVersion: '0.27.0',
+    serverVersion: expectedServerVersion,
     ticketTtlMs: 80,
     mockServerMode: true
   });
@@ -195,7 +196,7 @@ test('Port saturation queues extra players, casual skips ELO, aborted requires s
     const cs1 = await fetch(`${baseUrl}/api/queue/status/${c1.ticketId}`).then((r) => r.json());
     assert.equal(cs1.status, 'matched');
     assert.equal(cs1.serverPort, 7820);
-    assert.equal(cs1.serverVersion, '0.27.0');
+    assert.equal(cs1.serverVersion, expectedServerVersion);
 
     // 2. Second pair waits while maxConcurrentMatches=1 is saturated
     const w1 = await fetch(`${baseUrl}/api/queue/join`, {

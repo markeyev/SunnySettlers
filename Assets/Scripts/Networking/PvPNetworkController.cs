@@ -110,13 +110,30 @@ namespace SunnySettlers.Networking
 
         private readonly Dictionary<int, BuildingInstance> _replicaBuildingsById = new Dictionary<int, BuildingInstance>();
         private readonly Dictionary<int, SettlerUnit> _replicaUnitsById = new Dictionary<int, SettlerUnit>();
-        private readonly HashSet<int> _seenIdSet = new HashSet<int>();
+        private readonly HashSet<int> _unitChunkSeenIds = new HashSet<int>();
+        private readonly HashSet<int> _buildingChunkSeenIds = new HashSet<int>();
         private readonly List<PvPBuildingSnapshot> _buildingSnapBuffer = new List<PvPBuildingSnapshot>(32);
         private readonly List<PvPUnitSnapshot> _unitSnapBuffer = new List<PvPUnitSnapshot>(96);
         private PvPBuildingSnapshot[] _buildingSnapArray = Array.Empty<PvPBuildingSnapshot>();
-        private PvPUnitSnapshot[] _unitSnapArray = Array.Empty<PvPUnitSnapshot>();
+        private PvPBuildingSnapshot[] _buildingChunkArray = Array.Empty<PvPBuildingSnapshot>();
+        private PvPUnitSnapshot[] _unitChunkArray = Array.Empty<PvPUnitSnapshot>();
         private byte[] _resourceAmountBuffer = Array.Empty<byte>();
         private PvPWildlifeSnapshot[] _wildlifeSnapBuffer = Array.Empty<PvPWildlifeSnapshot>();
+
+        private uint _unitSnapSeq;
+        private uint _buildingSnapSeq;
+        private uint _resourceSnapSeq;
+        private uint _lastUnitSnapSeq;
+        private uint _unitChunkMask;
+        private uint _lastBuildingSnapSeq;
+        private uint _buildingChunkMask;
+        private uint _lastResourceSnapSeq;
+        private float _lastServerPacketRealtime = -1f;
+
+        public float SecondsSinceLastServerSnapshot =>
+            (!IsServer && IsSpawned && _clientWorldInitialized && _lastServerPacketRealtime > 0f)
+                ? Mathf.Max(0f, Time.realtimeSinceStartup - _lastServerPacketRealtime)
+                : 0f;
 
         public override void OnNetworkSpawn()
         {
@@ -134,6 +151,15 @@ namespace SunnySettlers.Networking
             _clientAuthSent = false;
             _appliedClientSeed = 0;
             _appliedClientFaction = Faction.None;
+            _unitSnapSeq = 0;
+            _buildingSnapSeq = 0;
+            _resourceSnapSeq = 0;
+            _lastUnitSnapSeq = 0;
+            _unitChunkMask = 0;
+            _lastBuildingSnapSeq = 0;
+            _buildingChunkMask = 0;
+            _lastResourceSnapSeq = 0;
+            _lastServerPacketRealtime = -1f;
 
             if (IsServer)
             {
@@ -291,7 +317,7 @@ namespace SunnySettlers.Networking
             {
                 _buildingsDirty = true;
                 PushEconomyAndFogState();
-                PushBuildingsSnapshot();
+                PushBuildingsSnapshot(reliable: true);
                 PushUnitsSnapshot();
                 PushResourcesAndWildlifeSnapshot();
             }
@@ -348,7 +374,7 @@ namespace SunnySettlers.Networking
             {
                 _buildingsDirty = true;
                 PushEconomyAndFogState();
-                PushBuildingsSnapshot();
+                PushBuildingsSnapshot(reliable: true);
                 PushUnitsSnapshot();
                 PushResourcesAndWildlifeSnapshot();
             }
@@ -442,7 +468,7 @@ namespace SunnySettlers.Networking
             }
 
             PushEconomyAndFogState();
-            PushBuildingsSnapshot();
+            PushBuildingsSnapshot(reliable: true);
             PushUnitsSnapshot();
             PushResourcesAndWildlifeSnapshot();
         }
@@ -486,7 +512,7 @@ namespace SunnySettlers.Networking
             WinnerFaction.Value = (byte)winner;
             MatchPhase.Value = (byte)PvPMatchPhase.Ended;
             PushEconomyAndFogState();
-            PushBuildingsSnapshot();
+            PushBuildingsSnapshot(reliable: true);
             NotifyMatchEndedRpc((byte)winner);
 
             if (IsDedicatedServerRuntime)
@@ -755,7 +781,7 @@ namespace SunnySettlers.Networking
             }
         }
 
-        [Rpc(SendTo.NotServer)]
+        [Rpc(SendTo.NotServer, Delivery = RpcDelivery.Unreliable)]
         private void SpawnArrowVisualRpc(Vector3 start, Vector3 end)
         {
             var director = SettlementDirector.Instance;
@@ -798,9 +824,10 @@ namespace SunnySettlers.Networking
             _buildingSyncTimer += dt;
             if (_buildingsDirty || _buildingSyncTimer >= 1f / PvPConfig.BuildingSnapshotRateHz)
             {
+                bool dirty = _buildingsDirty;
                 _buildingSyncTimer = 0f;
                 _buildingsDirty = false;
-                PushBuildingsSnapshot();
+                PushBuildingsSnapshot(reliable: dirty);
             }
 
             _unitSyncTimer += dt;
@@ -847,23 +874,24 @@ namespace SunnySettlers.Networking
             }
         }
 
-        private void PushBuildingsSnapshot()
+        private void PushBuildingsSnapshot(bool reliable = false)
         {
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
+            uint seq = ++_buildingSnapSeq;
             if (IsDedicatedServerRuntime)
             {
-                PushBuildingsSnapshotToClient(director, BlueClientId.Value, Faction.Blue);
-                PushBuildingsSnapshotToClient(director, RedClientId.Value, Faction.Red);
+                PushBuildingsSnapshotToClient(director, BlueClientId.Value, Faction.Blue, seq, reliable);
+                PushBuildingsSnapshotToClient(director, RedClientId.Value, Faction.Red, seq, reliable);
             }
             else
             {
-                PushBuildingsSnapshotToClient(director, RedClientId.Value, Faction.Red);
+                PushBuildingsSnapshotToClient(director, RedClientId.Value, Faction.Red, seq, reliable);
             }
         }
 
-        private void PushBuildingsSnapshotToClient(SettlementDirector director, ulong targetClientId, Faction viewerFaction)
+        private void PushBuildingsSnapshotToClient(SettlementDirector director, ulong targetClientId, Faction viewerFaction, uint seq, bool reliable)
         {
             if (targetClientId == ulong.MaxValue || NetworkManager == null || !NetworkManager.ConnectedClients.ContainsKey(targetClientId))
             {
@@ -905,18 +933,43 @@ namespace SunnySettlers.Networking
                 });
             }
 
-            if (_buildingSnapArray.Length != _buildingSnapBuffer.Count)
+            var target = RpcTarget.Single(targetClientId, RpcTargetUse.Temp);
+            if (reliable)
             {
-                _buildingSnapArray = _buildingSnapBuffer.Count == 0
-                    ? Array.Empty<PvPBuildingSnapshot>()
-                    : new PvPBuildingSnapshot[_buildingSnapBuffer.Count];
-            }
-            if (_buildingSnapBuffer.Count > 0)
-            {
-                _buildingSnapBuffer.CopyTo(_buildingSnapArray);
+                if (_buildingSnapArray.Length != _buildingSnapBuffer.Count)
+                {
+                    _buildingSnapArray = _buildingSnapBuffer.Count == 0
+                        ? Array.Empty<PvPBuildingSnapshot>()
+                        : new PvPBuildingSnapshot[_buildingSnapBuffer.Count];
+                }
+                if (_buildingSnapBuffer.Count > 0)
+                {
+                    _buildingSnapBuffer.CopyTo(_buildingSnapArray);
+                }
+
+                SyncBuildingsReliableRpc(seq, _buildingSnapArray, target);
+                return;
             }
 
-            SyncBuildingsRpc(_buildingSnapArray, RpcTarget.Single(targetClientId, RpcTargetUse.Temp));
+            int total = _buildingSnapBuffer.Count;
+            byte totalChunks = (byte)PvPConfig.ComputeChunkCount(total, PvPConfig.MaxBuildingsPerUnreliableChunk);
+            if (total == 0)
+            {
+                SyncBuildingsChunkRpc(seq, 0, 1, Array.Empty<PvPBuildingSnapshot>(), target);
+                return;
+            }
+
+            for (byte c = 0; c < totalChunks; c++)
+            {
+                int start = c * PvPConfig.MaxBuildingsPerUnreliableChunk;
+                int len = Mathf.Min(PvPConfig.MaxBuildingsPerUnreliableChunk, total - start);
+                if (_buildingChunkArray.Length != len)
+                {
+                    _buildingChunkArray = new PvPBuildingSnapshot[len];
+                }
+                _buildingSnapBuffer.CopyTo(start, _buildingChunkArray, 0, len);
+                SyncBuildingsChunkRpc(seq, c, totalChunks, _buildingChunkArray, target);
+            }
         }
 
         private void PushUnitsSnapshot()
@@ -924,6 +977,7 @@ namespace SunnySettlers.Networking
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
+            uint seq = ++_unitSnapSeq;
             _unitSnapBuffer.Clear();
             for (int i = 0; i < director.Units.Count; i++)
             {
@@ -944,18 +998,25 @@ namespace SunnySettlers.Networking
                 });
             }
 
-            if (_unitSnapArray.Length != _unitSnapBuffer.Count)
+            int total = _unitSnapBuffer.Count;
+            byte totalChunks = (byte)PvPConfig.ComputeChunkCount(total, PvPConfig.MaxUnitsPerUnreliableChunk);
+            if (total == 0)
             {
-                _unitSnapArray = _unitSnapBuffer.Count == 0
-                    ? Array.Empty<PvPUnitSnapshot>()
-                    : new PvPUnitSnapshot[_unitSnapBuffer.Count];
-            }
-            if (_unitSnapBuffer.Count > 0)
-            {
-                _unitSnapBuffer.CopyTo(_unitSnapArray);
+                SyncUnitsChunkRpc(seq, 0, 1, Array.Empty<PvPUnitSnapshot>());
+                return;
             }
 
-            SyncUnitsRpc(_unitSnapArray);
+            for (byte c = 0; c < totalChunks; c++)
+            {
+                int start = c * PvPConfig.MaxUnitsPerUnreliableChunk;
+                int len = Mathf.Min(PvPConfig.MaxUnitsPerUnreliableChunk, total - start);
+                if (_unitChunkArray.Length != len)
+                {
+                    _unitChunkArray = new PvPUnitSnapshot[len];
+                }
+                _unitSnapBuffer.CopyTo(start, _unitChunkArray, 0, len);
+                SyncUnitsChunkRpc(seq, c, totalChunks, _unitChunkArray);
+            }
         }
 
         private void PushResourcesAndWildlifeSnapshot()
@@ -963,6 +1024,7 @@ namespace SunnySettlers.Networking
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null || director.World == null) return;
 
+            uint seq = ++_resourceSnapSeq;
             List<ResourceNode> nodes = director.World.ResourceNodes;
             if (_resourceAmountBuffer.Length != nodes.Count)
             {
@@ -994,7 +1056,7 @@ namespace SunnySettlers.Networking
                 };
             }
 
-            SyncResourcesAndWildlifeRpc(_resourceAmountBuffer, _wildlifeSnapBuffer);
+            SyncResourcesAndWildlifeRpc(seq, _resourceAmountBuffer, _wildlifeSnapBuffer);
         }
 
         private void HandleClientDedicatedModeChanged(bool previous, bool current)
@@ -1136,6 +1198,7 @@ namespace SunnySettlers.Networking
         private void HandleClientEconomyChanged(PvPEconomySnapshot previous, PvPEconomySnapshot current)
         {
             if (IsServer || !_clientWorldInitialized) return;
+            _lastServerPacketRealtime = Time.realtimeSinceStartup;
             ApplyEconomySnapshotToClient(current);
         }
 
@@ -1231,69 +1294,60 @@ namespace SunnySettlers.Networking
         }
 
         [Rpc(SendTo.SpecifiedInParams)]
-        private void SyncBuildingsRpc(PvPBuildingSnapshot[] snapshots, RpcParams rpcParams = default)
+        private void SyncBuildingsReliableRpc(uint seq, PvPBuildingSnapshot[] snapshots, RpcParams rpcParams = default)
         {
             if (!_clientWorldInitialized || snapshots == null) return;
+            if (seq < _lastBuildingSnapSeq) return;
+
+            _lastServerPacketRealtime = Time.realtimeSinceStartup;
+            _lastBuildingSnapSeq = seq;
+            _buildingChunkMask = uint.MaxValue;
 
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
-            _seenIdSet.Clear();
+            _buildingChunkSeenIds.Clear();
             bool topologyChanged = false;
-
             for (int i = 0; i < snapshots.Length; i++)
             {
-                PvPBuildingSnapshot s = snapshots[i];
-                _seenIdSet.Add(s.NetId);
+                topologyChanged |= ApplyBuildingSnapshotEntry(director, snapshots[i], _buildingChunkSeenIds);
+            }
+            topologyChanged |= PruneMissingReplicaBuildings(director, _buildingChunkSeenIds);
 
-                BuildingInstance inst;
-                if (!_replicaBuildingsById.TryGetValue(s.NetId, out inst) || inst == null || inst.IsDestroyed)
-                {
-                    inst = director.SpawnNetworkReplicaBuilding(
-                        s.NetId,
-                        (BuildingType)s.Type,
-                        (Faction)s.Owner,
-                        (BuildingState)s.State,
-                        s.Pos,
-                        s.Yaw);
-                    _replicaBuildingsById[s.NetId] = inst;
-                    topologyChanged = true;
-                }
+            if (topologyChanged)
+            {
+                director.Territory?.Recalculate(director.Buildings, director.ActiveAssaults);
+                director.RefreshFogVisibility();
+            }
+        }
 
-                BuildingState prevState = inst.State;
-                PvPBuildingSnapshot.DecodeTrainProgress(s.TrainProgressByte, out bool isTraining, out float trainProgress);
-                inst.ApplyNetworkState(
-                    (BuildingState)s.State,
-                    s.BuildProgress,
-                    s.CurrentHp,
-                    s.MaxHp,
-                    s.DeliveredWood,
-                    s.DeliveredStone,
-                    (BuildingAlertKind)s.AlertKind,
-                    isTraining,
-                    trainProgress);
+        [Rpc(SendTo.SpecifiedInParams, Delivery = RpcDelivery.Unreliable)]
+        private void SyncBuildingsChunkRpc(uint seq, byte chunkIndex, byte totalChunks, PvPBuildingSnapshot[] chunk, RpcParams rpcParams = default)
+        {
+            if (!_clientWorldInitialized || chunk == null || totalChunks == 0 || chunkIndex >= 32) return;
+            if (seq < _lastBuildingSnapSeq) return;
 
-                if (prevState != inst.State)
-                {
-                    topologyChanged = true;
-                }
+            _lastServerPacketRealtime = Time.realtimeSinceStartup;
+            if (seq > _lastBuildingSnapSeq)
+            {
+                _lastBuildingSnapSeq = seq;
+                _buildingChunkMask = 0u;
+                _buildingChunkSeenIds.Clear();
             }
 
-            for (int i = director.Buildings.Count - 1; i >= 0; i--)
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null) return;
+
+            bool topologyChanged = false;
+            for (int i = 0; i < chunk.Length; i++)
             {
-                BuildingInstance b = director.Buildings[i];
-                if (b == null)
-                {
-                    director.Buildings.RemoveAt(i);
-                    continue;
-                }
-                if (!_seenIdSet.Contains(b.NetworkId))
-                {
-                    _replicaBuildingsById.Remove(b.NetworkId);
-                    director.Buildings.RemoveAt(i);
-                    b.DestroyBuilding(true);
-                    topologyChanged = true;
-                }
+                topologyChanged |= ApplyBuildingSnapshotEntry(director, chunk[i], _buildingChunkSeenIds);
+            }
+
+            _buildingChunkMask |= 1u << chunkIndex;
+            if ((_buildingChunkMask & PvPConfig.FullChunkMask(totalChunks)) == PvPConfig.FullChunkMask(totalChunks))
+            {
+                topologyChanged |= PruneMissingReplicaBuildings(director, _buildingChunkSeenIds);
             }
 
             if (topologyChanged)
@@ -1303,19 +1357,84 @@ namespace SunnySettlers.Networking
             }
         }
 
-        [Rpc(SendTo.NotServer)]
-        private void SyncUnitsRpc(PvPUnitSnapshot[] snapshots)
+        private bool ApplyBuildingSnapshotEntry(SettlementDirector director, PvPBuildingSnapshot s, HashSet<int> seenIds)
         {
-            if (!_clientWorldInitialized || snapshots == null) return;
+            seenIds.Add(s.NetId);
+            bool topologyChanged = false;
+
+            BuildingInstance inst;
+            if (!_replicaBuildingsById.TryGetValue(s.NetId, out inst) || inst == null || inst.IsDestroyed)
+            {
+                inst = director.SpawnNetworkReplicaBuilding(
+                    s.NetId,
+                    (BuildingType)s.Type,
+                    (Faction)s.Owner,
+                    (BuildingState)s.State,
+                    s.Pos,
+                    s.Yaw);
+                _replicaBuildingsById[s.NetId] = inst;
+                topologyChanged = true;
+            }
+
+            BuildingState prevState = inst.State;
+            PvPBuildingSnapshot.DecodeTrainProgress(s.TrainProgressByte, out bool isTraining, out float trainProgress);
+            inst.ApplyNetworkState(
+                (BuildingState)s.State,
+                s.BuildProgress,
+                s.CurrentHp,
+                s.MaxHp,
+                s.DeliveredWood,
+                s.DeliveredStone,
+                (BuildingAlertKind)s.AlertKind,
+                isTraining,
+                trainProgress);
+
+            return topologyChanged || prevState != inst.State;
+        }
+
+        private bool PruneMissingReplicaBuildings(SettlementDirector director, HashSet<int> seenIds)
+        {
+            bool topologyChanged = false;
+            for (int i = director.Buildings.Count - 1; i >= 0; i--)
+            {
+                BuildingInstance b = director.Buildings[i];
+                if (b == null)
+                {
+                    director.Buildings.RemoveAt(i);
+                    continue;
+                }
+                if (!seenIds.Contains(b.NetworkId))
+                {
+                    _replicaBuildingsById.Remove(b.NetworkId);
+                    director.Buildings.RemoveAt(i);
+                    b.DestroyBuilding(true);
+                    topologyChanged = true;
+                }
+            }
+            return topologyChanged;
+        }
+
+        [Rpc(SendTo.NotServer, Delivery = RpcDelivery.Unreliable)]
+        private void SyncUnitsChunkRpc(uint seq, byte chunkIndex, byte totalChunks, PvPUnitSnapshot[] chunk)
+        {
+            if (!_clientWorldInitialized || chunk == null || totalChunks == 0 || chunkIndex >= 32) return;
+            if (seq < _lastUnitSnapSeq) return;
+
+            _lastServerPacketRealtime = Time.realtimeSinceStartup;
+            if (seq > _lastUnitSnapSeq)
+            {
+                _lastUnitSnapSeq = seq;
+                _unitChunkMask = 0u;
+                _unitChunkSeenIds.Clear();
+            }
 
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
-            _seenIdSet.Clear();
-            for (int i = 0; i < snapshots.Length; i++)
+            for (int i = 0; i < chunk.Length; i++)
             {
-                PvPUnitSnapshot s = snapshots[i];
-                _seenIdSet.Add(s.NetId);
+                PvPUnitSnapshot s = chunk[i];
+                _unitChunkSeenIds.Add(s.NetId);
 
                 SettlerUnit unit;
                 if (!_replicaUnitsById.TryGetValue(s.NetId, out unit) || unit == null)
@@ -1340,27 +1459,35 @@ namespace SunnySettlers.Networking
                 }
             }
 
-            for (int i = director.Units.Count - 1; i >= 0; i--)
+            _unitChunkMask |= 1u << chunkIndex;
+            if ((_unitChunkMask & PvPConfig.FullChunkMask(totalChunks)) == PvPConfig.FullChunkMask(totalChunks))
             {
-                SettlerUnit u = director.Units[i];
-                if (u == null)
+                for (int i = director.Units.Count - 1; i >= 0; i--)
                 {
-                    director.Units.RemoveAt(i);
-                    continue;
-                }
-                if (!_seenIdSet.Contains(u.NetworkId))
-                {
-                    _replicaUnitsById.Remove(u.NetworkId);
-                    director.Units.RemoveAt(i);
-                    Destroy(u.gameObject);
+                    SettlerUnit u = director.Units[i];
+                    if (u == null)
+                    {
+                        director.Units.RemoveAt(i);
+                        continue;
+                    }
+                    if (!_unitChunkSeenIds.Contains(u.NetworkId))
+                    {
+                        _replicaUnitsById.Remove(u.NetworkId);
+                        director.Units.RemoveAt(i);
+                        Destroy(u.gameObject);
+                    }
                 }
             }
         }
 
-        [Rpc(SendTo.NotServer)]
-        private void SyncResourcesAndWildlifeRpc(byte[] nodeAmounts, PvPWildlifeSnapshot[] deerSnaps)
+        [Rpc(SendTo.NotServer, Delivery = RpcDelivery.Unreliable)]
+        private void SyncResourcesAndWildlifeRpc(uint seq, byte[] nodeAmounts, PvPWildlifeSnapshot[] deerSnaps)
         {
             if (!_clientWorldInitialized) return;
+            if (seq <= _lastResourceSnapSeq) return;
+
+            _lastServerPacketRealtime = Time.realtimeSinceStartup;
+            _lastResourceSnapSeq = seq;
 
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null || director.World == null) return;

@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using SunnySettlers.Core;
+using SunnySettlers.Networking;
 
 namespace SunnySettlers.Tests.EditMode
 {
@@ -125,6 +126,26 @@ namespace SunnySettlers.Tests.EditMode
 
             Assert.IsFalse(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Blue, Faction.None));
             Assert.IsFalse(MatchmakingRatingUtility.ShouldExposeBarracksTrainProgress(Faction.Red, Faction.None));
+        }
+
+        [Test]
+        public void PvPConfig_UnreliableChunking_StaysUnderMtuAndComputesMasks()
+        {
+            Assert.LessOrEqual(PvPConfig.MaxUnitsPerUnreliableChunk * 29, 1200);
+            Assert.LessOrEqual(PvPConfig.MaxBuildingsPerUnreliableChunk * 39, 1200);
+            Assert.AreEqual(10f, PvPConfig.UnitSnapshotRateHz, 0.01f);
+            Assert.AreEqual(2f, PvPConfig.BuildingSnapshotRateHz, 0.01f);
+            Assert.AreEqual(2.5f, PvPConfig.ServerSnapshotStallWarningSeconds, 0.01f);
+
+            Assert.AreEqual(1, PvPConfig.ComputeChunkCount(0, 32));
+            Assert.AreEqual(1, PvPConfig.ComputeChunkCount(32, 32));
+            Assert.AreEqual(2, PvPConfig.ComputeChunkCount(33, 32));
+            Assert.AreEqual(2, PvPConfig.ComputeChunkCount(64, 32));
+            Assert.AreEqual(3, PvPConfig.ComputeChunkCount(65, 32));
+
+            Assert.AreEqual(1u, PvPConfig.FullChunkMask(1));
+            Assert.AreEqual(7u, PvPConfig.FullChunkMask(3));
+            Assert.AreEqual(uint.MaxValue, PvPConfig.FullChunkMask(32));
         }
     }
 }

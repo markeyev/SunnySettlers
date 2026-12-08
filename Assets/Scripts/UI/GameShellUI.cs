@@ -59,6 +59,8 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _speedBtnLabel;
         private TextMeshProUGUI _placementBannerText;
         private GameObject _placementBannerObj;
+        private TextMeshProUGUI _netStallBannerText;
+        private GameObject _netStallBannerObj;
         private TextMeshProUGUI _toastText;
         private CanvasGroup _toastGroup;
         private float _toastTimer;
@@ -98,6 +100,7 @@ namespace SunnySettlers.UI
         private int _lastBlueZones = -1, _lastRedZones = -1, _lastEnemySoldiers = -1;
         private Faction _lastLocalFaction = Faction.None;
         private string _lastArmyGrowthStr, _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
+        private int _lastStallSeconds = -1;
 
         private TextMeshProUGUI _versionBadgeText;
         private TextMeshProUGUI _fpsCapBtnLabel;
@@ -832,6 +835,13 @@ namespace SunnySettlers.UI
             _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 15, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(700f, 32f));
             _placementBannerObj.SetActive(false);
 
+            // Subtle non-blocking connection interruption notice when online client misses server snapshots
+            _netStallBannerObj = CreatePanel("NetStallBanner", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(540f, 34f), new Vector2(0f, -94f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
+            _netStallBannerObj.GetComponent<Image>().raycastTarget = false;
+            AddStyledBorder(_netStallBannerObj, Palette.RoofTerracotta);
+            _netStallBannerText = CreateText(_netStallBannerObj.transform, "NetStallTxt", "Connection interrupted - waiting for server...", 14, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(516f, 28f));
+            _netStallBannerObj.SetActive(false);
+
             // Bottom 8-House + [X] Remove Build Dock
             var dock = CreatePanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(1256f, 106f), new Vector2(0f, 62f), new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.94f));
             AddStyledBorder(dock, Palette.UiWoodBorder);
@@ -1321,6 +1331,33 @@ namespace SunnySettlers.UI
                 if (_pauseBtnLabel.text != desiredPauseLabel)
                 {
                     _pauseBtnLabel.text = desiredPauseLabel;
+                }
+            }
+
+            if (_netStallBannerObj != null && GameManager.Instance != null)
+            {
+                var pvc = PvPNetworkController.Instance;
+                bool showStall = GameManager.Instance.CurrentMatchMode == MatchMode.OnlinePvPClient
+                    && GameManager.Instance.State == GameState.Playing
+                    && pvc != null
+                    && pvc.SecondsSinceLastServerSnapshot >= PvPConfig.ServerSnapshotStallWarningSeconds;
+                if (showStall)
+                {
+                    int stallSec = Mathf.FloorToInt(pvc.SecondsSinceLastServerSnapshot);
+                    if (!_netStallBannerObj.activeSelf)
+                    {
+                        _netStallBannerObj.SetActive(true);
+                    }
+                    if (stallSec != _lastStallSeconds)
+                    {
+                        _lastStallSeconds = stallSec;
+                        _netStallBannerText.text = $"Connection interrupted ({stallSec}s) - waiting for server...";
+                    }
+                }
+                else if (_netStallBannerObj.activeSelf)
+                {
+                    _netStallBannerObj.SetActive(false);
+                    _lastStallSeconds = -1;
                 }
             }
 

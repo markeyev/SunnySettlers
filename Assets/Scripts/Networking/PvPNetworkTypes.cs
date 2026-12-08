@@ -12,11 +12,28 @@ namespace SunnySettlers.Networking
     {
         public const int MaxPlayers = 2;
         public const int MaxRelevantObjects = 160;
-        public const float UnitSnapshotRateHz = 15f;
-        public const float BuildingSnapshotRateHz = 5f;
+        public const float UnitSnapshotRateHz = 10f;
+        public const float BuildingSnapshotRateHz = 2f;
         public const float ResourceSnapshotRateHz = 2f;
         public const float TargetMaxBandwidthKBps = 40f;
         public const int JoinCodeLength = 6;
+        public const int MaxUnitsPerUnreliableChunk = 32;
+        public const int MaxBuildingsPerUnreliableChunk = 24;
+        public const float ServerSnapshotStallWarningSeconds = 2.5f;
+
+        public static int ComputeChunkCount(int totalItems, int chunkSize)
+        {
+            if (chunkSize <= 0) return 1;
+            if (totalItems <= 0) return 1;
+            return (totalItems + chunkSize - 1) / chunkSize;
+        }
+
+        public static uint FullChunkMask(byte totalChunks)
+        {
+            if (totalChunks == 0) return 0u;
+            if (totalChunks >= 32) return uint.MaxValue;
+            return (1u << totalChunks) - 1u;
+        }
 
         public static bool TryResolveClientVictory(Faction winner, Faction localFaction, out bool clientWon)
         {

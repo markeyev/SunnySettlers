@@ -48,6 +48,7 @@ namespace SunnySettlers.Audio
         private int _localTreeCount = 6;
         private float _lastSwordTime = -10f;
         private float _lastScreamTime = -10f;
+        private bool _audioDisabled;
 
         // Clips
         private AudioClip _clipMedievalMusic;
@@ -84,9 +85,23 @@ namespace SunnySettlers.Audio
 
         private readonly List<AudioClip> _allClips = new List<AudioClip>();
 
+        private static bool IsHeadlessServer()
+        {
+#if UNITY_SERVER && !UNITY_EDITOR
+            return true;
+#else
+            return DedicatedServerArgsParser.Parse(System.Environment.GetCommandLineArgs()).IsDedicatedServer;
+#endif
+        }
+
         private void Awake()
         {
             Instance = this;
+            _audioDisabled = IsHeadlessServer();
+            if (_audioDisabled)
+            {
+                return;
+            }
             EnsureListener();
             BuildRolloffCurve();
             BuildSources();
@@ -230,6 +245,10 @@ namespace SunnySettlers.Audio
 
         private void StartLoopingTracks()
         {
+            if (_audioDisabled)
+            {
+                return;
+            }
             if (_musicSource != null && _clipMedievalMusic != null)
             {
                 _musicSource.clip = _clipMedievalMusic;
@@ -279,6 +298,10 @@ namespace SunnySettlers.Audio
 
         private void RefreshVolumes()
         {
+            if (_audioDisabled)
+            {
+                return;
+            }
             float duck = _isDucked ? 0.45f : 1f;
             if (_musicSource != null)
             {
@@ -306,6 +329,10 @@ namespace SunnySettlers.Audio
 
         private void Update()
         {
+            if (_audioDisabled)
+            {
+                return;
+            }
             float udt = Time.unscaledDeltaTime;
             var director = SettlementDirector.Instance;
             bool inCombat = director != null && director.IsCombatActive;

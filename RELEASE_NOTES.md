@@ -1,5 +1,21 @@
 # Sunny Settlers — Release Notes
 
+## v0.27.1 (2026-12-08)
+### Client (`v0.27.1`)
+- **Non-Blocking PvP State Replication (`PvPNetworkTypes.cs`, `PvPNetworkController.cs`, `MainGame.unity`)**:
+  - Switched high-frequency state sync RPCs (`SyncUnitsChunkRpc`, periodic `SyncBuildingsChunkRpc`, `SyncResourcesAndWildlifeRpc`, and `SpawnArrowVisualRpc`) to `RpcDelivery.Unreliable`, chunked under single-packet UDP MTU (`<= 32` units / `<= 24` buildings per RPC) with monotonic sequence numbers (`_unitSnapSeq`, `_buildingSnapSeq`, `_resourceSnapSeq`) and full chunk-mask gating so packet loss drops stale frames instead of triggering head-of-line TCP-like stalls.
+  - Tuned periodic snapshot rates (`UnitSnapshotRateHz = 10f`, `BuildingSnapshotRateHz = 2f`) and raised `UnityTransport` packet queue capacity (`m_MaxPacketQueueSize: 512`, `m_MaxPayloadSize: 16384`), while keeping building add/remove mutations (`_buildingsDirty`, start/end sync) reliable with per-client Barracks privacy preserved.
+- **Connection Interruption Notice (`GameShellUI.cs`)**:
+  - Added a subtle top-center non-blocking `NetStallBanner` (`Connection interrupted (Xs) - waiting for server...`) whenever `SecondsSinceLastServerSnapshot` exceeds `2.5s` during an online client match, clearing immediately when snapshots resume.
+- **Automated Verification**:
+  - Verified **31/31** EditMode tests (`PvPConfig_UnreliableChunking_StaysUnderMtuAndComputesMasks`), **24/24** PlayMode tests, and live 3-process Ranked E2E (`e2e-live.js`).
+
+### Server (`v0.27.1`) — Hosted Only (No GitHub Release Binary)
+- **Headless Audio & Environment Hardening (`ToyAudioManager.cs`, `sunnysettlers-coordinator.service`)**:
+  - Bypassed procedural `AudioClip.SetData` synthesis, `AudioListener`, `AudioSource` pooling, and ambient audio polling on headless Dedicated Server (`#if UNITY_SERVER && !UNITY_EDITOR` / `-dedicated-server`).
+  - Added `HOME=/opt/sunnysettlers` to [sunnysettlers-coordinator.service](Deploy/gcp/sunnysettlers-coordinator.service) to silence repeated Unity Linux `player prefs` directory warnings during match execution.
+  - Verified **4/4** `ServerCoordinator` Node tests (`coordinator.test.js` reading expected `serverVersion` dynamically from `version.json`).
+
 ## v0.27.0 (2026-12-08)
 ### Client (`v0.27.0`)
 - **Live GCP Coordinator Default & Dual Version Badge (`RankingTypes.cs`, `MatchmakingClient.cs`, `GameShellUI.cs`, `LocalPlatformService.cs`)**:
