@@ -8,7 +8,7 @@ namespace SunnySettlers.Audio
     /// </summary>
     public static class MedievalMusicSynthesizer
     {
-        private const int SampleRate = 22050;
+        private const int SampleRate = 44100;
         private const float Bpm = 88f;
         private const int Bars = 16;
         private const int BeatsPerBar = 4;

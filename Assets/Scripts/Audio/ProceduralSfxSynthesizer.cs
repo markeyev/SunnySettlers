@@ -9,7 +9,7 @@ namespace SunnySettlers.Audio
     public static class ProceduralSfxSynthesizer
     {
         private const int SfxRate = 44100;
-        private const int AmbRate = 22050;
+        private const int AmbRate = 44100;
 
         public static AudioClip CreateRiverFlowLoop(float durSec = 5.0f)
         {

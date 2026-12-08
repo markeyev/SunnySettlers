@@ -269,7 +269,10 @@ namespace SunnySettlers.Editor
         {
             PlayerSettings.companyName = "SunnySettlersStudio";
             PlayerSettings.productName = "Sunny Settlers";
-            PlayerSettings.bundleVersion = "0.28.0";
+            if (string.IsNullOrWhiteSpace(PlayerSettings.bundleVersion))
+            {
+                PlayerSettings.bundleVersion = "0.28.1";
+            }
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "com.sunnysettlersstudio.sunnysettlers");
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.sunnysettlersstudio.sunnysettlers");
 

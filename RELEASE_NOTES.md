@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.28.1 (2026-12-08)
+### Client (`v0.28.1`)
+- **WebGL Audio Rate Fix (`MedievalMusicSynthesizer.cs`, `ProceduralSfxSynthesizer.cs`)**:
+  - Raised synthesized looping music and ambient sample rates (`SampleRate` and `AmbRate`) from `22050 Hz` to `44100 Hz` to match Unity WebGL's JS Web Audio mixer baseline, eliminating the half-speed/slowed playback issue (`rateAfter: 0.5` → `1.0`) confirmed via Chromium Web Audio instrumentation.
+- **WebGL Layout & Automated itch.io Butler Installer (`ItchResponsive/index.html`, `publish-itch.ps1`, `SunnySettlersSceneBuilder.cs`)**:
+  - Repositioned the HTML `Fullscreen` button to `top: 78px; left: 12px` so it never overlaps the in-game top-right `PAUSE` button.
+  - Updated `publish-itch.ps1` with `-InstallButler` automatic download/extraction of official itch.io `butler.exe` (`v15.32.0`) on Windows (`%LOCALAPPDATA%\SunnySettlers\butler\butler.exe`).
+- **Automated Verification**:
+  - Verified **32/32** EditMode tests (`ProceduralAudio_LoopingMusicAndAmbients_MatchWebGlSampleRate`), **24/24** PlayMode tests, and live Chromium Web Audio instrumentation (`sr: 44100`, `rate: 1`, `rateAfter: 1` across music, ambients, and SFX).
+
+### Server (`v0.28.0` — Unchanged)
+- Live dedicated server and coordinator remain on **`v0.28.0`** at `https://sunnysettlers.markeyev.ru` (`35.238.83.2:8080`, `minClientVersion: "0.27.1"`).
+
 ## v0.28.0 (2026-12-08)
 ### Client (`v0.28.0`)
 - **itch.io Browser Edition (Solo vs AI WebGL, `ItchResponsive`, `GameShellUI.cs`)**:

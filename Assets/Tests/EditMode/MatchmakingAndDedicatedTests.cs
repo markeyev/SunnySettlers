@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SunnySettlers.Audio;
 using SunnySettlers.Core;
 using SunnySettlers.Networking;
 
@@ -148,6 +149,29 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(uint.MaxValue, PvPConfig.FullChunkMask(32));
 
             Assert.AreEqual("https://sunnysettlers.markeyev.ru", DedicatedServerArgsParser.DefaultMatchmakingServerUrl);
+        }
+
+        [Test]
+        public void ProceduralAudio_LoopingMusicAndAmbients_MatchWebGlSampleRate()
+        {
+            var music = MedievalMusicSynthesizer.CreateMedievalPeaceTrack();
+            var river = ProceduralSfxSynthesizer.CreateRiverFlowLoop(1f);
+            var wind = ProceduralSfxSynthesizer.CreateForestWindLoop(1f);
+            var battle = ProceduralSfxSynthesizer.CreateBattleAmbianceLoop(1f);
+            try
+            {
+                Assert.AreEqual(44100, music.frequency);
+                Assert.AreEqual(44100, river.frequency);
+                Assert.AreEqual(44100, wind.frequency);
+                Assert.AreEqual(44100, battle.frequency);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(music);
+                UnityEngine.Object.DestroyImmediate(river);
+                UnityEngine.Object.DestroyImmediate(wind);
+                UnityEngine.Object.DestroyImmediate(battle);
+            }
         }
     }
 }
