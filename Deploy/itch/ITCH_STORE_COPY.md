@@ -59,6 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.28.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget <your-itch-user>/sunny-settlers -Version 0.28.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.28.1
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.28.1
 ```
+
+---
+
+## Devlog / Release Notes (`v0.28.1` — Ready to Paste)
+
+### Sunny Settlers v0.28.1 — WebGL Audio & UI Polish
+- **Fixed WebGL slowed/low-pitched music**: Synthesized looping medieval music and nature ambients now run cleanly at `44100 Hz` in WebGL browsers (previously playing at half speed due to a Web Audio sample-rate mismatch).
+- **WebGL HUD polish**: Moved the HTML **Fullscreen** button below the top bar on the left so it never overlaps the in-game **PAUSE** button.
+- **v0.28.0 Launch Foundations Included**:
+  - **Play Solo vs AI right in your browser** + view live **Ranked Leaderboard** standings.
+  - **Free Desktop Download (Windows & macOS)** for **Online 1v1 Ranked Matchmaking**, **Public Matches**, and **Private Friend Rooms** connected to `https://sunnysettlers.markeyev.ru` (`Server v0.28.0`).
+  - Added a **"HOW TO PLAY"** guide on the Title & Pause screens plus custom diorama app icon.

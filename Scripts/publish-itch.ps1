@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ItchTarget = "",
+    [string]$ItchTarget = "markeyev/sunny-settlers",
     [string]$Version = "",
     [switch]$SkipWindows,
     [switch]$SkipMacOS,
@@ -89,18 +89,21 @@ if (-not $SkipWindows) {
     $channels += [pscustomobject]@{
         Channel = "win-64"
         ZipPath = Join-Path $ReleasesDir "SunnySettlers-v$Version-win64.zip"
+        FixPermissions = $false
     }
 }
 if (-not $SkipMacOS) {
     $channels += [pscustomobject]@{
         Channel = "mac-universal"
         ZipPath = Join-Path $ReleasesDir "SunnySettlers-v$Version-macos-universal.zip"
+        FixPermissions = $true
     }
 }
 if (-not $SkipWebGL) {
     $channels += [pscustomobject]@{
         Channel = "html5"
         ZipPath = Join-Path $ReleasesDir "SunnySettlers-v$Version-webgl.zip"
+        FixPermissions = $false
     }
 }
 
@@ -113,13 +116,19 @@ foreach ($item in $channels) {
         throw "Expected release archive not found: $($item.ZipPath). Run package-release.ps1 -Version $Version first."
     }
 
+    $extraFlags = @()
+    if ($item.FixPermissions) {
+        $extraFlags += "--fix-permissions"
+    }
+
     $targetSpec = "${ItchTarget}:$($item.Channel)"
     if ($DryRun) {
-        Write-Host "[DryRun] butler push `"$($item.ZipPath)`" `"$targetSpec`" --userversion $Version"
+        $flagStr = if ($extraFlags.Count -gt 0) { " " + ($extraFlags -join " ") } else { "" }
+        Write-Host "[DryRun] butler push `"$($item.ZipPath)`" `"$targetSpec`" --userversion $Version$flagStr"
     }
     else {
         Write-Host "Pushing $($item.ZipPath) -> $targetSpec (v$Version)..."
-        & $butlerBin push $item.ZipPath $targetSpec --userversion $Version
+        & $butlerBin push $item.ZipPath $targetSpec --userversion $Version @extraFlags
         if ($LASTEXITCODE -ne 0) {
             throw "butler push failed for $targetSpec (exit $LASTEXITCODE). If not logged in yet, run: & `"$butlerBin`" login"
         }
