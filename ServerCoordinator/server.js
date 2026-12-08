@@ -1,11 +1,27 @@
 'use strict';
 
 const http = require('http');
+const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 const { DataStore } = require('./store');
 const { MatchmakingQueue } = require('./matchmaker');
 const { DedicatedServerPool } = require('./serverPool');
+
+function readServerVersionFromDisk() {
+  try {
+    const versionFile = path.join(__dirname, 'version.json');
+    if (fs.existsSync(versionFile)) {
+      const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
+      if (parsed && typeof parsed.serverVersion === 'string' && parsed.serverVersion.trim()) {
+        return parsed.serverVersion.trim();
+      }
+    }
+  } catch (_) {
+    // Fallback below
+  }
+  return require('./package.json').version;
+}
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -72,6 +88,7 @@ function createCoordinatorServer(options = {}) {
   const mockServerMode = Boolean(options.mockServerMode ?? (process.env.MOCK_SERVER_MODE === 'true'));
   const noShowTimeoutSeconds = Number(options.noShowTimeoutSeconds ?? process.env.NOSHOW_TIMEOUT_SECONDS ?? 45);
   const ticketTtlMs = Number(options.ticketTtlMs ?? 30000);
+  const serverVersion = String(options.serverVersion || process.env.SERVER_VERSION || readServerVersionFromDisk());
 
   const store = new DataStore(dataPath);
   const matchmaker = new MatchmakingQueue({ ticketTtlMs });
@@ -82,6 +99,7 @@ function createCoordinatorServer(options = {}) {
     udpPortStart,
     maxConcurrentMatches,
     noShowTimeoutSeconds,
+    serverVersion,
     mockServerMode,
     onMatchProcessExited: (matchId, code) => {
       const match = store.getMatch(matchId);
@@ -135,7 +153,8 @@ function createCoordinatorServer(options = {}) {
           faction: 'Blue',
           opponentName: redTicket.displayName,
           opponentElo: redTicket.elo,
-          seed: alloc.seed
+          seed: alloc.seed,
+          serverVersion
         };
         const redAssignment = {
           matchId: alloc.matchId,
@@ -146,7 +165,8 @@ function createCoordinatorServer(options = {}) {
           faction: 'Red',
           opponentName: blueTicket.displayName,
           opponentElo: blueTicket.elo,
-          seed: alloc.seed
+          seed: alloc.seed,
+          serverVersion
         };
 
         if (blueTicket === tA) {
@@ -179,6 +199,7 @@ function createCoordinatorServer(options = {}) {
       if (req.method === 'GET' && pathname === '/health') {
         return sendJson(res, 200, {
           ok: true,
+          serverVersion,
           activeMatches: pool.activeByMatchId.size,
           maxConcurrentMatches: pool.maxConcurrentMatches,
           rankedQueueSize: matchmaker.waiting.ranked.length,
@@ -207,7 +228,8 @@ function createCoordinatorServer(options = {}) {
           ticketId: ticket.ticketId,
           status: currentStatus.status,
           elo: profile.elo,
-          tier: profile.tier
+          tier: profile.tier,
+          serverVersion
         });
       }
 
@@ -215,7 +237,10 @@ function createCoordinatorServer(options = {}) {
         const ticketId = decodeURIComponent(pathname.slice('/api/queue/status/'.length));
         pumpMatches(publicHost || inferHostFromRequest(req));
         const status = matchmaker.getStatus(ticketId);
-        return sendJson(res, 200, status);
+        return sendJson(res, 200, {
+          serverVersion,
+          ...status
+        });
       }
 
       if (req.method === 'DELETE' && pathname.startsWith('/api/queue/')) {

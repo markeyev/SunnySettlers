@@ -42,20 +42,25 @@ This guide covers local headless testing and single-VM Google Cloud (`e2-micro` 
 
 ---
 
-## Deploying to a Single GCP Compute Engine VM (~$0–$16/mo)
+## Deploying to the Live GCP Compute Engine VM (`e2-micro` Always Free)
 
-- **`e2-micro` Always Free** (in `us-central1`, `us-west1`, or `us-east1` with `30GB pd-standard` boot disk): **\$0/mo compute/disk** (note external IPv4 + >1 GB egress rates apply per GCP Free Tier terms); `MAX_CONCURRENT_MATCHES=2` recommended for 1 GB RAM.
-- **`e2-small`** (~2 GB RAM, `MAX_CONCURRENT_MATCHES=4–8`): paid tier (~\$13–\$16/mo).
+- **Provisioned VM**: `sunnysettlers-coord` (`sunny-settlers`, `us-central1-a`, `e2-micro` + 1 GB swapfile, `30GB pd-standard`, External IP `35.238.83.2`).
+- **Firewall rules (`sunnysettlers-server` tag)**: `tcp:8080` (Coordinator HTTP) + `udp:7777-7796` (Dedicated Game Server UTP UDP).
+- **Separate Versioning**:
+  - Client version lives in `ProjectSettings/ProjectSettings.asset` (`bundleVersion`).
+  - Server version lives in `ServerCoordinator/version.json` (`serverVersion`). When they differ, the bottom-right HUD badge automatically shows `Client vX.Y.Z · Server vA.B.C`.
 
-### 1. Provision VM & Firewall Rules (`tcp:8080`, `udp:7777-7796`)
-```bash
-bash Deploy/gcp/provision-vm.sh YOUR_GCP_PROJECT_ID us-central1-a e2-micro
+### Deploy Coordinator Updates Automatically (GitHub Actions)
+`.github/workflows/deploy-server.yml` tests `ServerCoordinator/` and deploys updates automatically to the VM on `server-v*` tags or pushes modifying `ServerCoordinator/**` / `Deploy/gcp/**` (using repo secrets `GCP_VM_HOST`, `GCP_VM_USER`, `GCP_VM_SSH_KEY`).
+
+### Build & Deploy Full Coordinator + Linux Dedicated Server from Windows
+```powershell
+pwsh -File Scripts/deploy-server.ps1
 ```
 
-### 2. Upload Coordinator + Linux Dedicated Server & Start `systemd`
-```bash
-bash Deploy/gcp/deploy-release.sh YOUR_GCP_PROJECT_ID us-central1-a Builds/Server
+### Run Live 3-Process E2E Verification Locally
+```powershell
+cd ServerCoordinator
+npm test
+npm run test:e2e
 ```
-
-### 3. Connect Clients
-Open **RANKED / PUBLIC 1v1**, paste `http://<EXTERNAL_IP>:8080` into **COORDINATOR URL**, click **SYNC**, and queue up!

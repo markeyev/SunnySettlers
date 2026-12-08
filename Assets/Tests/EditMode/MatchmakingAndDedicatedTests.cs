@@ -62,7 +62,8 @@ namespace SunnySettlers.Tests.EditMode
                 "-red-elo", "990",
                 "-coordinator-url", "http://127.0.0.1:8080/",
                 "-server-secret", "sec999",
-                "-noshow-timeout=25"
+                "-noshow-timeout=25",
+                "-server-version", "0.27.5"
             };
 
             DedicatedServerLaunchConfig cfg = DedicatedServerArgsParser.Parse(args);
@@ -80,6 +81,7 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual("http://127.0.0.1:8080", cfg.CoordinatorUrl);
             Assert.AreEqual("sec999", cfg.ServerSecret);
             Assert.AreEqual(25f, cfg.NoShowTimeoutSeconds, 0.01f);
+            Assert.AreEqual("0.27.5", cfg.ServerVersion);
 
             string cliWin = DedicatedServerArgsParser.ResolveMatchmakingServerUrl(
                 "http://saved:8080",
@@ -98,6 +100,18 @@ namespace SunnySettlers.Tests.EditMode
                 null,
                 "");
             Assert.AreEqual("http://saved:8082", savedWin);
+        }
+
+        [Test]
+        public void FormatVersionBadge_HidesServerWhenEqualOrEmpty_ShowsBothWhenDifferent()
+        {
+            Assert.AreEqual("v0.27.0", MatchmakingRatingUtility.FormatVersionBadge("0.27.0", "", MatchMode.SinglePlayerVsAI, false));
+            Assert.AreEqual("v0.27.0", MatchmakingRatingUtility.FormatVersionBadge("0.27.0", "0.27.0", MatchMode.SinglePlayerVsAI, false));
+            Assert.AreEqual("v0.27.0 · Ranked", MatchmakingRatingUtility.FormatVersionBadge("0.27.0", "0.27.0", MatchMode.OnlinePvPClient, true));
+
+            Assert.AreEqual("Client v0.27.0 · Server v0.26.0", MatchmakingRatingUtility.FormatVersionBadge("0.27.0", "0.26.0", MatchMode.SinglePlayerVsAI, false));
+            Assert.AreEqual("Client v0.27.0 · Server v0.28.0 · Ranked", MatchmakingRatingUtility.FormatVersionBadge("0.27.0", "0.28.0", MatchMode.OnlinePvPClient, true));
+            Assert.AreEqual("Client v0.27.0 · Server v0.28.0 · PvP Client", MatchmakingRatingUtility.FormatVersionBadge("0.27.0", "0.28.0", MatchMode.OnlinePvPClient, false));
         }
 
         [Test]

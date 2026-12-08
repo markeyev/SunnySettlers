@@ -1,5 +1,20 @@
 # Sunny Settlers — Release Notes
 
+## v0.27.0 (2026-12-08)
+### Client (`v0.27.0`)
+- **Live GCP Coordinator Default & Dual Version Badge (`RankingTypes.cs`, `MatchmakingClient.cs`, `GameShellUI.cs`, `LocalPlatformService.cs`)**:
+  - Updated default matchmaking coordinator endpoint to `http://35.238.83.2:8080` (`sunnysettlers-coord` on GCP) with automatic migration from legacy `127.0.0.1:8080` defaults.
+  - Added `/health` version probing and match metadata sync (`SyncMatchMetadataRpc`) so the bottom-right version badge shows `v0.27.0` when Client and Server match and `Client vX.Y.Z · Server vA.B.C` whenever they differ.
+- **Automated Verification**:
+  - Verified **30/30** EditMode tests, **24/24** PlayMode tests (`VersionBadge_ShowsBothVersions_OnlyWhenServerDiffersFromClient`, `DedicatedE2EClientDriver.cs`), and HTTP/coordinator connectivity.
+
+### Server (`v0.27.0`) — Hosted Only (No GitHub Release Binary)
+- **Live Always-Free GCP Deployment (`sunnysettlers-coord`, `Deploy/gcp/`, `.github/workflows/deploy-server.yml`)**:
+  - Provisioned `e2-micro` (`us-central1-a`, 1 GB RAM + 1 GB swap, `MAX_CONCURRENT_MATCHES=2`) at `35.238.83.2` with firewall rules `tcp:8080` + `udp:7777-7796` and Ubuntu `SunnySettlers.x86_64` Dedicated Server runtime.
+  - Added independent server version tracking (`ServerCoordinator/version.json`), server version reporting on `/health` and queue tickets, and automatic GitHub Actions deployment (`deploy-server.yml` on `server-v*` tags and `ServerCoordinator/**` pushes to `main`).
+- **Expanded Coordinator & 3-Process E2E Tests (`coordinator.test.js`, `e2e-live.js`)**:
+  - Verified **4/4** `ServerCoordinator` tests and full 3-process Ranked lifecycle (Coordinator + Dedicated Server + 2 headless Clients: matchmaking → token auth → Woodcutter build RPC replication → Ranked no-pause → disconnect forfeit → ELO `1016`/`984` leaderboard).
+
 ## v0.26.0 (2026-12-08)
 ### Public & Ranked 1v1 Matchmaking, Dedicated Server & Single-VM Coordinator
 - **Headless Dedicated Server Mode (`PvPNetworkController.cs`, `PvPSessionManager.cs`, `DedicatedServerBootstrap.cs`, `RankingTypes.cs`)**:

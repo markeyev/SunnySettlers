@@ -89,6 +89,7 @@ namespace SunnySettlers.Networking
         private string _matchRedName = "Red";
         private int _matchBlueElo = MatchmakingRatingUtility.StartingElo;
         private int _matchRedElo = MatchmakingRatingUtility.StartingElo;
+        private string _serverVersion = "";
 
         public bool IsDedicatedServerRuntime => IsServer && !IsClient;
 
@@ -101,6 +102,9 @@ namespace SunnySettlers.Networking
                 _matchRedName = _dedicatedConfig.RedName;
                 _matchBlueElo = _dedicatedConfig.BlueElo;
                 _matchRedElo = _dedicatedConfig.RedElo;
+                _serverVersion = !string.IsNullOrEmpty(_dedicatedConfig.ServerVersion)
+                    ? _dedicatedConfig.ServerVersion
+                    : Application.version;
             }
         }
 
@@ -422,8 +426,9 @@ namespace SunnySettlers.Networking
             }
             else
             {
-                SyncMatchMetadataRpc(_matchBlueName, _matchBlueElo, _matchRedName, _matchRedElo);
-                Debug.Log($"[DedicatedServer] Match started | seed={seed} | queue={(IsRankedMatch.Value ? "ranked" : "casual")}");
+                string srvVer = !string.IsNullOrEmpty(_serverVersion) ? _serverVersion : Application.version;
+                SyncMatchMetadataRpc(_matchBlueName, _matchBlueElo, _matchRedName, _matchRedElo, srvVer);
+                Debug.Log($"[DedicatedServer] Match started | seed={seed} | queue={(IsRankedMatch.Value ? "ranked" : "casual")} | serverVersion={srvVer}");
             }
 
             WinnerFaction.Value = (byte)Faction.None;
@@ -1085,12 +1090,16 @@ namespace SunnySettlers.Networking
         }
 
         [Rpc(SendTo.NotServer)]
-        private void SyncMatchMetadataRpc(string blueName, int blueElo, string redName, int redElo)
+        private void SyncMatchMetadataRpc(string blueName, int blueElo, string redName, int redElo, string serverVersion)
         {
             _matchBlueName = string.IsNullOrEmpty(blueName) ? "Blue" : blueName;
             _matchRedName = string.IsNullOrEmpty(redName) ? "Red" : redName;
             _matchBlueElo = blueElo;
             _matchRedElo = redElo;
+            if (!string.IsNullOrEmpty(serverVersion))
+            {
+                MatchmakingClient.Instance?.SetRemoteServerVersion(serverVersion);
+            }
         }
 
         [Rpc(SendTo.NotServer)]

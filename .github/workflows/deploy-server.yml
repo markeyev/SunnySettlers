@@ -1,0 +1,102 @@
+name: Deploy Coordinator Server to GCP VM
+
+on:
+  push:
+    tags:
+      - "server-v*"
+    branches:
+      - main
+    paths:
+      - "ServerCoordinator/**"
+      - "Deploy/gcp/**"
+      - ".github/workflows/deploy-server.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: gcp-server-deploy
+  cancel-in-progress: false
+
+jobs:
+  test-server:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run ServerCoordinator tests
+        run: node --test ServerCoordinator/tests/coordinator.test.js
+
+  deploy-to-gcp:
+    needs: test-server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure SSH key
+        env:
+          GCP_VM_HOST: ${{ secrets.GCP_VM_HOST }}
+          GCP_VM_USER: ${{ secrets.GCP_VM_USER }}
+          GCP_VM_SSH_KEY: ${{ secrets.GCP_VM_SSH_KEY }}
+        run: |
+          if [ -z "$GCP_VM_HOST" ] || [ -z "$GCP_VM_USER" ] || [ -z "$GCP_VM_SSH_KEY" ]; then
+            echo "Missing required secrets: GCP_VM_HOST, GCP_VM_USER, GCP_VM_SSH_KEY" >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$GCP_VM_SSH_KEY" > ~/.ssh/gcp_deploy_key
+          chmod 600 ~/.ssh/gcp_deploy_key
+          ssh-keyscan -H "$GCP_VM_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload ServerCoordinator & systemd config
+        env:
+          GCP_VM_HOST: ${{ secrets.GCP_VM_HOST }}
+          GCP_VM_USER: ${{ secrets.GCP_VM_USER }}
+        run: |
+          ssh -i ~/.ssh/gcp_deploy_key "${GCP_VM_USER}@${GCP_VM_HOST}" \
+            "rm -rf /tmp/ss-coord-stage && mkdir -p /tmp/ss-coord-stage"
+          rsync -az --exclude 'data/' \
+            -e "ssh -i ~/.ssh/gcp_deploy_key" \
+            ServerCoordinator/ "${GCP_VM_USER}@${GCP_VM_HOST}:/tmp/ss-coord-stage/"
+          scp -i ~/.ssh/gcp_deploy_key \
+            Deploy/gcp/setup-vm.sh \
+            Deploy/gcp/sunnysettlers-coordinator.service \
+            "${GCP_VM_USER}@${GCP_VM_HOST}:/tmp/"
+
+      - name: Install setup & restart service on VM
+        env:
+          GCP_VM_HOST: ${{ secrets.GCP_VM_HOST }}
+          GCP_VM_USER: ${{ secrets.GCP_VM_USER }}
+        run: |
+          ssh -i ~/.ssh/gcp_deploy_key "${GCP_VM_USER}@${GCP_VM_HOST}" \
+            "sudo bash /tmp/setup-vm.sh && sudo cp -r /tmp/ss-coord-stage/* /opt/sunnysettlers/coordinator/ && rm -rf /tmp/ss-coord-stage && sudo systemctl restart sunnysettlers-coordinator"
+
+      - name: Verify live /health and serverVersion
+        env:
+          GCP_VM_HOST: ${{ secrets.GCP_VM_HOST }}
+        run: |
+          EXPECTED_VER=$(node -e "console.log(require('./ServerCoordinator/version.json').serverVersion)")
+          for i in $(seq 1 10); do
+            HEALTH=$(curl -fsS "http://${GCP_VM_HOST}:8080/health" || true)
+            if [ -n "$HEALTH" ]; then
+              echo "Health response: $HEALTH"
+              node -e "
+                const h = JSON.parse(process.argv[1]);
+                if (!h.ok) process.exit(1);
+                if (h.serverVersion !== process.argv[2]) {
+                  console.error('Mismatch:', h.serverVersion, '!==', process.argv[2]);
+                  process.exit(1);
+                }
+              " "$HEALTH" "$EXPECTED_VER"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Coordinator /health did not respond in time." >&2
+          exit 1

@@ -104,6 +104,7 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _qualityBtnLabel;
         private MatchMode _lastVersionMatchMode = (MatchMode)(-1);
         private bool _lastVersionIsRanked;
+        private string _lastVersionServerStr = "";
         private bool _versionBadgeInitialized;
 
         public TextMeshProUGUI VersionLabel => _versionBadgeText;
@@ -636,6 +637,7 @@ namespace SunnySettlers.UI
             if (string.IsNullOrEmpty(playerId) || MatchmakingClient.Instance == null) return;
 
             string url = GetConfiguredServerUrlFromUI();
+            MatchmakingClient.Instance?.FetchHealth(url);
             MatchmakingClient.Instance.FetchProfile(
                 url,
                 playerId,
@@ -1085,7 +1087,7 @@ namespace SunnySettlers.UI
             rect.anchorMax = new Vector2(1f, 0f);
             rect.pivot = new Vector2(1f, 0f);
             rect.anchoredPosition = new Vector2(-12f, 8f);
-            rect.sizeDelta = new Vector2(260f, 22f);
+            rect.sizeDelta = new Vector2(480f, 22f);
 
             var tmp = go.AddComponent<TextMeshProUGUI>();
             tmp.fontSize = 12;
@@ -1104,16 +1106,18 @@ namespace SunnySettlers.UI
             if (_versionBadgeText == null) return;
             MatchMode mode = GameManager.Instance != null ? GameManager.Instance.CurrentMatchMode : MatchMode.SinglePlayerVsAI;
             bool isRanked = GameManager.Instance != null && GameManager.Instance.IsRankedMatch;
-            if (!force && _versionBadgeInitialized && mode == _lastVersionMatchMode && isRanked == _lastVersionIsRanked) return;
+            string serverVer = MatchmakingClient.Instance != null ? (MatchmakingClient.Instance.RemoteServerVersion ?? "") : "";
+            if (!force && _versionBadgeInitialized && mode == _lastVersionMatchMode && isRanked == _lastVersionIsRanked &&
+                string.Equals(serverVer, _lastVersionServerStr, System.StringComparison.Ordinal))
+            {
+                return;
+            }
 
             _lastVersionMatchMode = mode;
             _lastVersionIsRanked = isRanked;
+            _lastVersionServerStr = serverVer;
             _versionBadgeInitialized = true;
-            _versionBadgeText.text = mode == MatchMode.OnlinePvPHost
-                ? $"v{Application.version} · PvP Host"
-                : (mode == MatchMode.OnlinePvPClient
-                    ? (isRanked ? $"v{Application.version} · Ranked" : $"v{Application.version} · PvP Client")
-                    : $"v{Application.version}");
+            _versionBadgeText.text = MatchmakingRatingUtility.FormatVersionBadge(Application.version, serverVer, mode, isRanked);
         }
 
         private void BuildFrameStatsOverlay()

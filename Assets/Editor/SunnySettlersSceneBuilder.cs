@@ -17,6 +17,43 @@ namespace SunnySettlers.Editor
             Debug.Log($"[SunnySettlersSceneBuilder] {summary}");
         }
 
+        [MenuItem("SunnySettlers/Build Linux Dedicated Server")]
+        public static void BuildLinuxDedicatedServerBatch()
+        {
+            BuildTarget prevTarget = EditorUserBuildSettings.activeBuildTarget;
+            StandaloneBuildSubtarget prevSubtarget = EditorUserBuildSettings.standaloneBuildSubtarget;
+            try
+            {
+                Directory.CreateDirectory("Builds/Server");
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { "Assets/Scenes/MainGame.unity" },
+                    locationPathName = "Builds/Server/SunnySettlers.x86_64",
+                    target = BuildTarget.StandaloneLinux64,
+                    subtarget = (int)StandaloneBuildSubtarget.Server,
+                    options = BuildOptions.None
+                };
+
+                var report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                {
+                    throw new System.Exception($"Linux Dedicated Server build failed: {report.summary.result} ({report.summary.totalErrors} errors)");
+                }
+
+                Debug.Log($"[SunnySettlersSceneBuilder] Linux Dedicated Server built cleanly ({report.summary.totalSize} bytes)");
+            }
+            finally
+            {
+                EditorUserBuildSettings.standaloneBuildSubtarget = prevSubtarget == StandaloneBuildSubtarget.Server
+                    ? StandaloneBuildSubtarget.Player
+                    : prevSubtarget;
+                if (prevTarget != BuildTarget.StandaloneLinux64)
+                {
+                    EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, prevTarget);
+                }
+            }
+        }
+
         [MenuItem("SunnySettlers/Build & Save Main Scene")]
         public static string BuildAndSaveScene()
         {

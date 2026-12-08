@@ -84,6 +84,9 @@ namespace SunnySettlers.Bootstrap
             var dsObj = new GameObject("DedicatedServerBootstrap");
             var dsBoot = dsObj.AddComponent<DedicatedServerBootstrap>();
             dsBoot.Initialize(dedicatedCfg);
+
+            var e2eObj = new GameObject("DedicatedE2EClientDriver");
+            e2eObj.AddComponent<DedicatedE2EClientDriver>();
         }
 
         private void EnsureAtmosphereDefaults()

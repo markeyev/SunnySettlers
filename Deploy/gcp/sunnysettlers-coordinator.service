@@ -8,7 +8,7 @@ Type=simple
 WorkingDirectory=/opt/sunnysettlers/coordinator
 Environment=PORT=8080
 Environment=UDP_PORT_START=7777
-Environment=MAX_CONCURRENT_MATCHES=4
+Environment=MAX_CONCURRENT_MATCHES=2
 Environment=DATA_PATH=/opt/sunnysettlers/coordinator/data/rankings.json
 Environment=GAME_SERVER_BIN=/opt/sunnysettlers/server/SunnySettlers.x86_64
 ExecStart=/bin/bash -c 'export PUBLIC_HOST=$(curl -fs -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip || echo 127.0.0.1); exec /usr/bin/node /opt/sunnysettlers/coordinator/server.js'

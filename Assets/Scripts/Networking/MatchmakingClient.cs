@@ -50,6 +50,16 @@ namespace SunnySettlers.Networking
         public string opponentName;
         public int opponentElo;
         public int seed;
+        public string serverVersion;
+    }
+
+    [Serializable]
+    public struct HealthResponseDto
+    {
+        public bool ok;
+        public string serverVersion;
+        public int activeMatches;
+        public int maxConcurrentMatches;
     }
 
     /// <summary>
@@ -75,6 +85,7 @@ namespace SunnySettlers.Networking
             public string status;
             public int elo;
             public string tier;
+            public string serverVersion;
             public string error;
         }
 
@@ -94,6 +105,7 @@ namespace SunnySettlers.Networking
             public string opponentName;
             public int opponentElo;
             public int seed;
+            public string serverVersion;
             public string error;
         }
 
@@ -101,11 +113,13 @@ namespace SunnySettlers.Networking
         public MatchQueueType ActiveQueue { get; private set; }
         public string ActiveTicketId { get; private set; } = "";
         public string ActiveServerUrl { get; private set; } = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
+        public string RemoteServerVersion { get; private set; } = "";
 
         public event Action<string, bool> OnQueueStatusUpdated;
         public event Action<PlayerProfileDto> OnProfileUpdated;
         public event Action<LeaderboardEntryDto[]> OnLeaderboardUpdated;
         public event Action<MatchAssignmentDto> OnMatchFound;
+        public event Action<string> OnServerVersionUpdated;
         public event Action<string> OnMatchmakingError;
 
         private Coroutine _pollCoroutine;
@@ -119,6 +133,23 @@ namespace SunnySettlers.Networking
                 return;
             }
             Instance = this;
+        }
+
+        private void Start()
+        {
+            if (!Application.isBatchMode &&
+                !DedicatedServerArgsParser.Parse(Environment.GetCommandLineArgs()).IsDedicatedServer)
+            {
+                FetchHealth(ResolveConfiguredServerUrl());
+            }
+        }
+
+        public void SetRemoteServerVersion(string version)
+        {
+            string clean = string.IsNullOrWhiteSpace(version) ? "" : version.Trim();
+            if (string.Equals(RemoteServerVersion, clean, StringComparison.Ordinal)) return;
+            RemoteServerVersion = clean;
+            OnServerVersionUpdated?.Invoke(RemoteServerVersion);
         }
 
         private void OnDestroy()
@@ -185,6 +216,12 @@ namespace SunnySettlers.Networking
             StartCoroutine(FetchLeaderboardCoroutine(cleanUrl, limit, onDone, onError));
         }
 
+        public void FetchHealth(string serverUrl, Action<HealthResponseDto> onDone = null, Action<string> onError = null)
+        {
+            string cleanUrl = DedicatedServerArgsParser.NormalizeUrl(serverUrl);
+            StartCoroutine(FetchHealthCoroutine(cleanUrl, onDone, onError));
+        }
+
         private IEnumerator JoinAndPollCoroutine(MatchQueueType queue, string serverUrl, string playerId, string displayName)
         {
             string queueLabel = queue == MatchQueueType.Ranked ? "Ranked" : "Public";
@@ -242,6 +279,7 @@ namespace SunnySettlers.Networking
                 }
 
                 ActiveTicketId = resp.ticketId;
+                if (!string.IsNullOrEmpty(resp.serverVersion)) SetRemoteServerVersion(resp.serverVersion);
                 OnQueueStatusUpdated?.Invoke($"Searching {queueLabel} (ELO {resp.elo} · {resp.tier})...", true);
             }
 
@@ -300,8 +338,10 @@ namespace SunnySettlers.Networking
                             faction = statusDto.faction,
                             opponentName = statusDto.opponentName,
                             opponentElo = statusDto.opponentElo,
-                            seed = statusDto.seed
+                            seed = statusDto.seed,
+                            serverVersion = statusDto.serverVersion
                         };
+                        if (!string.IsNullOrEmpty(statusDto.serverVersion)) SetRemoteServerVersion(statusDto.serverVersion);
 
                         OnQueueStatusUpdated?.Invoke(
                             $"Match found vs {assignment.opponentName} ({assignment.opponentElo})! Connecting...",
@@ -367,6 +407,34 @@ namespace SunnySettlers.Networking
             {
                 var dto = JsonUtility.FromJson<PlayerProfileDto>(req.downloadHandler.text);
                 OnProfileUpdated?.Invoke(dto);
+                onDone?.Invoke(dto);
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+            }
+        }
+
+        private IEnumerator FetchHealthCoroutine(string serverUrl, Action<HealthResponseDto> onDone, Action<string> onError)
+        {
+            string url = $"{serverUrl}/health";
+            using var req = UnityWebRequest.Get(url);
+            req.timeout = 4;
+            yield return req.SendWebRequest();
+
+            if (req.result != UnityWebRequest.Result.Success)
+            {
+                onError?.Invoke(req.error);
+                yield break;
+            }
+
+            try
+            {
+                var dto = JsonUtility.FromJson<HealthResponseDto>(req.downloadHandler.text);
+                if (!string.IsNullOrEmpty(dto.serverVersion))
+                {
+                    SetRemoteServerVersion(dto.serverVersion);
+                }
                 onDone?.Invoke(dto);
             }
             catch (Exception ex)

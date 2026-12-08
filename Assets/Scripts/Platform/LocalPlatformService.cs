@@ -80,7 +80,8 @@ namespace SunnySettlers.Platform
                 settings.DisplayName = MatchmakingRatingUtility.SanitizeDisplayName(Environment.UserName);
                 changed = true;
             }
-            if (string.IsNullOrWhiteSpace(settings.MatchmakingServerUrl))
+            if (string.IsNullOrWhiteSpace(settings.MatchmakingServerUrl) ||
+                string.Equals(settings.MatchmakingServerUrl.Trim().TrimEnd('/'), "http://127.0.0.1:8080", StringComparison.OrdinalIgnoreCase))
             {
                 settings.MatchmakingServerUrl = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
                 changed = true;

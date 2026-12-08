@@ -24,7 +24,7 @@ namespace SunnySettlers.Networking
             if (_started) return;
             _config ??= DedicatedServerArgsParser.Parse(Environment.GetCommandLineArgs());
 
-#if UNITY_SERVER
+#if UNITY_SERVER && !UNITY_EDITOR
             _config.IsDedicatedServer = true;
 #endif
             if (!_config.IsDedicatedServer) return;

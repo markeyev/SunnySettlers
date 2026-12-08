@@ -62,6 +62,27 @@ namespace SunnySettlers.Core
             return delta > 0 ? $"+{delta}" : delta.ToString(CultureInfo.InvariantCulture);
         }
 
+        public static string FormatVersionBadge(string clientVersion, string serverVersion, MatchMode mode, bool isRanked)
+        {
+            string cleanClient = string.IsNullOrWhiteSpace(clientVersion) ? "0.0.0" : clientVersion.Trim();
+            string cleanServer = string.IsNullOrWhiteSpace(serverVersion) ? "" : serverVersion.Trim();
+
+            string baseText = (!string.IsNullOrEmpty(cleanServer) &&
+                               !string.Equals(cleanClient, cleanServer, StringComparison.OrdinalIgnoreCase))
+                ? $"Client v{cleanClient} · Server v{cleanServer}"
+                : $"v{cleanClient}";
+
+            if (mode == MatchMode.OnlinePvPHost)
+            {
+                return $"{baseText} · PvP Host";
+            }
+            if (mode == MatchMode.OnlinePvPClient)
+            {
+                return isRanked ? $"{baseText} · Ranked" : $"{baseText} · PvP Client";
+            }
+            return baseText;
+        }
+
         public static bool ShouldExposeBarracksTrainProgress(Faction buildingOwner, Faction viewerFaction)
         {
             return viewerFaction != Faction.None && buildingOwner == viewerFaction;
@@ -93,6 +114,7 @@ namespace SunnySettlers.Core
         public string ServerSecret = "";
         public float NoShowTimeoutSeconds = 45f;
         public int TargetTickRate = 30;
+        public string ServerVersion = "";
     }
 
     /// <summary>
@@ -100,7 +122,7 @@ namespace SunnySettlers.Core
     /// </summary>
     public static class DedicatedServerArgsParser
     {
-        public const string DefaultMatchmakingServerUrl = "http://127.0.0.1:8080";
+        public const string DefaultMatchmakingServerUrl = "http://35.238.83.2:8080";
 
         public static DedicatedServerLaunchConfig Parse(string[] args)
         {
@@ -180,6 +202,11 @@ namespace SunnySettlers.Core
                 timeoutSec >= 1f)
             {
                 cfg.NoShowTimeoutSeconds = timeoutSec;
+            }
+
+            if (TryGetCliArgValue(args, "-server-version", out string serverVer))
+            {
+                cfg.ServerVersion = serverVer.Trim();
             }
 
             return cfg;

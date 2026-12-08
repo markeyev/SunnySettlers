@@ -152,6 +152,112 @@ test('Coordinator server rejects forged ELO reports, settles ranked atomically, 
     const reloaded = new DataStore(file);
     assert.equal(reloaded.getProfile(blueId).elo, 1016);
     assert.equal(reloaded.getProfile(redId).rankedLosses, 1);
+
+    // Health endpoint exposes serverVersion and freed slot
+    const health = await fetch(`${baseUrl}/health`).then((r) => r.json());
+    assert.equal(health.ok, true);
+    assert.equal(health.serverVersion, '0.27.0');
+    assert.equal(health.activeMatches, 0);
+  } finally {
+    await coord.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Port saturation queues extra players, casual skips ELO, aborted requires secret, and tickets expire', async () => {
+  const { dir, file } = makeTempDataPath();
+  const coord = createCoordinatorServer({
+    port: 0,
+    dataPath: file,
+    publicHost: '127.0.0.1',
+    udpPortStart: 7820,
+    maxConcurrentMatches: 1,
+    serverVersion: '0.27.0',
+    ticketTtlMs: 80,
+    mockServerMode: true
+  });
+
+  const addr = await coord.listen(0, '127.0.0.1');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Fill single port slot with first casual pair
+    const c1 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'cas1', displayName: 'CasOne', queue: 'casual' })
+    }).then((r) => r.json());
+    const c2 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'cas2', displayName: 'CasTwo', queue: 'casual' })
+    }).then((r) => r.json());
+    const cs1 = await fetch(`${baseUrl}/api/queue/status/${c1.ticketId}`).then((r) => r.json());
+    assert.equal(cs1.status, 'matched');
+    assert.equal(cs1.serverPort, 7820);
+    assert.equal(cs1.serverVersion, '0.27.0');
+
+    // 2. Second pair waits while maxConcurrentMatches=1 is saturated
+    const w1 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'cas3', displayName: 'WaitOne', queue: 'casual' })
+    }).then((r) => r.json());
+    const w2 = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'cas4', displayName: 'WaitTwo', queue: 'casual' })
+    }).then((r) => r.json());
+    const ws1Before = await fetch(`${baseUrl}/api/queue/status/${w1.ticketId}`).then((r) => r.json());
+    assert.equal(ws1Before.status, 'waiting');
+
+    // 3. Settle first casual match -> ELO unchanged, port 7820 freed for waiting pair!
+    const match1 = coord.store.getMatch(cs1.matchId);
+    const casResult = await fetch(`${baseUrl}/internal/matches/${cs1.matchId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Server-Secret': match1.serverSecret },
+      body: JSON.stringify({ winnerFaction: 'Red', reason: 'conquest', durationSeconds: 120 })
+    }).then((r) => r.json());
+    assert.equal(casResult.isRanked, false);
+    assert.equal(casResult.blueDelta, 0);
+    assert.equal(casResult.redDelta, 0);
+
+    const cas1Prof = await fetch(`${baseUrl}/api/profile/cas1`).then((r) => r.json());
+    assert.equal(cas1Prof.elo, 1000);
+    assert.equal(cas1Prof.casualWins + cas1Prof.casualLosses, 1);
+
+    // Waiting pair now automatically gets slot 7820
+    const ws1After = await fetch(`${baseUrl}/api/queue/status/${w1.ticketId}`).then((r) => r.json());
+    const ws2After = await fetch(`${baseUrl}/api/queue/status/${w2.ticketId}`).then((r) => r.json());
+    assert.equal(ws1After.status, 'matched');
+    assert.equal(ws2After.status, 'matched');
+    assert.equal(ws1After.serverPort, 7820);
+
+    // 4. Aborted endpoint requires valid secret and frees slot
+    const badAbort = await fetch(`${baseUrl}/internal/matches/${ws1After.matchId}/aborted`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Server-Secret': 'wrong' },
+      body: JSON.stringify({ reason: 'noshow' })
+    });
+    assert.equal(badAbort.status, 403);
+
+    const match2 = coord.store.getMatch(ws1After.matchId);
+    const goodAbort = await fetch(`${baseUrl}/internal/matches/${ws1After.matchId}/aborted`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Server-Secret': match2.serverSecret },
+      body: JSON.stringify({ reason: 'noshow' })
+    }).then((r) => r.json());
+    assert.equal(goodAbort.status, 'aborted');
+
+    // 5. Stale waiting ticket expires after ticketTtlMs
+    const stale = await fetch(`${baseUrl}/api/queue/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId: 'stale1', displayName: 'Stale', queue: 'ranked' })
+    }).then((r) => r.json());
+    await new Promise((r) => setTimeout(r, 120));
+    const staleStatus = await fetch(`${baseUrl}/api/queue/status/${stale.ticketId}`).then((r) => r.json());
+    assert.equal(staleStatus.status, 'expired');
   } finally {
     await coord.close();
     fs.rmSync(dir, { recursive: true, force: true });

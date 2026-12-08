@@ -12,6 +12,7 @@ class DedicatedServerPool {
     maxConcurrentMatches = 4,
     noShowTimeoutSeconds = 45,
     maxMatchDurationMs = 90 * 60 * 1000,
+    serverVersion = '0.27.0',
     mockServerMode = false,
     onMatchProcessExited = null
   } = {}) {
@@ -22,6 +23,7 @@ class DedicatedServerPool {
     this.maxConcurrentMatches = Math.max(1, maxConcurrentMatches);
     this.noShowTimeoutSeconds = noShowTimeoutSeconds;
     this.maxMatchDurationMs = maxMatchDurationMs;
+    this.serverVersion = serverVersion;
     this.mockServerMode = mockServerMode;
     this.onMatchProcessExited = onMatchProcessExited;
 
@@ -89,7 +91,8 @@ class DedicatedServerPool {
         '-red-elo', String(redPlayer.elo),
         '-coordinator-url', this.coordinatorInternalUrl,
         '-server-secret', serverSecret,
-        '-noshow-timeout', String(this.noShowTimeoutSeconds)
+        '-noshow-timeout', String(this.noShowTimeoutSeconds),
+        '-server-version', String(this.serverVersion || '')
       ];
 
       const child = spawn(this.gameServerBin, args, {

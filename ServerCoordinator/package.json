@@ -1,12 +1,13 @@
 {
   "name": "sunnysettlers-coordinator",
-  "version": "1.0.0",
+  "version": "0.27.0",
   "private": true,
   "description": "All-in-one matchmaking, ELO leaderboard, and dedicated game server pool coordinator for Sunny Settlers.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/coordinator.test.js"
+    "test": "node --test tests/coordinator.test.js",
+    "test:e2e": "node tests/e2e-live.js"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -1332,6 +1332,40 @@ namespace SunnySettlers.Tests.PlayMode
             shell.SetPvPLobbyOverlayActiveForTest(false);
         }
 
+        [UnityTest]
+        public IEnumerator VersionBadge_ShowsBothVersions_OnlyWhenServerDiffersFromClient()
+        {
+            SceneManager.LoadScene("MainGame");
+            yield return null;
+
+            SunnySettlers.UI.GameShellUI shell = null;
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                shell = SunnySettlers.UI.GameShellUI.Instance;
+                if (shell != null && shell.VersionLabel != null && SunnySettlers.Networking.MatchmakingClient.Instance != null) break;
+                yield return null;
+            }
+
+            Assert.IsNotNull(shell);
+            var mm = SunnySettlers.Networking.MatchmakingClient.Instance;
+            Assert.IsNotNull(mm);
+
+            mm.SetRemoteServerVersion("");
+            yield return null;
+            Assert.AreEqual($"v{Application.version}", shell.VersionLabelText);
+
+            mm.SetRemoteServerVersion(Application.version);
+            yield return null;
+            Assert.AreEqual($"v{Application.version}", shell.VersionLabelText, "Matching server version should display a single clean version");
+
+            mm.SetRemoteServerVersion("0.26.0");
+            yield return null;
+            Assert.AreEqual($"Client v{Application.version} · Server v0.26.0", shell.VersionLabelText, "Mismatched server version must display both Client and Server versions");
+
+            mm.SetRemoteServerVersion("");
+        }
+
         private static SettlerUnit FindScout(SettlementDirector director, Faction faction)
         {
             for (int i = 0; i < director.Units.Count; i++)
