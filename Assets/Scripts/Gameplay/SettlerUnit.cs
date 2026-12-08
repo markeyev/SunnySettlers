@@ -399,10 +399,12 @@ namespace SunnySettlers.Gameplay
                 _buildTarget = _director.FindSiteNeedingBuilder(Owner);
                 if (_buildTarget != null)
                 {
-                    _buildCornerIdx = Random.Range(0, 4);
+                    _buildCornerIdx = Mathf.Abs(_unitSeed) % 4;
                     _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
                     _phase = SubPhase.MoveToTarget;
                     _jobTimer = 0f;
+                    _stuckTimer = 0f;
+                    _stuckAnchorPos = transform.position;
                     return;
                 }
 
@@ -425,6 +427,26 @@ namespace SunnySettlers.Gameplay
                 {
                     _phase = SubPhase.PerformAction;
                     _jobTimer = 0f;
+                    _stuckTimer = 0f;
+                    return;
+                }
+
+                if (_stuckTimer >= 1.1f)
+                {
+                    float distToBuilding = PlanarDist(transform.position, _buildTarget.transform.position);
+                    if (distToBuilding <= _buildTarget.Spec.FootprintRadius + 2.4f)
+                    {
+                        _phase = SubPhase.PerformAction;
+                        _jobTimer = 0f;
+                        _stuckTimer = 0f;
+                    }
+                    else
+                    {
+                        _buildCornerIdx = (_buildCornerIdx + 1) % 4;
+                        _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
+                        _stuckTimer = 0f;
+                        _stuckAnchorPos = transform.position;
+                    }
                 }
                 return;
             }
@@ -457,6 +479,8 @@ namespace SunnySettlers.Gameplay
                     _buildCornerIdx = (_buildCornerIdx + 1) % 4;
                     _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
                     _phase = SubPhase.MoveToTarget;
+                    _stuckTimer = 0f;
+                    _stuckAnchorPos = transform.position;
                 }
             }
         }

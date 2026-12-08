@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.25.0 (2026-12-08)
+### Coastal Builder Fix & Pace-Adaptive Home-Securing AI
+- **Coastal / Edge Builder Fix (`BuildingInstance.cs`, `SettlerUnit.cs`)**:
+  - Clamped `GetWorkCorner` and `GetFrontEntryPoint` strictly inside walkable island & dry-land margins (`1.55m` coast margin) so builders can always reach every corner of coastal or border buildings (eliminating the `Vector3[]` per-corner allocation too).
+  - Assigned distinct starting corners per builder (`_unitSeed % 4`) and added proximity/corner stall recovery (`_stuckTimer >= 1.1s`) so builders adjacent to a construction site immediately resume hammering instead of stalling at zone/island edges.
+- **Varied, Home-Securing & Pace-Adaptive AI Rival (`EnemyAIStrategy.cs`, `EnemyAIController.cs`)**:
+  - Replaced rigid step-by-step build order with a match-seeded utility scorer (`Balanced`, `WoodlandBuilder`, `StoneFortifier`, `VanguardRaider`) that prioritizes using Home Zone resources first before sprawling outward.
+  - Prioritizes securing surrounding Home Zone neighbors (and urgent counter-claims/assaults against encroaching opponents) so the AI Town Hall cannot be sniped by a single attack across an unguarded neighbor.
+  - Evaluates neutral zone expansion by staged resource needs: early **Wood** → finite **Stone** → **Food** & **Barracks/Soldier** scaling.
+  - Adapts think interval, expansion cadence, and assault timing dynamically to the player's pace (slowing down and holding non-security sprawl when far ahead of a slow player while remaining responsive if challenged).
+- **Automated Tests (`EnemyAIStrategyTests.cs`, `GameplayRegressionTests.cs`)**:
+  - Verified **25/25 EditMode** and **21/21 PlayMode** tests passing (`0` failures), covering coastal builder completion, adaptive pacing, home-perimeter security, resource staging, and personality variety.
+
 ## v0.24.0 (2026-12-08)
 ### Always-Visible Version Badge & Windows Performance Optimizations
 - **Always-Visible Game Version Badge (`GameShellUI.cs`)**:

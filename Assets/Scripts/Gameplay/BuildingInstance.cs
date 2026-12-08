@@ -323,24 +323,34 @@ namespace SunnySettlers.Gameplay
             });
         }
 
+        private static readonly Vector2[] CornerSigns =
+        {
+            new Vector2(-1f, -1f),
+            new Vector2(1f, -1f),
+            new Vector2(1f, 1f),
+            new Vector2(-1f, 1f)
+        };
+
+        private Vector3 ClampWorkPointToWalkable(Vector3 pt)
+        {
+            if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
+            {
+                var world = SettlementDirector.Instance.World;
+                pt = world.ClampInsidePlayableIsland(pt, 1.55f);
+                pt = world.ClampOutOfRiverWater(pt, world.GetRiverSignedDistance(transform.position));
+                pt.y = world.SampleWalkHeight(pt.x, pt.z);
+            }
+            return pt;
+        }
+
         public Vector3 GetWorkCorner(int index)
         {
             float d = Spec.FootprintRadius * 0.85f;
-            Vector3[] offsets =
-            {
-                new Vector3(-d, 0f, -d),
-                new Vector3(d, 0f, -d),
-                new Vector3(d, 0f, d),
-                new Vector3(-d, 0f, d)
-            };
-            Vector3 worldOffset = transform.rotation * offsets[Mathf.Abs(index) % offsets.Length];
+            Vector2 sign = CornerSigns[Mathf.Abs(index) % CornerSigns.Length];
+            Vector3 localOffset = new Vector3(sign.x * d, 0f, sign.y * d);
+            Vector3 worldOffset = transform.rotation * localOffset;
             worldOffset.y = 0f;
-            Vector3 pt = transform.position + worldOffset;
-            if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
-            {
-                pt.y = SettlementDirector.Instance.World.SampleHeight(pt.x, pt.z);
-            }
-            return pt;
+            return ClampWorkPointToWalkable(transform.position + worldOffset);
         }
 
         public Vector3 GetFrontEntryPoint()
@@ -350,12 +360,7 @@ namespace SunnySettlers.Gameplay
             if (frontDir.sqrMagnitude < 0.001f) frontDir = Vector3.back;
             else frontDir.Normalize();
 
-            Vector3 pt = transform.position + frontDir * (Spec.FootprintRadius + 0.9f);
-            if (SettlementDirector.Instance != null && SettlementDirector.Instance.World != null)
-            {
-                pt.y = SettlementDirector.Instance.World.SampleHeight(pt.x, pt.z);
-            }
-            return pt;
+            return ClampWorkPointToWalkable(transform.position + frontDir * (Spec.FootprintRadius + 0.9f));
         }
 
         public void SetResourceAlert(bool active, string reason = "")

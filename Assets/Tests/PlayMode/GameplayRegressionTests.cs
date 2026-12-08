@@ -1102,6 +1102,155 @@ namespace SunnySettlers.Tests.PlayMode
             }
         }
 
+        [UnityTest]
+        public IEnumerator CoastalBuilding_WorkCornersAndEntry_StayWalkableAndBuilderCompletes()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+            director.ResetForSeed(1337, Faction.Blue, authoritativeSim: true);
+            yield return null;
+
+            director.BlueEconomy.AddResource(ResourceType.Wood, 40);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 40);
+
+            Vector2Int homeZone = Vector2Int.zero;
+            Vector3 zoneCenter = director.Territory.GetZoneCenter(homeZone);
+            BuildingSpec spec = GameConfig.GetSpec(BuildingType.Barracks);
+
+            // Pick the valid Barracks spot closest to the outer island edge so work corners test coastal clamping
+            Vector3 edgeSpot = Vector3.zero;
+            bool foundSpot = false;
+            float bestEdgeDistFromOrigin = -1f;
+            for (float dx = -24f; dx <= 24f; dx += 1.5f)
+            {
+                for (float dz = -24f; dz <= 24f; dz += 1.5f)
+                {
+                    Vector3 cand = new Vector3(zoneCenter.x + dx, 0f, zoneCenter.z + dz);
+                    if (director.Territory.WorldToZone(cand) != homeZone) continue;
+                    if (!director.Territory.IsValidBuildSpot(BuildingType.Barracks, Faction.Blue, cand, director.Buildings, director.ActiveAssaults, out _, out _)) continue;
+                    float distOrigin = new Vector2(cand.x, cand.z).magnitude;
+                    if (distOrigin > bestEdgeDistFromOrigin)
+                    {
+                        bestEdgeDistFromOrigin = distOrigin;
+                        edgeSpot = cand;
+                        foundSpot = true;
+                    }
+                }
+            }
+            Assert.IsTrue(foundSpot, "Expected at least one valid coastal Barracks spot in home zone (0,0)");
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.Barracks, edgeSpot, out string err), $"Failed placing coastal Barracks: {err}");
+
+            BuildingInstance b = director.Buildings[director.Buildings.Count - 1];
+            Assert.IsTrue(director.World.IsInsidePlayableIsland(b.GetFrontEntryPoint(), 1.4f), "Front entry must remain strictly inside walkable island bounds");
+            for (int c = 0; c < 4; c++)
+            {
+                Vector3 corner = b.GetWorkCorner(c);
+                Assert.IsTrue(director.World.IsInsidePlayableIsland(corner, 1.4f), $"Work corner {c} at {corner} fell outside walkable island margin");
+            }
+
+            for (int w = 0; w < b.RequiredWood; w++) b.DeliverMaterial(ResourceType.Wood);
+            for (int s = 0; s < b.RequiredStone; s++) b.DeliverMaterial(ResourceType.Stone);
+
+            // Place a builder right on the outer edge of the blueprint and let live simulation complete it
+            for (int i = 0; i < director.Units.Count; i++)
+            {
+                SettlerUnit u = director.Units[i];
+                if (u != null && u.Owner == Faction.Blue && u.Type == UnitType.Builder)
+                {
+                    u.transform.position = b.GetWorkCorner(0);
+                    break;
+                }
+            }
+
+            float prevScale = Time.timeScale;
+            try
+            {
+                Time.timeScale = 4f;
+                float deadline = Time.realtimeSinceStartup + 4.5f;
+                while (Time.realtimeSinceStartup < deadline && b.State != BuildingState.Complete)
+                {
+                    yield return null;
+                }
+            }
+            finally
+            {
+                Time.timeScale = prevScale;
+            }
+
+            Assert.AreEqual(BuildingState.Complete, b.State, "Coastal building should be completed cleanly without builders getting stuck at the edge");
+        }
+
+        [UnityTest]
+        public IEnumerator EnemyAI_UsesHomeResourcesFirst_AndPacesWithSlowPlayer()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var ai = Object.FindAnyObjectByType<EnemyAIController>();
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(ai);
+
+            director.ResetForSeed(1337, Faction.Blue, authoritativeSim: true);
+            yield return null;
+
+            ai.Initialize(director, Faction.Red);
+            Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
+
+            // Trigger early opening decisions (player stays completely idle on 1 zone)
+            for (int step = 0; step < 3; step++)
+            {
+                ai.TriggerThinkNowForTest(10f);
+                // Complete Red buildings cleanly so opening progression is evaluated deterministically
+                for (int i = 0; i < director.Buildings.Count; i++)
+                {
+                    BuildingInstance b = director.Buildings[i];
+                    if (b != null && b.Owner == Faction.Red && b.State != BuildingState.Complete)
+                    {
+                        for (int w = 0; w < b.RequiredWood; w++) b.DeliverMaterial(ResourceType.Wood);
+                        for (int s = 0; s < b.RequiredStone; s++) b.DeliverMaterial(ResourceType.Stone);
+                        b.AdvanceBuildWork(999f, out bool done);
+                        if (done) director.OnBuildingCompleted(b);
+                    }
+                }
+                yield return null;
+            }
+
+            int redHomeBuildings = 0;
+            for (int i = 0; i < director.Buildings.Count; i++)
+            {
+                BuildingInstance b = director.Buildings[i];
+                if (b != null && b.Owner == Faction.Red && b.Type != BuildingType.TownHall && b.ZoneCoord == redHome)
+                {
+                    redHomeBuildings++;
+                }
+            }
+            Assert.GreaterOrEqual(redHomeBuildings, 2, "AI should build multiple resource/starter structures inside its Home Zone first");
+
+            // Give Red +2 adjacent zones over idle Blue and confirm adaptive slow-player brake engages cleanly
+            director.RedEconomy.AddResource(ResourceType.Wood, 40);
+            director.RedEconomy.AddResource(ResourceType.Stone, 40);
+            IReadOnlyList<Vector2Int> redNbrs = director.World.Topology.GetNeighbors(redHome);
+            Assert.GreaterOrEqual(redNbrs.Count, 2, "Expected at least 2 Voronoi neighbors around Red Home");
+            for (int i = 0; i < redNbrs.Count && director.Territory.GetOwnedZoneCount(Faction.Red) < 3; i++)
+            {
+                Vector2Int nbr = redNbrs[i];
+                director.Fog.RevealZone(Faction.Red, nbr);
+                if (director.Territory.GetZoneOwner(nbr) == Faction.None
+                    && TryFindValidSpotInZone(director, Faction.Red, BuildingType.DefenseTower, nbr, false, out Vector3 towerSpot))
+                {
+                    PlaceAndComplete(director, Faction.Red, BuildingType.DefenseTower, towerSpot);
+                }
+            }
+
+            ai.TriggerThinkNowForTest(5f);
+            Assert.GreaterOrEqual(director.Territory.GetOwnedZoneCount(Faction.Red), 3);
+            Assert.AreEqual(1, director.Territory.GetOwnedZoneCount(Faction.Blue));
+            Assert.Greater(ai.LastPacing.ThinkIntervalSeconds, 2.5f, "AI think cadence should slow down when comfortably ahead of an idle player");
+            Assert.IsFalse(ai.LastPacing.AllowNonSecurityExpansion, "AI 2+ zones ahead with safe home neighbors should stop sprawling out");
+        }
+
         private static SettlerUnit FindScout(SettlementDirector director, Faction faction)
         {
             for (int i = 0; i < director.Units.Count; i++)
