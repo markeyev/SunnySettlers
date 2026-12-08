@@ -49,6 +49,17 @@ namespace SunnySettlers.Gameplay
         private float _alertCheckTimer;
         private float _fogVisTimer;
         private float _upkeepTimer;
+        private readonly UnitSpatialGrid _unitGrid = new UnitSpatialGrid(4f, 128);
+        private readonly List<SettlerUnit> _spatialQueryScratch = new List<SettlerUnit>(64);
+        private readonly List<SettlerUnit> _soldierScratch = new List<SettlerUnit>(32);
+        private readonly List<SettlerUnit> _defenderScratch = new List<SettlerUnit>(32);
+        private readonly List<BuildingInstance> _peacefulGuardScratch = new List<BuildingInstance>(16);
+        private readonly List<BuildingInstance> _anyGuardScratch = new List<BuildingInstance>(16);
+        private Func<Vector3, Vector2Int> _worldToZoneFunc;
+        private static readonly string NeedTrainCostStr = $"Need {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W";
+        private static string[] _trainingPctStrings;
+        private int _unitGridFrame = -1;
+        private int _unitGridCount = -1;
         private bool _blueArmyFed = true;
         private bool _redArmyFed = true;
         private float _lastCombatTime = -99f;
@@ -250,20 +261,40 @@ namespace SunnySettlers.Gameplay
             }
         }
 
-        public void RefreshFogVisibility()
+        public void RefreshFogVisibility(bool forceAll = true)
         {
             if (Fog == null) return;
-            for (int i = 0; i < Buildings.Count; i++)
+            if (forceAll)
             {
-                BuildingInstance b = Buildings[i];
-                if (b == null || b.IsDestroyed) continue;
-                bool visible = b.Owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, b.ZoneCoord);
-                b.SetFogVisible(visible);
+                for (int i = 0; i < Buildings.Count; i++)
+                {
+                    BuildingInstance b = Buildings[i];
+                    if (b == null || b.IsDestroyed) continue;
+                    bool visible = b.Owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, b.ZoneCoord);
+                    b.SetFogVisible(visible);
+                }
             }
+
             for (int i = 0; i < Units.Count; i++)
             {
                 SettlerUnit u = Units[i];
                 if (u == null || !u.IsAlive) continue;
+
+                if (!forceAll && u.HasCachedFogState)
+                {
+                    if (u.Owner == LocalFaction) continue;
+                    Vector2Int curZone = Territory != null ? Territory.WorldToZone(u.transform.position) : Vector2Int.zero;
+                    if (curZone == u.LastFogZone) continue;
+
+                    u.LastFogZone = curZone;
+                    bool visibleMoved = Fog.IsPositionExplored(LocalFaction, u.transform.position);
+                    u.SetFogVisible(visibleMoved);
+                    continue;
+                }
+
+                Vector2Int zone = Territory != null ? Territory.WorldToZone(u.transform.position) : Vector2Int.zero;
+                u.LastFogZone = zone;
+                u.HasCachedFogState = true;
                 bool visible = u.Owner == LocalFaction || Fog.IsPositionExplored(LocalFaction, u.transform.position);
                 u.SetFogVisible(visible);
             }
@@ -321,8 +352,8 @@ namespace SunnySettlers.Gameplay
 
             if (isEnemyLandAssault)
             {
-                List<SettlerUnit> availableSoldiers = GetAvailableSoldiers(faction);
-                if (availableSoldiers.Count == 0)
+                GetAvailableSoldiers(faction, _soldierScratch);
+                if (_soldierScratch.Count == 0)
                 {
                     feedback = "Need at least 1 idle Soldier to attack an enemy zone!";
                     return false;
@@ -340,21 +371,21 @@ namespace SunnySettlers.Gameplay
 
                 bool capAiSquad = faction == Faction.Red && (GameManager.Instance == null || !GameManager.Instance.IsOnlinePvP);
                 int sendCount = capAiSquad
-                    ? Mathf.Min(availableSoldiers.Count, GameConfig.RedMaxAssaultSquadSize)
-                    : availableSoldiers.Count;
+                    ? Mathf.Min(_soldierScratch.Count, GameConfig.RedMaxAssaultSquadSize)
+                    : _soldierScratch.Count;
 
                 for (int i = 0; i < sendCount; i++)
                 {
-                    availableSoldiers[i].AssignToAssault(assault, true);
-                    assault.Attackers.Add(availableSoldiers[i]);
+                    _soldierScratch[i].AssignToAssault(assault, true);
+                    assault.Attackers.Add(_soldierScratch[i]);
                 }
 
                 // Lock defending army roster to soldiers existing at attack launch (no mid-siege refills)
-                List<SettlerUnit> initialDefenders = GetAvailableSoldiers(defender);
-                for (int i = 0; i < initialDefenders.Count; i++)
+                GetAvailableSoldiers(defender, _defenderScratch);
+                for (int i = 0; i < _defenderScratch.Count; i++)
                 {
-                    initialDefenders[i].AssignToAssault(assault, false);
-                    assault.Defenders.Add(initialDefenders[i]);
+                    _defenderScratch[i].AssignToAssault(assault, false);
+                    assault.Defenders.Add(_defenderScratch[i]);
                 }
 
                 ActiveAssaults.Add(assault);
@@ -712,14 +743,20 @@ namespace SunnySettlers.Gameplay
             for (int i = Buildings.Count - 1; i >= 0; i--)
                 if (Buildings[i] == null || Buildings[i].IsDestroyed) Buildings.RemoveAt(i);
 
+            RebuildUnitSpatialGrid();
+
             // Evaluate active Defense Tower assaults
+            if (_worldToZoneFunc == null && Territory != null)
+            {
+                _worldToZoneFunc = pos => Territory.WorldToZone(pos);
+            }
             bool needBorderRefresh = false;
             for (int i = ActiveAssaults.Count - 1; i >= 0; i--)
             {
                 AssaultOperation op = ActiveAssaults[i];
                 op.Evaluate(
                     GetEconomy(op.Attacker),
-                    pos => Territory.WorldToZone(pos),
+                    _worldToZoneFunc,
                     out bool enemyTowerFell,
                     out bool lostAndRefunded,
                     out bool enteredDemolition,
@@ -809,11 +846,11 @@ namespace SunnySettlers.Gameplay
 
                 if (b.Type != BuildingType.Barracks) continue;
                 int count = b.Owner == Faction.Blue ? blueSoldiers : redSoldiers;
-                b.TickBarracksTraining(dt, GetEconomy(b.Owner), count, barrack =>
+                if (b.TickBarracksTraining(dt, GetEconomy(b.Owner), count))
                 {
-                    SpawnUnit(UnitType.Soldier, barrack.Owner, barrack.GetFrontEntryPoint(), barrack);
-                    FloatingFeedback.SpawnText(barrack.transform.position + Vector3.up * 2.1f, "+1 Soldier!", Palette.GetFactionColor(barrack.Owner, true), 0.9f);
-                    if (barrack.Owner == Faction.Blue)
+                    SpawnUnit(UnitType.Soldier, b.Owner, b.GetFrontEntryPoint(), b);
+                    FloatingFeedback.SpawnText(b.transform.position + Vector3.up * 2.1f, "+1 Soldier!", Palette.GetFactionColor(b.Owner, true), 0.9f);
+                    if (b.Owner == Faction.Blue)
                     {
                         blueSoldiers++;
                     }
@@ -821,11 +858,11 @@ namespace SunnySettlers.Gameplay
                     {
                         redSoldiers++;
                     }
-                    if (barrack.Owner == LocalFaction)
+                    if (b.Owner == LocalFaction)
                     {
-                        ToyAudioManager.Instance?.PlayBuildComplete(barrack.transform.position);
+                        ToyAudioManager.Instance?.PlayBuildComplete(b.transform.position);
                     }
-                });
+                }
             }
 
             // Gentle Carrier/Builder replenishment without starving Barracks Food
@@ -848,7 +885,7 @@ namespace SunnySettlers.Gameplay
             if (_fogVisTimer >= 0.2f)
             {
                 _fogVisTimer = 0f;
-                RefreshFogVisibility();
+                RefreshFogVisibility(false);
             }
 
             _upkeepTimer += dt;
@@ -1185,19 +1222,45 @@ namespace SunnySettlers.Gameplay
             if (!hasAnyBarracks) return "Build [6] Barracks";
             if (activeBarracks != null)
             {
-                int pct = Mathf.RoundToInt((activeBarracks.TrainTimer / GameConfig.GetSoldierTrainDuration(faction)) * 100f);
-                return $"Training {pct}% ({GameConfig.SoldierTrainFoodCost}F+{GameConfig.SoldierTrainWoodCost}W)";
+                int pct = Mathf.Clamp(Mathf.RoundToInt((activeBarracks.TrainTimer / GameConfig.GetSoldierTrainDuration(faction)) * 100f), 0, 100);
+                if (_trainingPctStrings == null)
+                {
+                    _trainingPctStrings = new string[101];
+                    for (int p = 0; p <= 100; p++)
+                    {
+                        _trainingPctStrings[p] = $"Training {p}% ({GameConfig.SoldierTrainFoodCost}F+{GameConfig.SoldierTrainWoodCost}W)";
+                    }
+                }
+                return _trainingPctStrings[pct];
             }
-            return $"Need {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W";
+            return NeedTrainCostStr;
+        }
+
+        public void RebuildUnitSpatialGrid()
+        {
+            _unitGrid.Rebuild(Units);
+            _unitGridFrame = Time.frameCount;
+            _unitGridCount = Units.Count;
+        }
+
+        private void EnsureUnitGridFresh()
+        {
+            if (_unitGridFrame != Time.frameCount || _unitGridCount != Units.Count)
+            {
+                RebuildUnitSpatialGrid();
+            }
         }
 
         public SettlerUnit FindNearestEnemySoldier(Faction myFaction, Vector3 pos, float maxRadius, bool ignoreAssaultParticipants = false)
         {
+            EnsureUnitGridFresh();
+            _unitGrid.QueryRadius(pos, maxRadius, _spatialQueryScratch);
+
             SettlerUnit best = null;
             float bestDist = maxRadius;
-            for (int i = 0; i < Units.Count; i++)
+            for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
-                SettlerUnit u = Units[i];
+                SettlerUnit u = _spatialQueryScratch[i];
                 if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
                 if (ignoreAssaultParticipants && u.AssignedAssault != null) continue;
                 float d = PlanarDist(pos, u.transform.position);
@@ -1214,14 +1277,18 @@ namespace SunnySettlers.Gameplay
         {
             if (self == null || self.AssignedAssault == null) return null;
             AssaultOperation op = self.AssignedAssault;
-            IReadOnlyList<SettlerUnit> foes = self.IsAssaultAttacker ? op.Defenders : op.Attackers;
+
+            EnsureUnitGridFresh();
+            Vector3 myPos = self.transform.position;
+            _unitGrid.QueryRadius(myPos, maxRadius, _spatialQueryScratch);
+
             SettlerUnit best = null;
             float bestDist = maxRadius;
-            Vector3 myPos = self.transform.position;
-            for (int i = 0; i < foes.Count; i++)
+            bool wantAttacker = !self.IsAssaultAttacker;
+            for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
-                SettlerUnit u = foes[i];
-                if (u == null || !u.IsAlive || u.AssignedAssault != op) continue;
+                SettlerUnit u = _spatialQueryScratch[i];
+                if (u == null || !u.IsAlive || u.AssignedAssault != op || u.IsAssaultAttacker != wantAttacker) continue;
                 float d = PlanarDist(myPos, u.transform.position);
                 if (d < bestDist)
                 {
@@ -1241,11 +1308,14 @@ namespace SunnySettlers.Gameplay
 
         public SettlerUnit FindNearestEnemySoldierInZoneOrRange(Faction myFaction, Vector3 towerPos, Vector2Int towerZone, float maxRange)
         {
+            EnsureUnitGridFresh();
+            _unitGrid.QueryRadius(towerPos, maxRange, _spatialQueryScratch);
+
             SettlerUnit best = null;
             float bestDist = maxRange;
-            for (int i = 0; i < Units.Count; i++)
+            for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
-                SettlerUnit u = Units[i];
+                SettlerUnit u = _spatialQueryScratch[i];
                 if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
                 if (Territory.WorldToZone(u.transform.position) != towerZone) continue;
                 float d = PlanarDist(towerPos, u.transform.position);
@@ -1274,8 +1344,8 @@ namespace SunnySettlers.Gameplay
             Vector3 enemyHallPos = faction == Faction.Blue ? GameConfig.RedTownHallPos : GameConfig.BlueTownHallPos;
             BuildingInstance frontierTower = null;
             float bestDist = float.MaxValue;
-            var peacefulFallback = new List<BuildingInstance>();
-            var anyFallback = new List<BuildingInstance>();
+            _peacefulGuardScratch.Clear();
+            _anyGuardScratch.Clear();
 
             for (int i = 0; i < Buildings.Count; i++)
             {
@@ -1293,34 +1363,54 @@ namespace SunnySettlers.Gameplay
                             bestDist = d;
                             frontierTower = b;
                         }
-                        peacefulFallback.Add(b);
+                        _peacefulGuardScratch.Add(b);
                     }
-                    anyFallback.Add(b);
+                    _anyGuardScratch.Add(b);
                 }
                 else if (b.Type == BuildingType.TownHall || b.Type == BuildingType.Barracks)
                 {
-                    if (!besiegedZone) peacefulFallback.Add(b);
-                    anyFallback.Add(b);
+                    if (!besiegedZone) _peacefulGuardScratch.Add(b);
+                    _anyGuardScratch.Add(b);
                 }
             }
 
             if (frontierTower != null) return frontierTower;
-            if (peacefulFallback.Count > 0) return peacefulFallback[Mathf.Abs(seed) % peacefulFallback.Count];
-            if (anyFallback.Count == 0) return null;
-            return anyFallback[Mathf.Abs(seed) % anyFallback.Count];
+            if (_peacefulGuardScratch.Count > 0) return _peacefulGuardScratch[Mathf.Abs(seed) % _peacefulGuardScratch.Count];
+            if (_anyGuardScratch.Count == 0) return null;
+            return _anyGuardScratch[Mathf.Abs(seed) % _anyGuardScratch.Count];
         }
 
-        public List<SettlerUnit> GetAvailableSoldiers(Faction faction)
+        public int CountAvailableSoldiers(Faction faction)
         {
-            var list = new List<SettlerUnit>();
+            int count = 0;
             for (int i = 0; i < Units.Count; i++)
             {
                 SettlerUnit u = Units[i];
                 if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null)
                 {
-                    list.Add(u);
+                    count++;
                 }
             }
+            return count;
+        }
+
+        public void GetAvailableSoldiers(Faction faction, List<SettlerUnit> results)
+        {
+            results.Clear();
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null)
+                {
+                    results.Add(u);
+                }
+            }
+        }
+
+        public List<SettlerUnit> GetAvailableSoldiers(Faction faction)
+        {
+            var list = new List<SettlerUnit>();
+            GetAvailableSoldiers(faction, list);
             return list;
         }
 
@@ -1350,12 +1440,16 @@ namespace SunnySettlers.Gameplay
 
         public Vector3 ComputeSeparationVector(SettlerUnit self)
         {
-            Vector3 push = Vector3.zero;
-            Vector3 myPos = self.transform.position;
+            if (self == null) return Vector3.zero;
+            EnsureUnitGridFresh();
 
-            for (int i = 0; i < Units.Count; i++)
+            Vector3 myPos = self.transform.position;
+            _unitGrid.QueryRadius(myPos, 0.95f, _spatialQueryScratch);
+
+            Vector3 push = Vector3.zero;
+            for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
-                SettlerUnit other = Units[i];
+                SettlerUnit other = _spatialQueryScratch[i];
                 if (other == null || other == self || !other.IsAlive) continue;
                 Vector3 diff = myPos - other.transform.position;
                 diff.y = 0f;

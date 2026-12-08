@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
@@ -260,6 +262,23 @@ namespace SunnySettlers.Tests.EditMode
 
             Assert.IsTrue(PvPConfig.TryResolveClientVictory(Faction.Red, Faction.Blue, out bool redWonVsBlueHost));
             Assert.IsFalse(redWonVsBlueHost);
+        }
+
+        [Test]
+        public void ApplicationVersion_MatchesSemVerAndProjectSettingsBundleVersion()
+        {
+            Assert.IsTrue(
+                Regex.IsMatch(Application.version, @"^\d+\.\d+\.\d+$"),
+                $"Application.version '{Application.version}' must match SemVer X.Y.Z");
+
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            string settingsPath = Path.Combine(projectRoot, "ProjectSettings", "ProjectSettings.asset");
+            Assert.IsTrue(File.Exists(settingsPath), $"Missing ProjectSettings.asset at {settingsPath}");
+
+            string content = File.ReadAllText(settingsPath);
+            Match m = Regex.Match(content, @"^\s*bundleVersion:\s*(\S+)\s*$", RegexOptions.Multiline);
+            Assert.IsTrue(m.Success, "Could not find bundleVersion in ProjectSettings.asset");
+            Assert.AreEqual(m.Groups[1].Value, Application.version, "Application.version must match ProjectSettings bundleVersion");
         }
     }
 }

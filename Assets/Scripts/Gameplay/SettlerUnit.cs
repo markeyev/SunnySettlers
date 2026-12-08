@@ -98,6 +98,10 @@ namespace SunnySettlers.Gameplay
         private SettlerUnit _combatEnemy;
         private int _unitSeed;
 
+        // Cached fog visibility state (updated only when zone changes)
+        internal Vector2Int LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
+        internal bool HasCachedFogState;
+
         public void Initialize(
             UnitType type,
             Faction owner,
@@ -112,6 +116,8 @@ namespace SunnySettlers.Gameplay
             _director = director;
             GatherRole = gatherRole;
             _unitSeed = Random.Range(0, 10000);
+            LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
+            HasCachedFogState = false;
 
             transform.position = spawnPos;
             MaxHealth = type == UnitType.Soldier ? GameConfig.SoldierMaxHp : 50f;

@@ -29,6 +29,7 @@ namespace SunnySettlers.World
 
         private readonly FishSwimmer[] _fish = new FishSwimmer[6];
         private readonly Transform[] _ripples = new Transform[3];
+        private Renderer _primaryRenderer;
         private Vector3 _riverDir;
         private Vector3 _crossDir;
         private float _phase;
@@ -77,7 +78,8 @@ namespace SunnySettlers.World
                 root.SetParent(transform, false);
 
                 Material coat = (i % 3 == 0) ? goldMat : silverMat;
-                ToyTerrainMeshFactory.CreateMeshObject(root, "FishBody", bodyMesh, Vector3.zero, Quaternion.identity, coat);
+                GameObject bodyGo = ToyTerrainMeshFactory.CreateMeshObject(root, "FishBody", bodyMesh, Vector3.zero, Quaternion.identity, coat);
+                if (i == 0 && bodyGo != null) _primaryRenderer = bodyGo.GetComponent<Renderer>();
                 ToyBuildingFactory.AddPart(root, PrimitiveType.Sphere, "EyeL", new Vector3(-0.064f, 0.032f, 0.28f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
                 ToyBuildingFactory.AddPart(root, PrimitiveType.Sphere, "EyeR", new Vector3(0.064f, 0.032f, 0.28f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
 
@@ -123,9 +125,9 @@ namespace SunnySettlers.World
             FloatingFeedback.SpawnBurst(splashSpot, Palette.WaterFoamBright, 10, 2.8f, 0.11f);
         }
 
-        private void Update()
+        public void TickAmbientSwim(float dt)
         {
-            float dt = Time.deltaTime;
+            if (_primaryRenderer != null && !_primaryRenderer.isVisible) return;
             _phase += dt;
 
             for (int i = 0; i < _fish.Length; i++)

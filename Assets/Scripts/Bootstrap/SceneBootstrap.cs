@@ -60,6 +60,9 @@ namespace SunnySettlers.Bootstrap
             var director = dirObj.AddComponent<SettlementDirector>();
             director.Initialize(world, terr, fog);
 
+            var ambient = worldObj.AddComponent<AmbientAnimationSystem>();
+            ambient.Initialize(world, fog, director);
+
             var aiObj = new GameObject("EnemyAIController");
             var enemyAi = aiObj.AddComponent<EnemyAIController>();
             enemyAi.Initialize(director);

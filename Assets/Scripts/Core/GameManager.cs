@@ -28,17 +28,20 @@ namespace SunnySettlers.Core
         public float SpeedMultiplier { get; private set; } = 1f;
         public float MatchElapsedSeconds { get; private set; }
         public IPlatformService Platform { get; private set; }
+        public DisplaySettingsService DisplaySettings { get; private set; }
 
         private void Awake()
         {
             Instance = this;
             Platform = new LocalPlatformService();
+            DisplaySettings = new DisplaySettingsService();
         }
 
         private void Start()
         {
             var settings = Platform.LoadSettings();
             ToyAudioManager.Instance?.SetVolumes(settings.MusicVolume, settings.SfxVolume);
+            DisplaySettings.Initialize(settings.FrameCapMode, settings.QualityPreset, GameState.Title);
             SetStateImmediate(GameState.Title);
         }
 
@@ -83,6 +86,7 @@ namespace SunnySettlers.Core
             State = target;
             Time.timeScale = paused ? 0f : SpeedMultiplier;
             ToyAudioManager.Instance?.SetPausedDuck(paused);
+            DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.ApplyStateImmediate(target);
         }
 
@@ -93,6 +97,7 @@ namespace SunnySettlers.Core
             Time.timeScale = 1f;
             State = GameState.Playing;
             ToyAudioManager.Instance?.SetPausedDuck(false);
+            DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.SyncState(GameState.Playing);
             GameShellUI.Instance?.ShowToast("Build [8] Pathfinder's Lodge (max 1) to scout Fog of War! Each building type caps at occupied zones.", false);
         }
@@ -109,6 +114,7 @@ namespace SunnySettlers.Core
                 State = GameState.Paused;
                 Time.timeScale = 0f;
                 ToyAudioManager.Instance?.SetPausedDuck(true);
+                DisplaySettings?.ApplyFramePacing(State);
                 GameShellUI.Instance?.ApplyStateImmediate(GameState.Paused);
             }
             else if (State == GameState.Paused)
@@ -116,6 +122,7 @@ namespace SunnySettlers.Core
                 State = GameState.Playing;
                 Time.timeScale = SpeedMultiplier;
                 ToyAudioManager.Instance?.SetPausedDuck(false);
+                DisplaySettings?.ApplyFramePacing(State);
                 GameShellUI.Instance?.ApplyStateImmediate(GameState.Playing);
             }
         }
@@ -154,6 +161,7 @@ namespace SunnySettlers.Core
             {
                 ToyAudioManager.Instance?.PlayDefeatHorn();
             }
+            DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.SyncState(State, playerWon);
             OnMatchEndedCallback?.Invoke(playerWon);
         }
@@ -190,6 +198,33 @@ namespace SunnySettlers.Core
             Platform.SaveSettings(s);
         }
 
+        public FramePacingMode CycleFramePacingMode()
+        {
+            FramePacingMode next = DisplaySettingsService.NextFramePacingMode(
+                DisplaySettings != null ? DisplaySettings.CurrentFramePacingMode : FramePacingMode.VSync);
+            DisplaySettings?.SetFramePacingMode(next, State);
+            var s = Platform.LoadSettings();
+            s.FrameCapMode = (int)next;
+            Platform.SaveSettings(s);
+            return next;
+        }
+
+        public string CycleQualityPreset()
+        {
+            string next = DisplaySettingsService.NextQualityPresetName(
+                DisplaySettings != null ? DisplaySettings.CurrentQualityPreset : "Medium");
+            DisplaySettings?.ApplyQualityPreset(next, State);
+            var s = Platform.LoadSettings();
+            s.QualityPreset = next;
+            Platform.SaveSettings(s);
+            return next;
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            DisplaySettings?.SetApplicationFocus(hasFocus, State);
+        }
+
         public void QuitGame()
         {
 #if UNITY_EDITOR
@@ -203,6 +238,7 @@ namespace SunnySettlers.Core
         {
             State = s;
             Time.timeScale = 1f;
+            DisplaySettings?.ApplyFramePacing(s);
             GameShellUI.Instance?.ApplyStateImmediate(s);
         }
     }

@@ -4,7 +4,10 @@
   "references": [
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
-    "SunnySettlers.Runtime"
+    "SunnySettlers.Runtime",
+    "Unity.TextMeshPro",
+    "UnityEngine.UI",
+    "Unity.PerformanceTesting"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

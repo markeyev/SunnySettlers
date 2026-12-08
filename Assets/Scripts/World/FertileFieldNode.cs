@@ -16,6 +16,7 @@ namespace SunnySettlers.World
         public float Radius { get; private set; } = 3.0f;
 
         private Transform _wheatLayer;
+        private Renderer _wheatRenderer;
         private float _swayPhase;
 
         private static readonly Vector3[] LocalWorkOffsets =
@@ -62,6 +63,7 @@ namespace SunnySettlers.World
             GameObject wheatGo = ToyTerrainMeshFactory.CreateMeshObject(transform, "GoldenWheatRows", wheatMesh, new Vector3(0f, 0.024f, 0f), Quaternion.identity, wheatMat);
             ProceduralMeshCombiner.SetShadowMode(wheatGo, UnityEngine.Rendering.ShadowCastingMode.Off, true);
             _wheatLayer = wheatGo.transform;
+            _wheatRenderer = wheatGo.GetComponent<Renderer>();
 
             // Rustic wooden split-rail border fence along two field edges
             for (int end = -1; end <= 1; end += 2)
@@ -97,10 +99,11 @@ namespace SunnySettlers.World
             return wp;
         }
 
-        private void Update()
+        public void TickAmbientSway(float time)
         {
             if (_wheatLayer == null) return;
-            float sway = Mathf.Sin(Time.time * 1.45f + _swayPhase) * 2.2f;
+            if (_wheatRenderer != null && !_wheatRenderer.isVisible) return;
+            float sway = Mathf.Sin(time * 1.45f + _swayPhase) * 2.2f;
             _wheatLayer.localRotation = Quaternion.Euler(sway * 0.5f, 0f, sway);
         }
     }

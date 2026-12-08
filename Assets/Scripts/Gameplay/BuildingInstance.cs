@@ -258,13 +258,13 @@ namespace SunnySettlers.Gameplay
             return true;
         }
 
-        public void TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers, Action<BuildingInstance> onSoldierTrained)
+        public bool TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers)
         {
-            if (Type != BuildingType.Barracks || State != BuildingState.Complete || IsDestroyed) return;
+            if (Type != BuildingType.Barracks || State != BuildingState.Complete || IsDestroyed) return false;
             if (currentSoldiers >= GameConfig.GetMaxSoldiers(Owner))
             {
                 IsTrainingSoldier = false;
-                return;
+                return false;
             }
 
             if (!IsTrainingSoldier)
@@ -274,7 +274,7 @@ namespace SunnySettlers.Gameplay
                     IsTrainingSoldier = true;
                     TrainTimer = 0f;
                 }
-                return;
+                return false;
             }
 
             TrainTimer += dt;
@@ -282,6 +282,15 @@ namespace SunnySettlers.Gameplay
             {
                 IsTrainingSoldier = false;
                 TrainTimer = 0f;
+                return true;
+            }
+            return false;
+        }
+
+        public void TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers, Action<BuildingInstance> onSoldierTrained)
+        {
+            if (TickBarracksTraining(dt, economy, currentSoldiers))
+            {
                 onSoldierTrained?.Invoke(this);
             }
         }

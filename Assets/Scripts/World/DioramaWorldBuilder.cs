@@ -32,6 +32,7 @@ namespace SunnySettlers.World
         public Vector2Int BlueInnerRockyZone { get; private set; }
         public Vector2Int RedInnerRockyZone { get; private set; }
         public readonly List<ResourceNode> ResourceNodes = new List<ResourceNode>();
+        public readonly List<ResourceNode> StoneNodes = new List<ResourceNode>();
         public readonly List<WildlifeAgent> Wildlife = new List<WildlifeAgent>();
         public readonly List<FishShoalNode> FishShoals = new List<FishShoalNode>();
         public readonly List<FertileFieldNode> FertileFields = new List<FertileFieldNode>();
@@ -64,6 +65,7 @@ namespace SunnySettlers.World
         private readonly List<Vector3> _roadSamples = new List<Vector3>();
         private readonly List<Vector3> _riverSamples = new List<Vector3>();
         private readonly List<Vector2Int> _rockyNeutralZones = new List<Vector2Int>();
+        private static readonly int BaseMapPropId = Shader.PropertyToID("_BaseMap");
         private float _seaPhase;
         private GameConfig.MapResourceBudget _budget;
 
@@ -240,6 +242,7 @@ namespace SunnySettlers.World
             }
             GroundObject = null;
             ResourceNodes.Clear();
+            StoneNodes.Clear();
             Wildlife.Clear();
             FishShoals.Clear();
             FertileFields.Clear();
@@ -325,19 +328,19 @@ namespace SunnySettlers.World
 
             if (_riverSurfaceMat != null)
             {
-                _riverSurfaceMat.SetTextureOffset("_BaseMap", new Vector2(0f, -_seaPhase * 0.24f));
+                _riverSurfaceMat.SetTextureOffset(BaseMapPropId, new Vector2(0f, -_seaPhase * 0.24f));
             }
             if (_riverShimmerMat != null)
             {
-                _riverShimmerMat.SetTextureOffset("_BaseMap", new Vector2(Mathf.Sin(_seaPhase * 0.45f) * 0.05f, -_seaPhase * 0.36f));
+                _riverShimmerMat.SetTextureOffset(BaseMapPropId, new Vector2(Mathf.Sin(_seaPhase * 0.45f) * 0.05f, -_seaPhase * 0.36f));
             }
             if (_oceanSurfaceMat != null)
             {
-                _oceanSurfaceMat.SetTextureOffset("_BaseMap", new Vector2(_seaPhase * 0.032f, _seaPhase * 0.020f));
+                _oceanSurfaceMat.SetTextureOffset(BaseMapPropId, new Vector2(_seaPhase * 0.032f, _seaPhase * 0.020f));
             }
             if (_oceanShimmerMat != null)
             {
-                _oceanShimmerMat.SetTextureOffset("_BaseMap", new Vector2(-_seaPhase * 0.024f, _seaPhase * 0.038f));
+                _oceanShimmerMat.SetTextureOffset(BaseMapPropId, new Vector2(-_seaPhase * 0.024f, _seaPhase * 0.038f));
             }
 
             for (int i = 0; i < _sailboats.Count; i++)
@@ -1869,6 +1872,7 @@ namespace SunnySettlers.World
             var node = go.AddComponent<ResourceNode>();
             node.InitializeStone(stoneAmount, Random.Range(0.94f, 1.15f));
             ResourceNodes.Add(node);
+            StoneNodes.Add(node);
         }
 
         private void BuildFishShoals(Transform parent)

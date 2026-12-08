@@ -63,7 +63,8 @@ namespace SunnySettlers.UI
 
         private readonly Dictionary<BuildingType, Image> _cardBackgrounds = new Dictionary<BuildingType, Image>();
         private readonly Dictionary<BuildingType, TextMeshProUGUI> _cardCapLabels = new Dictionary<BuildingType, TextMeshProUGUI>();
-        private readonly Dictionary<BuildingType, string> _lastCardCapText = new Dictionary<BuildingType, string>();
+        private readonly int[] _lastCardBuiltCount = new int[16];
+        private readonly int[] _lastCardCap = new int[16];
         private Image _removeCardBg;
         private TextMeshProUGUI _removeTitleText;
 
@@ -77,6 +78,21 @@ namespace SunnySettlers.UI
         private int _lastBlueZones = -1, _lastRedZones = -1, _lastEnemySoldiers = -1;
         private Faction _lastLocalFaction = Faction.None;
         private string _lastArmyGrowthStr, _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
+
+        private TextMeshProUGUI _versionBadgeText;
+        private TextMeshProUGUI _fpsCapBtnLabel;
+        private TextMeshProUGUI _qualityBtnLabel;
+        private MatchMode _lastVersionMatchMode = (MatchMode)(-1);
+        private bool _versionBadgeInitialized;
+
+        public TextMeshProUGUI VersionLabel => _versionBadgeText;
+        public string VersionLabelText => _versionBadgeText != null ? _versionBadgeText.text : string.Empty;
+        public bool IsPvPLobbyOpen => _pvpLobbyPanel != null && _pvpLobbyPanel.activeSelf;
+
+        public void SetPvPLobbyOverlayActiveForTest(bool active)
+        {
+            if (_pvpLobbyPanel != null) _pvpLobbyPanel.SetActive(active);
+        }
 
         private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
         private Faction EnemyFaction => FactionUtility.GetEnemy(LocalFaction);
@@ -110,6 +126,8 @@ namespace SunnySettlers.UI
             BuildPlayingHud();
             BuildPauseOverlay();
             BuildEndOverlay();
+            BuildVersionBadge();
+            BuildFrameStatsOverlay();
             BuildFadeScrim();
             HookPvPSessionEvents();
         }
@@ -136,6 +154,11 @@ namespace SunnySettlers.UI
             _hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
             _pausePanel.SetActive(state == GameState.Paused);
             _endPanel.SetActive(state == GameState.Victory || state == GameState.Defeat);
+
+            if (state == GameState.Paused)
+            {
+                RefreshPauseSettingsLabels();
+            }
 
             if (state == GameState.Victory || state == GameState.Defeat)
             {
@@ -525,7 +548,12 @@ namespace SunnySettlers.UI
 
             var capTmp = CreateText(cardObj.transform, "Cap", "0/1", 11, Palette.UiTextDark, TextAlignmentOptions.Right, new Vector2(40f, -3f), new Vector2(44f, 20f));
             _cardCapLabels[bType] = capTmp;
-            _lastCardCapText[bType] = "0/1";
+            int cardIdx = (int)bType;
+            if (cardIdx >= 0 && cardIdx < _lastCardBuiltCount.Length)
+            {
+                _lastCardBuiltCount[cardIdx] = 0;
+                _lastCardCap[cardIdx] = 1;
+            }
 
             string roleHint = bType == BuildingType.DefenseTower ? "1/Zone · Adj"
                 : bType == BuildingType.PathfinderLodge ? "Max 1 · Fog"
@@ -579,12 +607,12 @@ namespace SunnySettlers.UI
         private void BuildPauseOverlay()
         {
             _pausePanel = CreatePanel("PauseOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.72f));
-            var card = CreatePanel("PauseCard", _pausePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(440f, 390f), Vector2.zero, Palette.UiWoodPanel);
+            var card = CreatePanel("PauseCard", _pausePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(440f, 470f), Vector2.zero, Palette.UiWoodPanel);
             AddStyledBorder(card, Palette.AccentGold);
 
-            CreateText(card.transform, "PauseHeading", "GAME PAUSED", 34, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 145f), new Vector2(380f, 50f));
+            CreateText(card.transform, "PauseHeading", "GAME PAUSED", 34, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 190f), new Vector2(380f, 50f));
 
-            CreateSliderRow(card.transform, "MUSIC VOLUME", 72f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f, val =>
+            CreateSliderRow(card.transform, "MUSIC VOLUME", 128f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f, val =>
             {
                 if (ToyAudioManager.Instance != null)
                 {
@@ -593,7 +621,7 @@ namespace SunnySettlers.UI
                 }
             });
 
-            CreateSliderRow(card.transform, "SFX VOLUME", 10f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.SfxVolume : 0.85f, val =>
+            CreateSliderRow(card.transform, "SFX VOLUME", 74f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.SfxVolume : 0.85f, val =>
             {
                 if (ToyAudioManager.Instance != null)
                 {
@@ -602,26 +630,65 @@ namespace SunnySettlers.UI
                 }
             });
 
+            _fpsCapBtnLabel = CreateCycleRow(card.transform, "FPS CAP", 20f, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.CycleFramePacingMode();
+                RefreshPauseSettingsLabels();
+            });
+
+            _qualityBtnLabel = CreateCycleRow(card.transform, "QUALITY", -32f, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                GameManager.Instance?.CycleQualityPreset();
+                RefreshPauseSettingsLabels();
+            });
+
+            RefreshPauseSettingsLabels();
+
             var resumeBtn = CreateButton(card.transform, "ResumeBtn", "RESUME", new Vector2(0.5f, 0.5f), new Vector2(260f, 46f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.TogglePause();
             });
-            resumeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -55f);
+            resumeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -94f);
 
             var restartBtn = CreateButton(card.transform, "RestartBtn", "RESTART MATCH", new Vector2(0.5f, 0.5f), new Vector2(260f, 44f), Palette.TimberLight, Palette.UiTextDark, 17, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.RestartMatch();
             });
-            restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -108f);
+            restartBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -146f);
 
             var titleBtn = CreateButton(card.transform, "TitleBtn", "MAIN TITLE", new Vector2(0.5f, 0.5f), new Vector2(260f, 42f), Palette.RoofTerracotta, Palette.UiTextLight, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ReturnToTitle();
             });
-            titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -158f);
+            titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -196f);
+        }
+
+        private void RefreshPauseSettingsLabels()
+        {
+            var ds = GameManager.Instance != null ? GameManager.Instance.DisplaySettings : null;
+            if (_fpsCapBtnLabel != null)
+            {
+                _fpsCapBtnLabel.text = DisplaySettingsService.FormatFramePacingLabel(
+                    ds != null ? ds.CurrentFramePacingMode : FramePacingMode.VSync);
+            }
+            if (_qualityBtnLabel != null)
+            {
+                string q = ds != null ? ds.CurrentQualityPreset : "Medium";
+                _qualityBtnLabel.text = q.ToUpperInvariant();
+            }
+        }
+
+        private TextMeshProUGUI CreateCycleRow(Transform parent, string label, float yPos, UnityEngine.Events.UnityAction onClick)
+        {
+            CreateText(parent, $"{label}_Lbl", label, 15, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(-105f, yPos), new Vector2(170f, 30f));
+            var btn = CreateButton(parent, $"{label}_Btn", "--", new Vector2(0.5f, 0.5f), new Vector2(180f, 34f), Palette.UiParchment, Palette.UiTextDark, 15, onClick);
+            btn.GetComponent<RectTransform>().anchoredPosition = new Vector2(85f, yPos);
+            return btn.GetComponentInChildren<TextMeshProUGUI>();
         }
 
         private void BuildEndOverlay()
@@ -647,6 +714,49 @@ namespace SunnySettlers.UI
                 GameManager.Instance?.ReturnToTitle();
             });
             menuBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(115f, -105f);
+        }
+
+        private void BuildVersionBadge()
+        {
+            var go = new GameObject("VersionBadge");
+            go.transform.SetParent(transform, false);
+            go.layer = gameObject.layer;
+            var rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(1f, 0f);
+            rect.anchoredPosition = new Vector2(-12f, 8f);
+            rect.sizeDelta = new Vector2(260f, 22f);
+
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            tmp.fontSize = 12;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.characterSpacing = 2.0f;
+            tmp.color = new Color(Palette.UiParchment.r, Palette.UiParchment.g, Palette.UiParchment.b, 0.72f);
+            tmp.alignment = TextAlignmentOptions.BottomRight;
+            tmp.raycastTarget = false;
+            _versionBadgeText = tmp;
+
+            RefreshVersionBadge(force: true);
+        }
+
+        private void RefreshVersionBadge(bool force = false)
+        {
+            if (_versionBadgeText == null) return;
+            MatchMode mode = GameManager.Instance != null ? GameManager.Instance.CurrentMatchMode : MatchMode.SinglePlayerVsAI;
+            if (!force && _versionBadgeInitialized && mode == _lastVersionMatchMode) return;
+
+            _lastVersionMatchMode = mode;
+            _versionBadgeInitialized = true;
+            _versionBadgeText.text = mode == MatchMode.OnlinePvPHost
+                ? $"v{Application.version} · PvP Host"
+                : (mode == MatchMode.OnlinePvPClient ? $"v{Application.version} · PvP Client" : $"v{Application.version}");
+        }
+
+        private void BuildFrameStatsOverlay()
+        {
+            var stats = gameObject.AddComponent<FrameStatsOverlay>();
+            stats.Initialize(transform, _panelSprite);
         }
 
         private void BuildFadeScrim()
@@ -692,6 +802,7 @@ namespace SunnySettlers.UI
         private void Update()
         {
             float udt = Time.unscaledDeltaTime;
+            RefreshVersionBadge();
 
             if (_titlePanel != null && _titlePanel.activeSelf && _titlePromptText != null)
             {
@@ -802,28 +913,35 @@ namespace SunnySettlers.UI
                 }
             }
 
-            // Highlight selected build card, affordability & building caps
-            foreach (var kvp in _cardBackgrounds)
+            // Highlight selected build card, affordability & building caps (zero per-frame allocations)
+            BuildingType[] order = GameConfig.BuildableOrder;
+            for (int i = 0; i < order.Length; i++)
             {
-                BuildingSpec spec = GameConfig.GetSpec(kvp.Key);
-                int builtCount = _director.CountBuildings(localFaction, kvp.Key);
-                int cap = _director.GetBuildingCap(localFaction, kvp.Key);
+                BuildingType bType = order[i];
+                BuildingSpec spec = GameConfig.GetSpec(bType);
+                int builtCount = _director.CountBuildings(localFaction, bType);
+                int cap = _director.GetBuildingCap(localFaction, bType);
                 bool underCap = builtCount < cap;
 
-                if (_cardCapLabels.TryGetValue(kvp.Key, out TextMeshProUGUI capLbl) && capLbl != null)
+                if (_cardCapLabels.TryGetValue(bType, out TextMeshProUGUI capLbl) && capLbl != null)
                 {
-                    string txt = $"{builtCount}/{cap}";
-                    if (!_lastCardCapText.TryGetValue(kvp.Key, out string prev) || prev != txt)
+                    int idx = (int)bType;
+                    if (idx >= 0 && idx < _lastCardBuiltCount.Length
+                        && (_lastCardBuiltCount[idx] != builtCount || _lastCardCap[idx] != cap))
                     {
-                        _lastCardCapText[kvp.Key] = txt;
-                        capLbl.text = txt;
+                        _lastCardBuiltCount[idx] = builtCount;
+                        _lastCardCap[idx] = cap;
+                        capLbl.text = $"{builtCount}/{cap}";
                     }
                     capLbl.color = underCap ? Palette.UiTextDark : Palette.TeamRed;
                 }
 
-                bool selected = _placement != null && _placement.SelectedType == kvp.Key;
-                bool afford = econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
-                kvp.Value.color = selected ? Palette.AccentGold : ((afford && underCap) ? Palette.UiParchment : Palette.StoneLight);
+                if (_cardBackgrounds.TryGetValue(bType, out Image bg) && bg != null)
+                {
+                    bool selected = _placement != null && _placement.SelectedType == bType;
+                    bool afford = econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
+                    bg.color = selected ? Palette.AccentGold : ((afford && underCap) ? Palette.UiParchment : Palette.StoneLight);
+                }
             }
 
             if (_removeCardBg != null && _placement != null)

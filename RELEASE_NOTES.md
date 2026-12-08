@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.24.0 (2026-12-08)
+### Always-Visible Version Badge & Windows Performance Optimizations
+- **Always-Visible Game Version Badge (`GameShellUI.cs`)**:
+  - Added a subtle, non-blocking (`raycastTarget = false`) bottom-right `v0.24.0` label across Title, PvP Lobby, HUD, Pause, and Victory/Defeat screens (appending ` · PvP Host` / ` · PvP Client` during online matches).
+- **Windows Frame Pacing & Pause Settings (`DisplaySettingsService.cs`, `GameManager.cs`, `GameShellUI.cs`, `QualitySettings.asset`)**:
+  - Enabled VSync (`vSyncCount = 1`) by default so the GPU no longer spins uncapped and starves the Windows desktop cursor, with a persistent **`FPS CAP`** selector (`VSYNC`, `60 FPS`, `120 FPS`, `144 FPS`) and **`QUALITY`** selector (`LOW`, `MEDIUM`, `HIGH`) in Pause → Settings.
+  - Automatically throttles to `30 FPS` (`vSyncCount = 0`) on the Title screen and when the window loses focus while keeping `Application.runInBackground = true` for PvP matches.
+- **URP GPU Tuning & Quality Presets (`PC_RPAsset.asset`, `PC_Renderer.asset`, `PC_Low_*`, `PC_High_*`)**:
+  - Tuned Medium PC defaults (`1024` main shadow map, `60 m` shadow distance, Low soft shadows, downsampled after-opaque Low SSAO, and unused additional-light shadows / cookies / layers disabled) alongside `Low` and `High` presets.
+- **CPU Hot Paths & Zero-GC Cleanup (`SpatialHashGrid.cs`, `AmbientAnimationSystem.cs`, `SettlementDirector.cs`, `BuildPlacementController.cs`, `PvPNetworkController.cs`, `DioramaWorldBuilder.cs`, `SettlerUnit.cs`)**:
+  - Added a 4 m `UnitSpatialGrid` (`O(n)` separation and nearest-enemy queries), throttled hover raycasts (`> 2 px` / `0.1 s`) with dedicated `StoneNodes` tracking, centralized fog/visibility-culled ambient animations for trees/wheat/fish, cached `SettlerUnit` fog zones, pooled PvP snapshot and gameplay scratch buffers, cached HUD/shader strings/IDs, and an `F3` runtime FPS/CPU/GPU overlay (`FrameStatsOverlay.cs`).
+- **Performance Benchmarks & Tests (`PERFORMANCE.md`, `PerformanceBudgetTests.cs`, `PerformanceAndSettingsTests.cs`)**:
+  - Verified **22/22 EditMode** and **19/19 PlayMode** tests passing (`FrameTime` median `2.20 → 1.91 ms`, loop median `1.990 → 1.669 ms`, `GC.Alloc/frame` `23,754 → 17,178 B` total with `0 B` in core hot paths).
+
 ## v0.23.1 (2026-12-07)
 ### 1v1 PvP & Pathfinder Bug Fixes
 - **Pathfinder Scout Border Walking & Reveal Feedback (`FogOfWarSystem.cs`, `SettlerUnit.cs`, `PvPNetworkController.cs`)**:

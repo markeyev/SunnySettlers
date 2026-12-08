@@ -21,6 +21,8 @@ namespace SunnySettlers.Gameplay
         private float _matchElapsed;
         private float _expandCooldown = 10f;
         private float _assaultCooldown = 30f;
+        private readonly List<(Vector2Int zone, float score)> _candidateZoneScratch = new List<(Vector2Int zone, float score)>(25);
+        private readonly List<Vector3> _opponentCenterScratch = new List<Vector3>(25);
 
         public void Initialize(SettlementDirector director, Faction controlledFaction = Faction.Red)
         {
@@ -57,7 +59,7 @@ namespace SunnySettlers.Gameplay
 
             CleanupDepletedQuarries();
 
-            int idleSoldiers = _director.GetAvailableSoldiers(ControlledFaction).Count;
+            int idleSoldiers = _director.CountAvailableSoldiers(ControlledFaction);
             int enemySoldiers = _director.CountUnits(OpponentFaction, UnitType.Soldier);
             bool adjacentToEnemy = IsAdjacentToOpponent();
 
@@ -279,7 +281,8 @@ namespace SunnySettlers.Gameplay
                 ? new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1)
                 : Vector2Int.zero;
 
-            var candidates = new List<(Vector2Int zone, float score)>();
+            _candidateZoneScratch.Clear();
+            var candidates = _candidateZoneScratch;
             for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
             {
                 for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
@@ -354,7 +357,8 @@ namespace SunnySettlers.Gameplay
             if (!CanBuildMoreOf(BuildingType.DefenseTower)) return false;
 
             int ownedStoneLeft = CountTotalOwnedRemainingStone();
-            var opponentCenters = new List<Vector3>();
+            _opponentCenterScratch.Clear();
+            var opponentCenters = _opponentCenterScratch;
             for (int x = 0; x < GameConfig.ZoneGridCount; x++)
             {
                 for (int z = 0; z < GameConfig.ZoneGridCount; z++)
@@ -461,7 +465,7 @@ namespace SunnySettlers.Gameplay
                 ? (_director.World != null ? _director.World.RedTownHallPos : GameConfig.RedTownHallPos)
                 : (_director.World != null ? _director.World.BlueTownHallPos : GameConfig.BlueTownHallPos);
 
-            int idleSoldiers = _director.GetAvailableSoldiers(ControlledFaction).Count;
+            int idleSoldiers = _director.CountAvailableSoldiers(ControlledFaction);
             Vector2Int bestZone = default;
             float bestScore = float.MinValue;
             bool found = false;

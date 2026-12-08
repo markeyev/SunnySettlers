@@ -48,6 +48,12 @@ namespace SunnySettlers.Networking
         private readonly Dictionary<int, BuildingInstance> _replicaBuildingsById = new Dictionary<int, BuildingInstance>();
         private readonly Dictionary<int, SettlerUnit> _replicaUnitsById = new Dictionary<int, SettlerUnit>();
         private readonly HashSet<int> _seenIdSet = new HashSet<int>();
+        private readonly List<PvPBuildingSnapshot> _buildingSnapBuffer = new List<PvPBuildingSnapshot>(32);
+        private readonly List<PvPUnitSnapshot> _unitSnapBuffer = new List<PvPUnitSnapshot>(96);
+        private PvPBuildingSnapshot[] _buildingSnapArray = Array.Empty<PvPBuildingSnapshot>();
+        private PvPUnitSnapshot[] _unitSnapArray = Array.Empty<PvPUnitSnapshot>();
+        private byte[] _resourceAmountBuffer = Array.Empty<byte>();
+        private PvPWildlifeSnapshot[] _wildlifeSnapBuffer = Array.Empty<PvPWildlifeSnapshot>();
 
         public override void OnNetworkSpawn()
         {
@@ -472,7 +478,7 @@ namespace SunnySettlers.Networking
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
-            var list = new List<PvPBuildingSnapshot>(director.Buildings.Count);
+            _buildingSnapBuffer.Clear();
             for (int i = 0; i < director.Buildings.Count; i++)
             {
                 BuildingInstance b = director.Buildings[i];
@@ -486,7 +492,7 @@ namespace SunnySettlers.Networking
                     trainProgressByte = PvPBuildingSnapshot.EncodeTrainProgress(true, b.TrainTimer / duration);
                 }
 
-                list.Add(new PvPBuildingSnapshot
+                _buildingSnapBuffer.Add(new PvPBuildingSnapshot
                 {
                     NetId = b.NetworkId,
                     Type = (byte)b.Type,
@@ -504,7 +510,18 @@ namespace SunnySettlers.Networking
                 });
             }
 
-            SyncBuildingsRpc(list.ToArray());
+            if (_buildingSnapArray.Length != _buildingSnapBuffer.Count)
+            {
+                _buildingSnapArray = _buildingSnapBuffer.Count == 0
+                    ? Array.Empty<PvPBuildingSnapshot>()
+                    : new PvPBuildingSnapshot[_buildingSnapBuffer.Count];
+            }
+            if (_buildingSnapBuffer.Count > 0)
+            {
+                _buildingSnapBuffer.CopyTo(_buildingSnapArray);
+            }
+
+            SyncBuildingsRpc(_buildingSnapArray);
         }
 
         private void PushUnitsSnapshot()
@@ -512,13 +529,13 @@ namespace SunnySettlers.Networking
             SettlementDirector director = SettlementDirector.Instance;
             if (director == null) return;
 
-            var list = new List<PvPUnitSnapshot>(director.Units.Count);
+            _unitSnapBuffer.Clear();
             for (int i = 0; i < director.Units.Count; i++)
             {
                 SettlerUnit u = director.Units[i];
                 if (u == null) continue;
                 ResourceType? carried = u.CarriedResource;
-                list.Add(new PvPUnitSnapshot
+                _unitSnapBuffer.Add(new PvPUnitSnapshot
                 {
                     NetId = u.NetworkId,
                     Type = (byte)u.Type,
@@ -532,7 +549,18 @@ namespace SunnySettlers.Networking
                 });
             }
 
-            SyncUnitsRpc(list.ToArray());
+            if (_unitSnapArray.Length != _unitSnapBuffer.Count)
+            {
+                _unitSnapArray = _unitSnapBuffer.Count == 0
+                    ? Array.Empty<PvPUnitSnapshot>()
+                    : new PvPUnitSnapshot[_unitSnapBuffer.Count];
+            }
+            if (_unitSnapBuffer.Count > 0)
+            {
+                _unitSnapBuffer.CopyTo(_unitSnapArray);
+            }
+
+            SyncUnitsRpc(_unitSnapArray);
         }
 
         private void PushResourcesAndWildlifeSnapshot()
@@ -541,19 +569,29 @@ namespace SunnySettlers.Networking
             if (director == null || director.World == null) return;
 
             List<ResourceNode> nodes = director.World.ResourceNodes;
-            byte[] nodeAmounts = new byte[nodes.Count];
+            if (_resourceAmountBuffer.Length != nodes.Count)
+            {
+                _resourceAmountBuffer = nodes.Count == 0 ? Array.Empty<byte>() : new byte[nodes.Count];
+            }
             for (int i = 0; i < nodes.Count; i++)
             {
-                nodeAmounts[i] = nodes[i] != null ? (byte)Mathf.Clamp(nodes[i].RemainingAmount, 0, 255) : (byte)0;
+                _resourceAmountBuffer[i] = nodes[i] != null ? (byte)Mathf.Clamp(nodes[i].RemainingAmount, 0, 255) : (byte)0;
             }
 
             List<WildlifeAgent> deer = director.World.Wildlife;
-            PvPWildlifeSnapshot[] deerSnaps = new PvPWildlifeSnapshot[deer.Count];
+            if (_wildlifeSnapBuffer.Length != deer.Count)
+            {
+                _wildlifeSnapBuffer = deer.Count == 0 ? Array.Empty<PvPWildlifeSnapshot>() : new PvPWildlifeSnapshot[deer.Count];
+            }
             for (int i = 0; i < deer.Count; i++)
             {
                 WildlifeAgent w = deer[i];
-                if (w == null) continue;
-                deerSnaps[i] = new PvPWildlifeSnapshot
+                if (w == null)
+                {
+                    _wildlifeSnapBuffer[i] = default;
+                    continue;
+                }
+                _wildlifeSnapBuffer[i] = new PvPWildlifeSnapshot
                 {
                     Pos = w.transform.position,
                     Yaw = w.transform.eulerAngles.y,
@@ -561,7 +599,7 @@ namespace SunnySettlers.Networking
                 };
             }
 
-            SyncResourcesAndWildlifeRpc(nodeAmounts, deerSnaps);
+            SyncResourcesAndWildlifeRpc(_resourceAmountBuffer, _wildlifeSnapBuffer);
         }
 
         private void HandleClientSeedChanged(int previous, int current)

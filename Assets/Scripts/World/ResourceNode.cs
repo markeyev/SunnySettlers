@@ -15,10 +15,13 @@ namespace SunnySettlers.World
         public int RemainingAmount { get; private set; }
         public int MaxAmount => _maxAmount;
         public bool IsAvailable => RemainingAmount > 0 && !_isFelling;
+        public bool IsTree => Type == ResourceType.Wood;
+        public bool NeedsRegrowTick => !IsNetworkReplica && Type == ResourceType.Wood && RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f;
         public bool IsNetworkReplica { get; set; }
 
         private int _maxAmount;
         private Transform _visualRoot;
+        private Renderer _primaryRenderer;
         private Transform[] _rockChunks;
         private float _regrowTimer;
         private bool _isFelling;
@@ -111,6 +114,7 @@ namespace SunnySettlers.World
             }
 
             ProceduralMeshCombiner.CombineStaticHierarchy(_visualRoot);
+            _primaryRenderer = _visualRoot.GetComponentInChildren<Renderer>();
         }
 
         public void InitializeStone(int stoneAmount, float scale)
@@ -302,32 +306,31 @@ namespace SunnySettlers.World
             RemainingAmount = clamped;
         }
 
-        private void Update()
+        public void TickAmbientSway(float time)
         {
-            if (Type == ResourceType.Wood && RemainingAmount > 0 && !_isFelling && !_isWobbling && _visualRoot != null)
-            {
-                float swayX = Mathf.Sin(Time.time * 1.15f + _windPhase) * 1.1f;
-                float swayZ = Mathf.Cos(Time.time * 0.92f + _windPhase * 1.3f) * 0.9f;
-                _visualRoot.localRotation = Quaternion.Euler(swayX, 0f, swayZ);
-            }
+            if (Type != ResourceType.Wood || RemainingAmount <= 0 || _isFelling || _isWobbling || _visualRoot == null) return;
+            if (_primaryRenderer != null && !_primaryRenderer.isVisible) return;
 
-            if (IsNetworkReplica) return;
+            float swayX = Mathf.Sin(time * 1.15f + _windPhase) * 1.1f;
+            float swayZ = Mathf.Cos(time * 0.92f + _windPhase * 1.3f) * 0.9f;
+            _visualRoot.localRotation = Quaternion.Euler(swayX, 0f, swayZ);
+        }
 
-            if (Type == ResourceType.Wood && RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f)
+        public void TickRegrow(float dt)
+        {
+            if (!NeedsRegrowTick) return;
+            _regrowTimer -= dt;
+            if (_regrowTimer <= 0f)
             {
-                _regrowTimer -= Time.deltaTime;
-                if (_regrowTimer <= 0f)
+                RemainingAmount = _maxAmount;
+                if (_visualRoot != null)
                 {
-                    RemainingAmount = _maxAmount;
-                    if (_visualRoot != null)
+                    _visualRoot.gameObject.SetActive(true);
+                    _visualRoot.localRotation = Quaternion.identity;
+                    StartCoroutine(Ease.Tween(0.55f, t =>
                     {
-                        _visualRoot.gameObject.SetActive(true);
-                        _visualRoot.localRotation = Quaternion.identity;
-                        StartCoroutine(Ease.Tween(0.55f, t =>
-                        {
-                            if (_visualRoot != null) _visualRoot.localScale = _baseScale * t;
-                        }, Ease.OutBack, false));
-                    }
+                        if (_visualRoot != null) _visualRoot.localScale = _baseScale * t;
+                    }, Ease.OutBack, false));
                 }
             }
         }

@@ -4,6 +4,7 @@ using NUnit.Framework;
 using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
 using SunnySettlers.Gameplay;
+using SunnySettlers.UI;
 using SunnySettlers.World;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -904,6 +905,201 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsFalse(placement.InspectDetail.Contains("%"), $"Enemy Barracks inspect must NOT leak training percentage: '{placement.InspectDetail}'");
             Assert.IsFalse(placement.InspectDetail.Contains("Training"), $"Enemy Barracks inspect must NOT leak training status: '{placement.InspectDetail}'");
             Assert.IsFalse(placement.InspectDetail.Contains("Waiting"), $"Enemy Barracks inspect must NOT leak waiting status: '{placement.InspectDetail}'");
+        }
+
+        [UnityTest]
+        public IEnumerator VersionBadge_StaysVisibleAndNonBlocking_AcrossAllGameStates()
+        {
+            SceneManager.LoadScene("MainGame");
+            yield return null;
+
+            SunnySettlers.UI.GameShellUI shell = null;
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                shell = SunnySettlers.UI.GameShellUI.Instance;
+                if (shell != null && shell.VersionLabel != null && GameManager.Instance != null) break;
+                yield return null;
+            }
+
+            Assert.IsNotNull(shell, "GameShellUI did not initialize.");
+            Assert.IsNotNull(shell.VersionLabel, "VersionLabel must be created on GameShellUI.");
+
+            void AssertBadgeValid(string stateName)
+            {
+                var lbl = shell.VersionLabel;
+                Assert.IsNotNull(lbl, $"VersionLabel null in {stateName}");
+                Assert.IsTrue(lbl.gameObject.activeInHierarchy, $"VersionLabel not visible in {stateName}");
+                Assert.IsFalse(lbl.raycastTarget, $"VersionLabel must not block raycasts in {stateName}");
+                Assert.IsTrue(lbl.text.Contains(Application.version), $"VersionLabel '{lbl.text}' missing '{Application.version}' in {stateName}");
+            }
+
+            // Title state
+            Assert.AreEqual(GameState.Title, GameManager.Instance.State);
+            AssertBadgeValid("Title");
+
+            // PvP lobby overlay
+            shell.SetPvPLobbyOverlayActiveForTest(true);
+            yield return null;
+            Assert.IsTrue(shell.IsPvPLobbyOpen);
+            AssertBadgeValid("PvPLobby");
+            shell.SetPvPLobbyOverlayActiveForTest(false);
+            yield return null;
+
+            // Playing state
+            GameManager.Instance.StartNewGame();
+            yield return new WaitForSecondsRealtime(0.45f);
+            shell.ApplyStateImmediate(GameState.Playing);
+            yield return null;
+            AssertBadgeValid("Playing");
+
+            // Paused state
+            GameManager.Instance.TogglePause();
+            yield return null;
+            Assert.AreEqual(GameState.Paused, GameManager.Instance.State);
+            AssertBadgeValid("Paused");
+
+            // Resume then Victory state
+            GameManager.Instance.TogglePause();
+            yield return null;
+            GameManager.Instance.TriggerMatchEnd(true);
+            yield return new WaitForSecondsRealtime(0.45f);
+            shell.ApplyStateImmediate(GameState.Victory, true);
+            yield return null;
+            AssertBadgeValid("Victory");
+
+            // Defeat state
+            shell.ApplyStateImmediate(GameState.Defeat, false);
+            yield return null;
+            AssertBadgeValid("Defeat");
+        }
+
+        [UnityTest]
+        public IEnumerator FramePacing_BootsCapped_AndTitlePacesAt30Fps()
+        {
+            SceneManager.LoadScene("MainGame");
+            yield return null;
+
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                if (GameManager.Instance != null && GameShellUI.Instance != null) break;
+                yield return null;
+            }
+
+            Assert.IsNotNull(GameManager.Instance);
+            Assert.IsNotNull(GameManager.Instance.DisplaySettings);
+            Assert.AreEqual(GameState.Title, GameManager.Instance.State);
+            Assert.IsTrue(Application.runInBackground, "runInBackground should stay enabled for PvP continuity");
+
+            // Title screen enforces 30 FPS with vSyncCount == 0
+            Assert.AreEqual(0, QualitySettings.vSyncCount, "Title must disable vSync so 30 FPS targetFrameRate takes effect");
+            Assert.AreEqual(30, Application.targetFrameRate, "Title screen must cap at 30 FPS");
+
+            // Verify Playing state applies VSync / FPS cap (never uncapped)
+            GameManager.Instance.StartNewGame();
+            yield return new WaitForSecondsRealtime(0.45f);
+            Assert.IsTrue(
+                QualitySettings.vSyncCount == 1 || Application.targetFrameRate > 0,
+                $"Playing state must never run uncapped (vSync={QualitySettings.vSyncCount}, targetFps={Application.targetFrameRate})");
+
+            // Verify unfocused Playing falls back to 30 FPS with vSyncCount == 0
+            GameManager.Instance.DisplaySettings.SetApplicationFocus(false, GameManager.Instance.State);
+            Assert.AreEqual(0, QualitySettings.vSyncCount);
+            Assert.AreEqual(30, Application.targetFrameRate);
+
+            GameManager.Instance.DisplaySettings.SetApplicationFocus(true, GameManager.Instance.State);
+            Assert.IsTrue(QualitySettings.vSyncCount == 1 || Application.targetFrameRate > 0);
+        }
+
+        [UnityTest]
+        public IEnumerator SpatialGrid_SeparationAndNearestEnemy_MatchBruteForceOnSeededScene()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+            director.ResetForSeed(1337, Faction.Blue, authoritativeSim: true);
+            yield return null;
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            Assert.IsNotNull(blueHall);
+            Vector3 center = blueHall.GetFrontEntryPoint();
+
+            // Cluster 40 Blue & 40 Red units (mix including Soldiers within 0.5-12m) around one arena
+            for (int i = 0; i < 40; i++)
+            {
+                float aB = i * 0.37f;
+                float rB = 0.6f + (i % 7) * 1.4f;
+                Vector3 posB = center + new Vector3(Mathf.Cos(aB) * rB, 0f, Mathf.Sin(aB) * rB);
+                director.SpawnUnit(i % 2 == 0 ? UnitType.Soldier : UnitType.Carrier, Faction.Blue, posB, blueHall);
+
+                float aR = i * 0.41f + 0.2f;
+                float rR = 0.8f + (i % 6) * 1.6f;
+                Vector3 posR = center + new Vector3(Mathf.Cos(aR) * rR, 0f, Mathf.Sin(aR) * rR);
+                director.SpawnUnit(i % 2 == 0 ? UnitType.Soldier : UnitType.Builder, Faction.Red, posR, blueHall);
+            }
+
+            yield return null;
+            director.RebuildUnitSpatialGrid();
+
+            // Verify ComputeSeparationVector and FindNearestEnemySoldier match brute force on every unit
+            for (int i = 0; i < director.Units.Count; i++)
+            {
+                SettlerUnit self = director.Units[i];
+                if (self == null || !self.IsAlive) continue;
+
+                Vector3 brutePush = Vector3.zero;
+                Vector3 myPos = self.transform.position;
+                for (int j = 0; j < director.Units.Count; j++)
+                {
+                    SettlerUnit other = director.Units[j];
+                    if (other == null || other == self || !other.IsAlive) continue;
+                    Vector3 diff = myPos - other.transform.position;
+                    diff.y = 0f;
+                    float sqr = diff.sqrMagnitude;
+                    if (sqr > 0.0001f && sqr < 0.85f)
+                    {
+                        brutePush += diff.normalized * (0.95f - Mathf.Sqrt(sqr));
+                    }
+                }
+
+                Vector3 gridPush = director.ComputeSeparationVector(self);
+                Assert.LessOrEqual(Vector3.Distance(gridPush, brutePush), 1e-4f, $"Separation mismatch on unit {i}");
+
+                if (self.Type == UnitType.Soldier)
+                {
+                    const float radius = 12f;
+                    SettlerUnit bruteEnemy = null;
+                    float bestDist = radius;
+                    for (int j = 0; j < director.Units.Count; j++)
+                    {
+                        SettlerUnit u = director.Units[j];
+                        if (u == null || !u.IsAlive || u.Owner == self.Owner || u.Type != UnitType.Soldier) continue;
+                        if (u.AssignedAssault != null) continue;
+                        float dx = myPos.x - u.transform.position.x;
+                        float dz = myPos.z - u.transform.position.z;
+                        float d = Mathf.Sqrt(dx * dx + dz * dz);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            bruteEnemy = u;
+                        }
+                    }
+
+                    SettlerUnit gridEnemy = director.FindNearestEnemySoldier(self.Owner, myPos, radius, true);
+                    if (bruteEnemy == null)
+                    {
+                        Assert.IsNull(gridEnemy);
+                    }
+                    else
+                    {
+                        Assert.IsNotNull(gridEnemy);
+                        float gridDist = Vector2.Distance(new Vector2(myPos.x, myPos.z), new Vector2(gridEnemy.transform.position.x, gridEnemy.transform.position.z));
+                        Assert.AreEqual(bestDist, gridDist, 1e-4f, $"Nearest enemy distance mismatch on unit {i}");
+                    }
+                }
+            }
         }
 
         private static SettlerUnit FindScout(SettlementDirector director, Faction faction)

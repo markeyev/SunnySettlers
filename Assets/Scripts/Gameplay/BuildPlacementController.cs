@@ -41,6 +41,10 @@ namespace SunnySettlers.Gameplay
         private Plane _groundPlane = new Plane(Vector3.up, Vector3.zero);
         private int _selectedFrame = -1;
         private Vector2? _pointerOverride;
+        private Vector2 _lastHoverScreenPos;
+        private float _lastHoverEvalTime = -99f;
+        private Vector2? _lastPointerOverride;
+        private bool _hoverCacheValid;
         private readonly RaycastHit[] _hoverHitBuffer = new RaycastHit[16];
         private PointerEventData _uiPointerData;
         private readonly System.Collections.Generic.List<RaycastResult> _uiRaycastResults = new System.Collections.Generic.List<RaycastResult>(8);
@@ -91,7 +95,11 @@ namespace SunnySettlers.Gameplay
 
         public void SelectBuilding(BuildingType? type)
         {
-            if (type.HasValue) SetDemolishMode(false);
+            if (type.HasValue)
+            {
+                SetDemolishMode(false);
+                _hoverCacheValid = false;
+            }
             SelectedType = type;
             _selectedFrame = Time.frameCount;
             ClearPreview();
@@ -142,6 +150,7 @@ namespace SunnySettlers.Gameplay
             {
                 SelectedType = null;
                 ClearPreview();
+                _hoverCacheValid = false;
             }
             IsDemolishMode = enabled;
             _selectedFrame = Time.frameCount;
@@ -197,6 +206,7 @@ namespace SunnySettlers.Gameplay
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
                 ClearWorldInspect();
+                _hoverCacheValid = false;
                 return;
             }
 
@@ -206,6 +216,7 @@ namespace SunnySettlers.Gameplay
             if (_director == null || (mouse == null && !_pointerOverride.HasValue))
             {
                 ClearWorldInspect();
+                _hoverCacheValid = false;
                 return;
             }
 
@@ -213,6 +224,7 @@ namespace SunnySettlers.Gameplay
             if (_cam == null)
             {
                 ClearWorldInspect();
+                _hoverCacheValid = false;
                 return;
             }
 
@@ -222,11 +234,24 @@ namespace SunnySettlers.Gameplay
             {
                 if (_demolishRing != null) _demolishRing.SetActive(false);
                 HoverStatusText = "";
-                UpdateWorldHoverInspect(screenPos);
+                InspectScreenPos = screenPos;
+
+                bool pointerMoved = (screenPos - _lastHoverScreenPos).sqrMagnitude > 4f;
+                bool overrideChanged = _pointerOverride != _lastPointerOverride;
+                bool intervalElapsed = (Time.unscaledTime - _lastHoverEvalTime) >= 0.1f;
+                if (!_hoverCacheValid || overrideChanged || pointerMoved || intervalElapsed)
+                {
+                    _lastHoverScreenPos = screenPos;
+                    _lastHoverEvalTime = Time.unscaledTime;
+                    _lastPointerOverride = _pointerOverride;
+                    _hoverCacheValid = true;
+                    UpdateWorldHoverInspect(screenPos);
+                }
                 return;
             }
 
             ClearWorldInspect();
+            _hoverCacheValid = false;
 
             if ((mouse != null && mouse.rightButton.wasPressedThisFrame) || (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame))
             {
@@ -336,11 +361,11 @@ namespace SunnySettlers.Gameplay
                 if (hoveredBuilding == null && _director.World != null)
                 {
                     float bestStoneProx = float.MaxValue;
-                    var nodes = _director.World.ResourceNodes;
-                    for (int i = 0; i < nodes.Count; i++)
+                    var stones = _director.World.StoneNodes;
+                    for (int i = 0; i < stones.Count; i++)
                     {
-                        World.ResourceNode rn = nodes[i];
-                        if (rn == null || rn.Type != ResourceType.Stone) continue;
+                        World.ResourceNode rn = stones[i];
+                        if (rn == null) continue;
                         float d = PlanarDist(hitPos, rn.transform.position);
                         if (d <= 1.65f && d < bestStoneProx)
                         {
@@ -689,7 +714,7 @@ namespace SunnySettlers.Gameplay
             bool validSpot = _director.Territory.IsValidBuildSpot(bType, localFaction, hitPos, _director.Buildings, _director.ActiveAssaults, out bool isAssault, out string reason);
             FactionEconomy localEcon = _director.GetEconomy(localFaction);
             bool canAfford = localEcon != null && localEcon.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost);
-            int availableSoldiers = _director.GetAvailableSoldiers(localFaction).Count;
+            int availableSoldiers = _director.CountAvailableSoldiers(localFaction);
             bool hasSoldiers = !isAssault || availableSoldiers > 0;
 
             HoverIsValid = validSpot && canAfford && hasSoldiers;
