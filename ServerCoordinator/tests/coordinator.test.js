@@ -273,7 +273,7 @@ test('Coordinator enforces minClientVersion (426), sanitizes display names, expo
     port: 0,
     dataPath: file,
     publicHost: '127.0.0.1',
-    minClientVersion: '0.27.1',
+    minClientVersion: expectedMinClientVersion,
     rateLimitPerMinute: 3,
     mockServerMode: true
   });
@@ -283,7 +283,7 @@ test('Coordinator enforces minClientVersion (426), sanitizes display names, expo
 
   try {
     const health = await fetch(`${baseUrl}/health`).then((r) => r.json());
-    assert.equal(health.minClientVersion, '0.27.1');
+    assert.equal(health.minClientVersion, expectedMinClientVersion);
     assert.equal(health.serverVersion, expectedServerVersion);
     assert.ok(expectedMinClientVersion.length > 0);
 
@@ -291,12 +291,12 @@ test('Coordinator enforces minClientVersion (426), sanitizes display names, expo
     const outdatedRes = await fetch(`${baseUrl}/api/queue/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerId: 'old1', displayName: 'OldClient', queue: 'ranked', clientVersion: '0.26.0' })
+      body: JSON.stringify({ playerId: 'old1', displayName: 'OldClient', queue: 'ranked', clientVersion: '0.28.1' })
     });
     assert.equal(outdatedRes.status, 426);
     const outdatedBody = await outdatedRes.json();
     assert.equal(outdatedBody.code, 'UPDATE_REQUIRED');
-    assert.match(outdatedBody.error, /v0\.27\.1/);
+    assert.ok(outdatedBody.error.includes(`v${expectedMinClientVersion}`));
 
     // 2. Compatible client accepted and displayName control chars/length sanitized
     const okRes = await fetch(`${baseUrl}/api/queue/join`, {
@@ -306,7 +306,7 @@ test('Coordinator enforces minClientVersion (426), sanitizes display names, expo
         playerId: 'ok1',
         displayName: "  King\n\tArthurOfCamelotTheGreat  ",
         queue: 'casual',
-        clientVersion: '0.27.1'
+        clientVersion: expectedMinClientVersion
       })
     });
     assert.equal(okRes.status, 200);
@@ -317,14 +317,14 @@ test('Coordinator enforces minClientVersion (426), sanitizes display names, expo
     const res3 = await fetch(`${baseUrl}/api/queue/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerId: 'ok2', displayName: 'Two', queue: 'casual', clientVersion: '0.28.0' })
+      body: JSON.stringify({ playerId: 'ok2', displayName: 'Two', queue: 'casual', clientVersion: expectedServerVersion })
     });
     assert.equal(res3.status, 200);
 
     const res4 = await fetch(`${baseUrl}/api/queue/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerId: 'ok3', displayName: 'Three', queue: 'casual', clientVersion: '0.28.0' })
+      body: JSON.stringify({ playerId: 'ok3', displayName: 'Three', queue: 'casual', clientVersion: expectedServerVersion })
     });
     assert.equal(res4.status, 429);
     const body4 = await res4.json();

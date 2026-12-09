@@ -190,4 +190,29 @@ namespace SunnySettlers.Networking
             serializer.SerializeValue(ref Flags);
         }
     }
+
+    public struct PvPZoneFenceSnapshot : INetworkSerializable
+    {
+        public byte ZoneX;
+        public byte ZoneY;
+        public byte Owner;
+        public byte Flags; // bit 0 = HasFence, bit 1 = UnderSiege
+        public float CurrentHp;
+        public float MaxHp;
+        public float CooldownRemaining;
+
+        public bool HasFence => (Flags & 1) != 0;
+        public bool UnderSiege => (Flags & 2) != 0;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref ZoneX);
+            serializer.SerializeValue(ref ZoneY);
+            serializer.SerializeValue(ref Owner);
+            serializer.SerializeValue(ref Flags);
+            serializer.SerializeValue(ref CurrentHp);
+            serializer.SerializeValue(ref MaxHp);
+            serializer.SerializeValue(ref CooldownRemaining);
+        }
+    }
 }

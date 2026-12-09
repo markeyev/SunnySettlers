@@ -34,13 +34,13 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 |---|---|---|
 | `[1]` | **Lumber Hut** | Harvests Wood from nearby pine forests |
 | `[2]` | **Stone Quarry** | Mines Stone from nearby rock outcrops |
-| `[3]` | **Farm** | Produces Food in fertile pasture (1 per zone) |
-| `[4]` | **Hunter's Lodge** | Hunts wild deer for Food |
+| `[3]` | **Hunter's Lodge** | Hunts wild deer for Food |
+| `[4]` | **Farm** | Produces Food in fertile pasture (1 per zone) |
 | `[5]` | **Fisherman's Hut** | Fishes riverbanks for Food (1 per zone) |
-| `[6]` | **Barracks** | Trains Settlers into Soldiers (Food + Wood) |
-| `[7]` | **Bakery** | Expands resource Storage Cap |
+| `[6]` | **Barracks** | Independently trains Settlers into Soldiers (Food + Wood) |
+| `[7]` | **Watchtower** | Claims adjacent neutral or enemy zones |
 | `[8]` | **Scout Lodge** | Reveals hidden mist & enemy expansion |
-| `[*]` | **Watchtower** | Claims adjacent neutral or enemy zones |
+| `[9]` | **Zone Fence** | Fortifies owned zone (`8–18W`) with arched gates; slows enemy assaults |
 | `[X]` | **Remove** | Demolishes Houses/Towers (`50% Wood / 100% Stone` refund) |
 
 **Camera Controls**: `WASD` or Arrow keys to pan · Mouse Wheel to zoom · Left-click to place · Right-click or `Esc` to cancel.
@@ -59,18 +59,16 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.28.1
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.28.1
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.0
 ```
 
 ---
 
-## Devlog / Release Notes (`v0.28.1` — Ready to Paste)
+## Devlog / Release Notes (`v0.29.0` — Ready to Paste)
 
-### Sunny Settlers v0.28.1 — WebGL Audio & UI Polish
-- **Fixed WebGL slowed/low-pitched music**: Synthesized looping medieval music and nature ambients now run cleanly at `44100 Hz` in WebGL browsers (previously playing at half speed due to a Web Audio sample-rate mismatch).
-- **WebGL HUD polish**: Moved the HTML **Fullscreen** button below the top bar on the left so it never overlaps the in-game **PAUSE** button.
-- **v0.28.0 Launch Foundations Included**:
-  - **Play Solo vs AI right in your browser** + view live **Ranked Leaderboard** standings.
-  - **Free Desktop Download (Windows & macOS)** for **Online 1v1 Ranked Matchmaking**, **Public Matches**, and **Private Friend Rooms** connected to `https://sunnysettlers.markeyev.ru` (`Server v0.28.0`).
-  - Added a **"HOW TO PLAY"** guide on the Title & Pause screens plus custom diorama app icon.
+### Sunny Settlers v0.29.0 — Zone Protection Fences, Building Collisions & Independent Barracks
+- **Zone Protection (`[9] FENCE`)**: Spend perimeter-scaled Wood (`8–18W`) to enclose any owned zone in a wooden palisade with arched gates. Only your units can pass through the gates; enemy units and enemy Watchtowers are blocked until the fence is breached (`~8×` Barracks build time for a 4-soldier squad, capped so even large armies take `>= 80s`), with a `60s` post-attack rebuild cooldown.
+- **Building Collision Avoidance**: Units now steer smoothly around all completed and constructing buildings instead of walking straight through walls.
+- **Independent Barracks Training**: Each Barracks now trains Soldiers on its own independent `20s` timer without synchronizing to other Barracks, and the cluttered top-bar global meter has been removed (hover your own Barracks for exact progress).
+- **Online PvP & Live Leaderboard Ready**: Live server updated cleanly to **`v0.29.0`** at `https://sunnysettlers.markeyev.ru` (`ServerCoordinator` + Linux Dedicated Server).

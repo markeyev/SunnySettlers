@@ -14,6 +14,7 @@ namespace SunnySettlers.Gameplay
     {
         public BuildingType? SelectedType { get; private set; }
         public bool IsDemolishMode { get; private set; }
+        public bool IsFenceMode { get; private set; }
         public string HoverStatusText { get; private set; } = "";
         public bool HoverIsValid { get; private set; }
         public bool HoverIsAssault { get; private set; }
@@ -26,6 +27,8 @@ namespace SunnySettlers.Gameplay
 
         public System.Func<BuildingType, Vector3, bool> OnCustomPlaceRequest;
         public System.Func<BuildingInstance, bool> OnCustomDemolishRequest;
+        public System.Func<Vector2Int, bool> OnCustomBuildFenceRequest;
+        public System.Func<Vector2Int, bool> OnCustomSiegeFenceRequest;
 
         private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
 
@@ -98,6 +101,7 @@ namespace SunnySettlers.Gameplay
             if (type.HasValue)
             {
                 SetDemolishMode(false);
+                SetFenceMode(false);
                 _hoverCacheValid = false;
             }
             SelectedType = type;
@@ -106,7 +110,7 @@ namespace SunnySettlers.Gameplay
 
             if (!type.HasValue)
             {
-                if (!IsDemolishMode) HoverStatusText = "";
+                if (!IsDemolishMode && !IsFenceMode) HoverStatusText = "";
                 return;
             }
 
@@ -149,6 +153,7 @@ namespace SunnySettlers.Gameplay
             if (enabled)
             {
                 SelectedType = null;
+                SetFenceMode(false);
                 ClearPreview();
                 _hoverCacheValid = false;
             }
@@ -158,9 +163,12 @@ namespace SunnySettlers.Gameplay
             if (!enabled)
             {
                 if (_demolishRing != null) _demolishRing.SetActive(false);
-                HoverStatusText = "";
-                HoverIsValid = false;
-                HoverIsAssault = false;
+                if (!IsFenceMode)
+                {
+                    HoverStatusText = "";
+                    HoverIsValid = false;
+                    HoverIsAssault = false;
+                }
             }
             else
             {
@@ -172,6 +180,38 @@ namespace SunnySettlers.Gameplay
         public void ToggleDemolishMode()
         {
             SetDemolishMode(!IsDemolishMode);
+        }
+
+        public void SetFenceMode(bool enabled)
+        {
+            if (enabled)
+            {
+                SelectedType = null;
+                SetDemolishMode(false);
+                ClearPreview();
+                _hoverCacheValid = false;
+            }
+            IsFenceMode = enabled;
+            _selectedFrame = Time.frameCount;
+
+            if (!enabled)
+            {
+                if (!IsDemolishMode)
+                {
+                    HoverStatusText = "";
+                    HoverIsValid = false;
+                    HoverIsAssault = false;
+                }
+            }
+            else
+            {
+                HoverStatusText = "FENCE MODE: Click your zone to fortify (8-18W) or enemy fence to breach (Esc exits)";
+            }
+        }
+
+        public void ToggleFenceMode()
+        {
+            SetFenceMode(!IsFenceMode);
         }
 
         private void EnsureDemolishRing()
@@ -233,7 +273,7 @@ namespace SunnySettlers.Gameplay
 
             Vector2 screenPos = _pointerOverride ?? mouse.position.ReadValue();
 
-            if (!SelectedType.HasValue && !IsDemolishMode)
+            if (!SelectedType.HasValue && !IsDemolishMode && !IsFenceMode)
             {
                 if (_demolishRing != null) _demolishRing.SetActive(false);
                 HoverStatusText = "";
@@ -250,6 +290,13 @@ namespace SunnySettlers.Gameplay
                     _hoverCacheValid = true;
                     UpdateWorldHoverInspect(screenPos);
                 }
+
+                // Direct click on an explored enemy fenced zone (when idle) dispatches Soldiers to breach it
+                bool idleClickLeft = mouse != null && mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
+                if (idleClickLeft && (EventSystem.current == null || !IsScreenPosOverUI(screenPos)))
+                {
+                    TryIdleClickEnemyFence(screenPos);
+                }
                 return;
             }
 
@@ -260,6 +307,7 @@ namespace SunnySettlers.Gameplay
             {
                 SelectBuilding(null);
                 SetDemolishMode(false);
+                SetFenceMode(false);
                 return;
             }
 
@@ -267,7 +315,7 @@ namespace SunnySettlers.Gameplay
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
-                if (!IsDemolishMode) HoverStatusText = "";
+                if (!IsDemolishMode && !IsFenceMode) HoverStatusText = "";
                 return;
             }
 
@@ -275,6 +323,10 @@ namespace SunnySettlers.Gameplay
             if (IsDemolishMode)
             {
                 TryProcessDemolishAt(screenPos, clickLeft);
+            }
+            else if (IsFenceMode)
+            {
+                TryProcessFenceModeAt(screenPos, clickLeft);
             }
             else
             {
@@ -429,16 +481,40 @@ namespace SunnySettlers.Gameplay
             {
                 PopulateFishInspect(hoveredFish);
             }
-            else if (_director.Fog != null && TryRaycastGround(ray, out Vector3 groundPt))
+            else if (TryRaycastGround(ray, out Vector3 groundPt))
             {
                 if (_director.Territory.IsInsidePlayableZones(groundPt))
                 {
                     Vector2Int z = _director.Territory.WorldToZone(groundPt);
-                    if (!_director.Fog.IsZoneExplored(LocalFaction, z))
+                    bool explored = _director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, z);
+                    if (!explored)
                     {
                         InspectTitle = $"Unexplored Territory — Zone ({z.x},{z.y})";
                         InspectDetail = "Build [8] Pathfinder's Lodge so your Pathfinder scouts & opens this zone.";
                         InspectAccent = Palette.FogCloudMid;
+                    }
+                    else if (_director.Fences != null)
+                    {
+                        World.ZoneFenceData fData = _director.Fences.GetFenceData(z);
+                        if (fData != null && fData.HasFence && fData.CurrentHp > 0f)
+                        {
+                            string fOwner = fData.Owner == LocalFaction ? "Friendly" : FactionUtility.GetDisplayName(fData.Owner);
+                            int hp = Mathf.CeilToInt(fData.CurrentHp);
+                            int maxHp = Mathf.CeilToInt(fData.MaxHp);
+                            int pct = Mathf.Clamp(Mathf.RoundToInt(fData.CurrentHp / Mathf.Max(1f, fData.MaxHp) * 100f), 0, 100);
+                            bool isEnemyAdj = fData.Owner != LocalFaction && _director.Territory.IsZoneAdjacentToFaction(z, LocalFaction);
+                            InspectTitle = $"{fOwner} Zone ({z.x},{z.y}) Palisade Fence";
+                            InspectDetail = isEnemyAdj
+                                ? $"HP {hp}/{maxHp} ({pct}%) · Click zone or [9] FENCE to breach ({_director.CountAvailableSoldiers(LocalFaction)} ready)"
+                                : $"HP {hp}/{maxHp} ({pct}%) · Arched gates let owner units pass";
+                            InspectAccent = fData.Owner == Faction.Blue ? Palette.TeamBlueLight : Palette.TeamRedLight;
+                        }
+                        else if (fData != null && fData.CooldownRemaining > 0.05f && _director.Territory.GetZoneOwner(z) == LocalFaction)
+                        {
+                            InspectTitle = $"Zone ({z.x},{z.y}) — Fence Cooldown";
+                            InspectDetail = $"Rebuild cooldown: {Mathf.CeilToInt(fData.CooldownRemaining)}s remaining after attack";
+                            InspectAccent = Palette.AccentGold;
+                        }
                     }
                 }
             }
@@ -792,6 +868,157 @@ namespace SunnySettlers.Gameplay
             return false;
         }
 
+        private bool TryIdleClickEnemyFence(Vector2 screenPos)
+        {
+            if (_director == null || _director.Fences == null || _director.Territory == null || _cam == null) return false;
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            if (!TryRaycastGround(ray, out Vector3 hitPos) || !_director.Territory.IsInsidePlayableZones(hitPos)) return false;
+
+            Vector2Int zone = _director.Territory.WorldToZone(hitPos);
+            if (!_director.Fences.HasFence(zone)) return false;
+            World.ZoneFenceData fence = _director.Fences.GetFenceData(zone);
+            if (fence == null || fence.Owner == LocalFaction || fence.Owner == Faction.None) return false;
+            if (_director.Fog != null && !_director.Fog.IsZoneExplored(LocalFaction, zone)) return false;
+            if (!_director.Territory.IsZoneAdjacentToFaction(zone, LocalFaction)) return false;
+
+            // Avoid hijacking clicks directly onto a building collider
+            int hitCount = Physics.RaycastNonAlloc(ray, _hoverHitBuffer, 300f);
+            for (int i = 0; i < hitCount; i++)
+            {
+                if (_hoverHitBuffer[i].collider != null && _hoverHitBuffer[i].collider.GetComponentInParent<BuildingInstance>() != null)
+                {
+                    return false;
+                }
+            }
+
+            if (OnCustomSiegeFenceRequest != null)
+            {
+                return OnCustomSiegeFenceRequest(zone);
+            }
+            if (_director.TryStartFenceSiege(LocalFaction, zone, out string msg))
+            {
+                return true;
+            }
+            FloatingFeedback.SpawnText(hitPos + Vector3.up * 1.4f, msg, Palette.AlertCoral, 0.9f);
+            return false;
+        }
+
+        public bool TryProcessFenceModeAt(Vector2 screenPos, bool clickLeft)
+        {
+            if (!IsFenceMode || _director == null || _director.Fences == null || _director.Territory == null) return false;
+            if (_cam == null) _cam = Camera.main;
+            if (_cam == null) return false;
+
+            if (EventSystem.current != null && IsScreenPosOverUI(screenPos))
+            {
+                HoverStatusText = "";
+                return false;
+            }
+
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            if (!TryRaycastGround(ray, out Vector3 hitPos) || !_director.Territory.IsInsidePlayableZones(hitPos))
+            {
+                HoverIsValid = false;
+                HoverIsAssault = false;
+                HoverStatusText = "FENCE MODE: Move cursor over an island zone (Esc / Right-click exits)";
+                return false;
+            }
+
+            Faction localFaction = LocalFaction;
+            Vector2Int zone = _director.Territory.WorldToZone(hitPos);
+            if (_director.Fog != null && !_director.Fog.IsZoneExplored(localFaction, zone))
+            {
+                HoverIsValid = false;
+                HoverIsAssault = false;
+                HoverStatusText = $"Zone ({zone.x},{zone.y}) is unexplored — scout it first!";
+                return false;
+            }
+
+            Faction zoneOwner = _director.Territory.GetZoneOwner(zone);
+            int woodCost = _director.Fences.GetZoneFenceWoodCost(zone);
+            FactionEconomy econ = _director.GetEconomy(localFaction);
+
+            if (zoneOwner == localFaction)
+            {
+                string reason = "";
+                bool underFenceSiege = _director.HasActiveFenceSiegeInZone(zone);
+                bool canBuild = !underFenceSiege
+                    && _director.Fences.CanBuildFence(zone, localFaction, _director.ActiveAssaults, out reason);
+                if (underFenceSiege)
+                {
+                    reason = $"Cannot fence Zone ({zone.x},{zone.y}) during an active siege!";
+                }
+                bool afford = econ != null && econ.CanAfford(woodCost, 0, 0);
+                HoverIsAssault = false;
+                HoverIsValid = canBuild && afford;
+
+                if (!canBuild) HoverStatusText = reason;
+                else if (!afford) HoverStatusText = $"Need {woodCost} Wood to build Zone ({zone.x},{zone.y}) Fence!";
+                else HoverStatusText = $"Click to fence Zone ({zone.x},{zone.y}) (-{woodCost}W) · Arched gates let your units pass";
+
+                if (clickLeft)
+                {
+                    if (OnCustomBuildFenceRequest != null)
+                    {
+                        if (OnCustomBuildFenceRequest(zone))
+                        {
+                            SetFenceMode(false);
+                            return true;
+                        }
+                        return false;
+                    }
+                    if (_director.TryBuildZoneFence(localFaction, zone, out string msg))
+                    {
+                        SetFenceMode(false);
+                        return true;
+                    }
+                    FloatingFeedback.SpawnText(hitPos + Vector3.up * 1.4f, msg, Palette.AlertCoral, 0.9f);
+                }
+                return false;
+            }
+
+            if (zoneOwner != Faction.None && _director.Fences.HasFence(zone))
+            {
+                bool adjacent = _director.Territory.IsZoneAdjacentToFaction(zone, localFaction);
+                int avail = _director.CountAvailableSoldiers(localFaction);
+                World.ZoneFenceData fData = _director.Fences.GetFenceData(zone);
+                int pct = fData != null ? Mathf.Clamp(Mathf.RoundToInt(fData.CurrentHp / Mathf.Max(1f, fData.MaxHp) * 100f), 0, 100) : 100;
+
+                HoverIsAssault = adjacent && avail > 0;
+                HoverIsValid = HoverIsAssault;
+                if (!adjacent) HoverStatusText = $"Zone ({zone.x},{zone.y}) must border your territory to siege its fence!";
+                else if (avail <= 0) HoverStatusText = "Need at least 1 idle Soldier to breach the enemy fence!";
+                else HoverStatusText = $"ATTACK FENCE Zone ({zone.x},{zone.y}) ({pct}% HP)! Send {avail} Soldiers to breach";
+
+                if (clickLeft)
+                {
+                    if (OnCustomSiegeFenceRequest != null)
+                    {
+                        if (OnCustomSiegeFenceRequest(zone))
+                        {
+                            SetFenceMode(false);
+                            return true;
+                        }
+                        return false;
+                    }
+                    if (_director.TryStartFenceSiege(localFaction, zone, out string msg))
+                    {
+                        SetFenceMode(false);
+                        return true;
+                    }
+                    FloatingFeedback.SpawnText(hitPos + Vector3.up * 1.4f, msg, Palette.AlertCoral, 0.9f);
+                }
+                return false;
+            }
+
+            HoverIsValid = false;
+            HoverIsAssault = false;
+            HoverStatusText = zoneOwner == Faction.None
+                ? $"Claim Zone ({zone.x},{zone.y}) with [7] Watchtower first before fencing!"
+                : $"Enemy Zone ({zone.x},{zone.y}) has no fence — attack with [7] Watchtower!";
+            return false;
+        }
+
         private bool IsScreenPosOverUI(Vector2 screenPos)
         {
             var es = EventSystem.current;
@@ -815,6 +1042,7 @@ namespace SunnySettlers.Gameplay
             else if (kb.digit6Key.wasPressedThisFrame) ToggleBuild(BuildingType.Barracks);
             else if (kb.digit7Key.wasPressedThisFrame) ToggleBuild(BuildingType.DefenseTower);
             else if (kb.digit8Key.wasPressedThisFrame) ToggleBuild(BuildingType.PathfinderLodge);
+            else if (kb.digit9Key.wasPressedThisFrame) ToggleFenceMode();
             else if (kb.xKey.wasPressedThisFrame || kb.deleteKey.wasPressedThisFrame) ToggleDemolishMode();
         }
 

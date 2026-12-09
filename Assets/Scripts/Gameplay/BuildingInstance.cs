@@ -260,16 +260,23 @@ namespace SunnySettlers.Gameplay
 
         public bool TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers)
         {
+            return TickBarracksTraining(dt, economy, currentSoldiers, 0);
+        }
+
+        public bool TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers, int otherActiveTrainingCount)
+        {
             if (Type != BuildingType.Barracks || State != BuildingState.Complete || IsDestroyed) return false;
-            if (currentSoldiers >= GameConfig.GetMaxSoldiers(Owner))
-            {
-                IsTrainingSoldier = false;
-                return false;
-            }
+
+            int maxSoldiers = GameConfig.GetMaxSoldiers(Owner);
+            float trainDuration = GameConfig.GetSoldierTrainDuration(Owner);
 
             if (!IsTrainingSoldier)
             {
-                if (economy.TryConsumeImmediate(GameConfig.SoldierTrainWoodCost, 0, GameConfig.SoldierTrainFoodCost))
+                if (currentSoldiers + Mathf.Max(0, otherActiveTrainingCount) >= maxSoldiers)
+                {
+                    return false;
+                }
+                if (economy != null && economy.TryConsumeImmediate(GameConfig.SoldierTrainWoodCost, 0, GameConfig.SoldierTrainFoodCost))
                 {
                     IsTrainingSoldier = true;
                     TrainTimer = 0f;
@@ -277,9 +284,14 @@ namespace SunnySettlers.Gameplay
                 return false;
             }
 
-            TrainTimer += dt;
-            if (TrainTimer >= GameConfig.GetSoldierTrainDuration(Owner))
+            TrainTimer = Mathf.Min(trainDuration, TrainTimer + dt);
+            if (TrainTimer >= trainDuration)
             {
+                if (currentSoldiers >= maxSoldiers)
+                {
+                    // Hold ready soldier at completion without losing spent resources until army cap opens
+                    return false;
+                }
                 IsTrainingSoldier = false;
                 TrainTimer = 0f;
                 return true;

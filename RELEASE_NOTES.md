@@ -1,5 +1,29 @@
 # Sunny Settlers — Release Notes
 
+## v0.29.0 (2026-12-09)
+### Client (`v0.29.0`)
+- **Zone Protection — Wooden Fence with Arched Gates (`ZoneFenceSystem.cs`, `TerritorySystem.cs`, `BuildPlacementController.cs`, `GameShellUI.cs`)**:
+  - Added the **`[9] FENCE`** dock tool to fortify any owned zone with an instant perimeter palisade (`8–18 Wood`, scaled by Voronoi zone perimeter) featuring automatic dry-land **arched gates**.
+  - Only the owning faction's units can traverse a fenced zone, and only through its gates (with segment & gate clearance collision preventing units from walking through fence planks); all enemy units are blocked from the fenced perimeter.
+  - Fences block enemy **`[7] Watchtower`** placement until breached. Fences have `8900 HP` and an attack-rate cap (`111.25 DPS` max, taking `~160s` / `8×` cycles for 4 soldiers and at least `80s` / `4×` cycles even for large squads). Enemy attacks start/refresh a `60s` (`3×` cycle) rebuild cooldown persisting after fence destruction.
+  - Clicking an explored adjacent enemy fenced zone (either via **`[9] FENCE`** or idle left-click) dispatches available Soldiers to breach the palisade; idle defenders sally to defend besieged fences and towers engage besiegers in range.
+- **Building Footprint Collision Avoidance (`SettlerUnit.cs`, `SettlementDirector.cs`, `GameConfig.cs`)**:
+  - Settlers now smoothly steer around (`ComputeBuildingAvoidDirection`) and never walk through completed or under-construction building footprints (`GetBuildingCollisionRadius`), while keeping work corners and front entries unobstructed and rejecting wander points inside buildings or enemy fences.
+- **Independent Per-Barracks Soldier Training & Cleaner Top HUD (`BuildingInstance.cs`, `SettlementDirector.cs`, `GameShellUI.cs`)**:
+  - Every completed Barracks tracks its own independent `20s` Soldier training timer with upfront army-cap slot reservation (no synchronized cycle resets or wasted `2W+4F` when cap slots fill).
+  - Removed the global training status bar under `ARMY` in the top HUD bar; per-Barracks training percentages remain on world hover for your own Barracks only.
+- **AI Fortification & Siege Integration (`EnemyAIStrategy.cs`, `EnemyAIController.cs`)**:
+  - Added `AIActionKind.BuildZoneFence` so AI fortifies threatened home/frontier zones and dispatches Soldiers to breach enemy fences before attempting Watchtower assaults.
+- **Online PvP Fence Sync (`PvPNetworkTypes.cs`, `PvPNetworkController.cs`)**:
+  - Added `RequestBuildZoneFenceRpc`, `RequestSiegeZoneFenceRpc`, and `SyncZoneFencesRpc` (`PvPZoneFenceSnapshot`) replication across dedicated matches and live E2E.
+- **Automated Verification**:
+  - Verified **40/40** EditMode tests (`ZoneFenceAndCollisionTests`, `EnemyAIStrategyTests`), **29/29** PlayMode tests (`ZoneFence_*`, `BuildingCollision_*`, `IndependentBarracks_*`, `AI_Fortifies*`, `PathfinderScouting*`), live 3-process Ranked E2E (`e2e-live.js`), and live Chromium WebGL verification (`[9] FENCE` 10-card dock, top HUD cleanup, zero console errors).
+
+### Server (`v0.29.0`) — Hosted Only (No GitHub Release Binary)
+- **Live Dedicated Server & Coordinator Update (`SunnySettlers v0.29.0`, `ServerCoordinator v0.29.0`)**:
+  - Deployed authoritative v0.29.0 simulation (Zone Fences, Building Collision, Independent Barracks training, Fence RPCs) and updated `ServerCoordinator/version.json` to `serverVersion: "0.29.0"`, `minClientVersion: "0.29.0"` on `https://sunnysettlers.markeyev.ru` (`35.238.83.2`).
+  - Verified **5/5** coordinator Node tests (`coordinator.test.js`), live HTTPS `/health`, and live Dedicated Server binary smoke execution.
+
 ## v0.28.1 (2026-12-08)
 ### Client (`v0.28.1`)
 - **WebGL Audio Rate Fix (`MedievalMusicSynthesizer.cs`, `ProceduralSfxSynthesizer.cs`)**:

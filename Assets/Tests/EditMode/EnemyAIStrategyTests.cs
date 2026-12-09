@@ -170,5 +170,29 @@ namespace SunnySettlers.Tests.EditMode
             Assert.Greater(raiderBarracks, raiderQuarry, "VanguardRaider should favor Barracks over 2nd Quarry");
             Assert.Greater(stoneQuarry, fortifierBarracks, "StoneFortifier should favor 2nd Quarry when Stone is low");
         }
+
+        [Test]
+        public void DefenseFenceScoring_PrioritizesFortifyingThreatenedUnfencedHome()
+        {
+            var threatenedHome = new DomesticDecisionInput
+            {
+                OwnedZones = 2,
+                Woodcutters = 1,
+                HasHomeWoodcutter = true,
+                CurrentWood = 12,
+                CurrentStone = 2,
+                CurrentFood = 4,
+                CanFenceThreatenedZone = true,
+                HasUnfencedHomeUnderThreat = true
+            };
+
+            float fenceScore = EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildZoneFence, threatenedHome, AIPersonality.Balanced);
+            float quarryScore = EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildStoneQuarry, threatenedHome, AIPersonality.Balanced);
+            Assert.Greater(fenceScore, quarryScore, "Threatened unfenced home zone must prioritize Zone Fence protection");
+
+            var noFenceCandidate = threatenedHome;
+            noFenceCandidate.CanFenceThreatenedZone = false;
+            Assert.Less(EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildZoneFence, noFenceCandidate, AIPersonality.Balanced), -500f);
+        }
     }
 }

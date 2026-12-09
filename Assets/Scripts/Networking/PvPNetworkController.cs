@@ -73,8 +73,10 @@ namespace SunnySettlers.Networking
         private float _unitSyncTimer;
         private float _buildingSyncTimer;
         private float _resourceSyncTimer;
+        private float _fenceSyncTimer;
         private float _dedicatedWaitTimer;
         private bool _buildingsDirty;
+        private bool _fencesDirty;
         private bool _hostMatchStarted;
         private bool _hostMatchEnded;
         private bool _resultReported;
@@ -114,20 +116,24 @@ namespace SunnySettlers.Networking
         private readonly HashSet<int> _buildingChunkSeenIds = new HashSet<int>();
         private readonly List<PvPBuildingSnapshot> _buildingSnapBuffer = new List<PvPBuildingSnapshot>(32);
         private readonly List<PvPUnitSnapshot> _unitSnapBuffer = new List<PvPUnitSnapshot>(96);
+        private readonly List<PvPZoneFenceSnapshot> _fenceSnapBuffer = new List<PvPZoneFenceSnapshot>(25);
         private PvPBuildingSnapshot[] _buildingSnapArray = Array.Empty<PvPBuildingSnapshot>();
         private PvPBuildingSnapshot[] _buildingChunkArray = Array.Empty<PvPBuildingSnapshot>();
         private PvPUnitSnapshot[] _unitChunkArray = Array.Empty<PvPUnitSnapshot>();
+        private PvPZoneFenceSnapshot[] _fenceSnapArray = Array.Empty<PvPZoneFenceSnapshot>();
         private byte[] _resourceAmountBuffer = Array.Empty<byte>();
         private PvPWildlifeSnapshot[] _wildlifeSnapBuffer = Array.Empty<PvPWildlifeSnapshot>();
 
         private uint _unitSnapSeq;
         private uint _buildingSnapSeq;
         private uint _resourceSnapSeq;
+        private uint _fenceSnapSeq;
         private uint _lastUnitSnapSeq;
         private uint _unitChunkMask;
         private uint _lastBuildingSnapSeq;
         private uint _buildingChunkMask;
         private uint _lastResourceSnapSeq;
+        private uint _lastFenceSnapSeq;
         private float _lastServerPacketRealtime = -1f;
 
         public float SecondsSinceLastServerSnapshot =>
@@ -141,8 +147,10 @@ namespace SunnySettlers.Networking
             _unitSyncTimer = 0f;
             _buildingSyncTimer = 0f;
             _resourceSyncTimer = 0f;
+            _fenceSyncTimer = 0f;
             _dedicatedWaitTimer = 0f;
             _buildingsDirty = false;
+            _fencesDirty = false;
             _hostMatchStarted = false;
             _hostMatchEnded = false;
             _resultReported = false;
@@ -154,11 +162,13 @@ namespace SunnySettlers.Networking
             _unitSnapSeq = 0;
             _buildingSnapSeq = 0;
             _resourceSnapSeq = 0;
+            _fenceSnapSeq = 0;
             _lastUnitSnapSeq = 0;
             _unitChunkMask = 0;
             _lastBuildingSnapSeq = 0;
             _buildingChunkMask = 0;
             _lastResourceSnapSeq = 0;
+            _lastFenceSnapSeq = 0;
             _lastServerPacketRealtime = -1f;
 
             if (IsServer)
@@ -316,10 +326,12 @@ namespace SunnySettlers.Networking
             else
             {
                 _buildingsDirty = true;
+                _fencesDirty = true;
                 PushEconomyAndFogState();
                 PushBuildingsSnapshot(reliable: true);
                 PushUnitsSnapshot();
                 PushResourcesAndWildlifeSnapshot();
+                PushZoneFencesSnapshot();
             }
         }
 
@@ -373,10 +385,12 @@ namespace SunnySettlers.Networking
             else if (_hostMatchStarted)
             {
                 _buildingsDirty = true;
+                _fencesDirty = true;
                 PushEconomyAndFogState();
                 PushBuildingsSnapshot(reliable: true);
                 PushUnitsSnapshot();
                 PushResourcesAndWildlifeSnapshot();
+                PushZoneFencesSnapshot();
             }
         }
 
@@ -471,6 +485,7 @@ namespace SunnySettlers.Networking
             PushBuildingsSnapshot(reliable: true);
             PushUnitsSnapshot();
             PushResourcesAndWildlifeSnapshot();
+            PushZoneFencesSnapshot();
         }
 
         private void BindPlacementHooks()
@@ -487,6 +502,16 @@ namespace SunnySettlers.Networking
             {
                 if (b == null || b.IsDestroyed) return false;
                 RequestDemolishBuildingRpc(b.NetworkId);
+                return true;
+            };
+            placement.OnCustomBuildFenceRequest = z =>
+            {
+                RequestBuildZoneFenceRpc((byte)z.x, (byte)z.y);
+                return true;
+            };
+            placement.OnCustomSiegeFenceRequest = z =>
+            {
+                RequestSiegeZoneFenceRpc((byte)z.x, (byte)z.y);
                 return true;
             };
         }
@@ -699,6 +724,60 @@ namespace SunnySettlers.Networking
         }
 
         [Rpc(SendTo.Server)]
+        public void RequestBuildZoneFenceRpc(byte zoneX, byte zoneY, RpcParams rpcParams = default)
+        {
+            if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
+
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            Faction senderFaction = ResolveSenderFaction(senderId);
+            if (senderFaction == Faction.None) return;
+
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null) return;
+
+            var zone = new Vector2Int(zoneX, zoneY);
+            bool ok = director.TryBuildZoneFence(senderFaction, zone, out string feedback);
+            if (ok)
+            {
+                _fencesDirty = true;
+                PushEconomyAndFogState();
+                PushZoneFencesSnapshot();
+            }
+
+            if (ShouldSendFeedbackToSender(senderId))
+            {
+                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(senderId, RpcTargetUse.Temp));
+            }
+        }
+
+        [Rpc(SendTo.Server)]
+        public void RequestSiegeZoneFenceRpc(byte zoneX, byte zoneY, RpcParams rpcParams = default)
+        {
+            if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
+
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            Faction senderFaction = ResolveSenderFaction(senderId);
+            if (senderFaction == Faction.None) return;
+
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null) return;
+
+            var zone = new Vector2Int(zoneX, zoneY);
+            bool ok = director.TryStartFenceSiege(senderFaction, zone, out string feedback);
+            if (ok)
+            {
+                _fencesDirty = true;
+                PushEconomyAndFogState();
+                PushZoneFencesSnapshot();
+            }
+
+            if (ShouldSendFeedbackToSender(senderId))
+            {
+                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(senderId, RpcTargetUse.Temp));
+            }
+        }
+
+        [Rpc(SendTo.Server)]
         public void RequestDemolishBuildingRpc(int buildingNetworkId, RpcParams rpcParams = default)
         {
             if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
@@ -843,6 +922,54 @@ namespace SunnySettlers.Networking
                 _resourceSyncTimer = 0f;
                 PushResourcesAndWildlifeSnapshot();
             }
+
+            _fenceSyncTimer += dt;
+            if (_fencesDirty || _fenceSyncTimer >= 0.5f)
+            {
+                _fenceSyncTimer = 0f;
+                _fencesDirty = false;
+                PushZoneFencesSnapshot();
+            }
+        }
+
+        private void PushZoneFencesSnapshot()
+        {
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null || director.Fences == null) return;
+
+            uint seq = ++_fenceSnapSeq;
+            _fenceSnapBuffer.Clear();
+            IReadOnlyList<ZoneFenceData> all = director.Fences.AllFences;
+            for (int i = 0; i < all.Count; i++)
+            {
+                ZoneFenceData f = all[i];
+                if (f == null) continue;
+                if (!f.HasFence && f.CooldownRemaining <= 0.05f) continue;
+                byte flags = (byte)((f.HasFence ? 1 : 0) | (f.UnderSiege ? 2 : 0));
+                _fenceSnapBuffer.Add(new PvPZoneFenceSnapshot
+                {
+                    ZoneX = (byte)f.Zone.x,
+                    ZoneY = (byte)f.Zone.y,
+                    Owner = (byte)f.Owner,
+                    Flags = flags,
+                    CurrentHp = f.CurrentHp,
+                    MaxHp = f.MaxHp,
+                    CooldownRemaining = f.CooldownRemaining
+                });
+            }
+
+            if (_fenceSnapArray.Length != _fenceSnapBuffer.Count)
+            {
+                _fenceSnapArray = _fenceSnapBuffer.Count == 0
+                    ? Array.Empty<PvPZoneFenceSnapshot>()
+                    : new PvPZoneFenceSnapshot[_fenceSnapBuffer.Count];
+            }
+            if (_fenceSnapBuffer.Count > 0)
+            {
+                _fenceSnapBuffer.CopyTo(_fenceSnapArray);
+            }
+
+            SyncZoneFencesRpc(seq, _fenceSnapArray);
         }
 
         private void PushEconomyAndFogState()
@@ -1520,6 +1647,49 @@ namespace SunnySettlers.Networking
                     }
                 }
             }
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void SyncZoneFencesRpc(uint seq, PvPZoneFenceSnapshot[] snapshots)
+        {
+            if (!_clientWorldInitialized) return;
+            if (seq < _lastFenceSnapSeq) return;
+
+            _lastServerPacketRealtime = Time.realtimeSinceStartup;
+            _lastFenceSnapSeq = seq;
+
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null || director.Fences == null) return;
+
+            var seen = new HashSet<Vector2Int>();
+            if (snapshots != null)
+            {
+                for (int i = 0; i < snapshots.Length; i++)
+                {
+                    PvPZoneFenceSnapshot s = snapshots[i];
+                    var z = new Vector2Int(s.ZoneX, s.ZoneY);
+                    seen.Add(z);
+                    director.Fences.ApplyNetworkSnapshot(
+                        z,
+                        (Faction)s.Owner,
+                        s.HasFence,
+                        s.UnderSiege,
+                        s.CurrentHp,
+                        s.MaxHp,
+                        s.CooldownRemaining);
+                }
+            }
+
+            IReadOnlyList<ZoneFenceData> all = director.Fences.AllFences;
+            for (int i = 0; i < all.Count; i++)
+            {
+                ZoneFenceData f = all[i];
+                if (f != null && !seen.Contains(f.Zone) && (f.HasFence || f.CooldownRemaining > 0f))
+                {
+                    director.Fences.ApplyNetworkSnapshot(f.Zone, Faction.None, false, false, 0f, f.MaxHp, 0f);
+                }
+            }
+            director.Fences.RefreshFogVisibility();
         }
     }
 }

@@ -1,0 +1,265 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using SunnySettlers.Core;
+using SunnySettlers.Gameplay;
+using SunnySettlers.Networking;
+using SunnySettlers.World;
+using UnityEngine;
+
+namespace SunnySettlers.Tests.EditMode
+{
+    public class ZoneFenceAndCollisionTests
+    {
+        [Test]
+        public void FenceWoodCost_ScalesWithPerimeterAndClampsToRange()
+        {
+            int small = GameConfig.ComputeZoneFenceWoodCost(60f);
+            int medium = GameConfig.ComputeZoneFenceWoodCost(100f);
+            int large = GameConfig.ComputeZoneFenceWoodCost(160f);
+
+            Assert.AreEqual(8, small);
+            Assert.Greater(medium, small);
+            Assert.GreaterOrEqual(large, medium);
+            Assert.AreEqual(18, large);
+
+            int extremeLow = GameConfig.ComputeZoneFenceWoodCost(10f);
+            int extremeHigh = GameConfig.ComputeZoneFenceWoodCost(400f);
+            Assert.GreaterOrEqual(extremeLow, 8);
+            Assert.LessOrEqual(extremeHigh, 18);
+        }
+
+        [Test]
+        public void FenceMaxHpAndDpsCap_Enforces4To8CycleBreachWindow()
+        {
+            Assert.AreEqual(60f, GameConfig.ZoneFenceRebuildCooldownSeconds, 0.01f);
+            Assert.AreEqual(8900f, GameConfig.ZoneFenceMaxHp, 0.1f);
+
+            float maxDps = GameConfig.GetMaxEffectiveFenceDps();
+            float minBreachSeconds = GameConfig.ZoneFenceMaxHp / maxDps;
+            Assert.GreaterOrEqual(minBreachSeconds, 79.9f, "Even large squads must take at least 4 train cycles (80s)");
+            Assert.LessOrEqual(minBreachSeconds, 80.1f);
+
+            // 4 average soldiers (~16 dmg / 1.15s each = ~55.65 DPS) -> ~160s = 8 cycles
+            float fourSoldiersDps = 4f * ((GameConfig.SoldierMinDamage + GameConfig.SoldierMaxDamage) * 0.5f) / GameConfig.SoldierAttackCooldown;
+            float fourBreachSec = GameConfig.ZoneFenceMaxHp / fourSoldiersDps;
+            Assert.GreaterOrEqual(fourBreachSec, 150f);
+            Assert.LessOrEqual(fourBreachSec, 170f);
+        }
+
+        [Test]
+        public void FenceCollision_BlocksEnemyEverywhereAndAllowsOwnerOnlyThroughGates()
+        {
+            var centroid = Vector2.zero;
+            var poly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(-10f, 10f)
+            };
+
+            var gate = new FenceGate
+            {
+                CenterXZ = new Vector2(0f, 10f),
+                OutwardNormalXZ = new Vector2(0f, 1f),
+                TangentXZ = new Vector2(1f, 0f),
+                HalfWidth = GameConfig.ZoneFenceGateHalfWidth,
+                OutsideEntry = new Vector3(0f, 0f, 12.1f),
+                InsideEntry = new Vector3(0f, 0f, 7.9f),
+                NeighborZone = new Vector2Int(0, 1)
+            };
+
+            var solidSegs = new List<FenceSegment>();
+            var allSegs = new List<FenceSegment>();
+            ZoneFenceSystem.BuildZoneFenceGeometry(poly, centroid, new List<FenceGate> { gate }, solidSegs, allSegs);
+
+            var data = new ZoneFenceData
+            {
+                Zone = Vector2Int.zero,
+                Owner = Faction.Blue,
+                HasFence = true,
+                CurrentHp = GameConfig.ZoneFenceMaxHp,
+                MaxHp = GameConfig.ZoneFenceMaxHp,
+                CentroidXZ = centroid
+            };
+            data.InsetPolygonXZ.AddRange(poly);
+            data.Gates.Add(gate);
+            data.SolidSegments.AddRange(solidSegs);
+            data.AllSegments.AddRange(allSegs);
+            var fences = new List<ZoneFenceData> { data };
+
+            // 1. Owner passes freely right through the arched gate opening (x=0, z: 12 -> 8)
+            bool ownerThroughGate = ZoneFenceSystem.ResolveFenceCollision(
+                new Vector2(0f, 12f), new Vector2(0f, 8f), Faction.Blue, fences, GameConfig.FenceCollisionClearance, out Vector2 resolvedGate);
+            Assert.IsFalse(ownerThroughGate, "Owner should walk unobstructed through the gate opening");
+            Assert.AreEqual(8f, resolvedGate.y, 0.01f);
+
+            // 2. Owner trying to cross solid palisade segment away from gate (x=6, z: 10.6 -> 9.4) is blocked
+            bool ownerSolid = ZoneFenceSystem.ResolveFenceCollision(
+                new Vector2(6f, 10.6f), new Vector2(6f, 9.4f), Faction.Blue, fences, GameConfig.FenceCollisionClearance, out Vector2 resolvedSolid);
+            Assert.IsTrue(ownerSolid, "Owner must not walk through solid palisade planks");
+            Assert.GreaterOrEqual(resolvedSolid.y, 10.4f);
+
+            // 3. Enemy trying to walk through gate opening (x=0, z: 12 -> 8) MUST still be blocked outside
+            bool enemyGate = ZoneFenceSystem.ResolveFenceCollision(
+                new Vector2(0f, 12f), new Vector2(0f, 8f), Faction.Red, fences, GameConfig.FenceCollisionClearance, out Vector2 resolvedEnemy);
+            Assert.IsTrue(enemyGate, "Enemy must be blocked even through owner gates");
+            Assert.GreaterOrEqual(resolvedEnemy.y, 10.4f);
+        }
+
+        [Test]
+        public void GateWaypoint_RoutesOwnerThroughNearestGateOpening()
+        {
+            var gate = new FenceGate
+            {
+                CenterXZ = new Vector2(0f, 10f),
+                OutwardNormalXZ = new Vector2(0f, 1f),
+                TangentXZ = new Vector2(1f, 0f),
+                HalfWidth = GameConfig.ZoneFenceGateHalfWidth,
+                OutsideEntry = new Vector3(0f, 0f, 12.1f),
+                InsideEntry = new Vector3(0f, 0f, 7.9f),
+                NeighborZone = new Vector2Int(0, 1)
+            };
+
+            var data = new ZoneFenceData
+            {
+                Zone = new Vector2Int(0, 0),
+                Owner = Faction.Blue,
+                HasFence = true,
+                CurrentHp = 100f,
+                MaxHp = 100f
+            };
+            data.Gates.Add(gate);
+
+            bool routed = ZoneFenceSystem.TryFindBestGateWaypointStatic(
+                new Vector3(5f, 0f, 5f),
+                new Vector3(5f, 0f, 20f),
+                Faction.Blue,
+                new Vector2Int(0, 0),
+                new Vector2Int(0, 1),
+                new List<ZoneFenceData> { data },
+                out Vector3 waypoint,
+                out bool insideAperture);
+
+            Assert.IsTrue(routed);
+            Assert.IsFalse(insideAperture);
+            Assert.AreEqual(gate.InsideEntry.x, waypoint.x, 0.05f);
+            Assert.AreEqual(gate.InsideEntry.z, waypoint.z, 0.05f);
+        }
+
+        [Test]
+        public void BuildingCollision_ClampsAndSteersAroundFootprintsWithoutBlockingWorkPoints()
+        {
+            foreach (BuildingType t in System.Enum.GetValues(typeof(BuildingType)))
+            {
+                BuildingSpec spec = GameConfig.GetSpec(t);
+                float colR = GameConfig.GetBuildingCollisionRadius(t);
+                float minWorkCornerDist = spec.FootprintRadius * 1.20f;
+                float frontEntryDist = spec.FootprintRadius + 0.9f;
+                Assert.Less(colR, minWorkCornerDist, $"{t} collision radius must leave builder work corners reachable");
+                Assert.Less(colR, frontEntryDist, $"{t} collision radius must leave front entry point reachable");
+            }
+
+            var obstacles = new List<BuildingObstacle>
+            {
+                new BuildingObstacle
+                {
+                    CenterXZ = new Vector2(10f, 0f),
+                    Radius = GameConfig.GetBuildingCollisionRadius(BuildingType.Barracks)
+                }
+            };
+
+            // Clamping prevents penetrating building center
+            bool clamped = ZoneFenceSystem.ResolveBuildingCollision(
+                new Vector2(6f, 0f),
+                new Vector2(9.2f, 0f),
+                obstacles,
+                out Vector2 resolved);
+            Assert.IsTrue(clamped);
+            Assert.GreaterOrEqual(Vector2.Distance(resolved, obstacles[0].CenterXZ), obstacles[0].Radius);
+
+            // Steering deflects tangentially when straight line intersects building
+            Vector2 avoided = ZoneFenceSystem.ComputeBuildingAvoidDirection(
+                new Vector2(6f, 0.2f),
+                Vector2.right,
+                new Vector2(18f, 0f),
+                obstacles);
+            Assert.Greater(Mathf.Abs(avoided.y), 0.25f, "Steering should curve smoothly around building footprint");
+        }
+
+        [Test]
+        public void IndependentBarracksTraining_StaggeredTimersAndNoCapOvershoot()
+        {
+            var econ = new FactionEconomy(Faction.Blue, 20, 10, 20);
+            var goA = new GameObject("TestBarracksA");
+            var goB = new GameObject("TestBarracksB");
+            try
+            {
+                var bA = goA.AddComponent<BuildingInstance>();
+                var bB = goB.AddComponent<BuildingInstance>();
+                bA.Initialize(BuildingType.Barracks, Faction.Blue, BuildingState.Complete, Vector3.zero);
+                bB.Initialize(BuildingType.Barracks, Faction.Blue, BuildingState.Complete, new Vector3(10f, 0f, 0f));
+
+                int maxSoldiers = GameConfig.GetMaxSoldiers(Faction.Blue);
+                float halfDuration = GameConfig.GetSoldierTrainDuration(Faction.Blue) * 0.5f;
+
+                // Frame 1: Start A and advance half duration (10s) -> only A advances
+                Assert.IsFalse(bA.TickBarracksTraining(0.01f, econ, currentSoldiers: 2, otherActiveTrainingCount: 0));
+                Assert.IsFalse(bA.TickBarracksTraining(halfDuration, econ, currentSoldiers: 2, otherActiveTrainingCount: 0));
+                Assert.IsTrue(bA.IsTrainingSoldier);
+                Assert.IsFalse(bB.IsTrainingSoldier);
+
+                // Start B 10s later -> A finishes after 10s while B is only halfway (staggered!)
+                Assert.IsFalse(bB.TickBarracksTraining(0.01f, econ, currentSoldiers: 2, otherActiveTrainingCount: 1));
+                Assert.IsTrue(bA.TickBarracksTraining(halfDuration + 0.05f, econ, currentSoldiers: 2, otherActiveTrainingCount: 1));
+                Assert.IsFalse(bB.TickBarracksTraining(halfDuration + 0.05f, econ, currentSoldiers: 3, otherActiveTrainingCount: 0));
+                Assert.IsTrue(bB.IsTrainingSoldier);
+                Assert.Greater(bB.TrainTimer, 5f);
+
+                // Now finish B's training cycle first, then simulate 1 slot remaining in army cap (maxSoldiers - 1):
+                // B holds the last slot; a new idle C must NOT reserve resources
+                Assert.IsTrue(bB.TickBarracksTraining(halfDuration + 0.05f, econ, currentSoldiers: 3, otherActiveTrainingCount: 0));
+                Assert.IsFalse(bB.IsTrainingSoldier);
+                var goC = new GameObject("TestBarracksC");
+                var bC = goC.AddComponent<BuildingInstance>();
+                bC.Initialize(BuildingType.Barracks, Faction.Blue, BuildingState.Complete, new Vector3(20f, 0f, 0f));
+
+                bB.TickBarracksTraining(1f, econ, currentSoldiers: maxSoldiers - 1, otherActiveTrainingCount: 0);
+                Assert.IsTrue(bB.IsTrainingSoldier);
+                int woodBeforeC = econ.Wood;
+                int foodBeforeC = econ.Food;
+                bC.TickBarracksTraining(1f, econ, currentSoldiers: maxSoldiers - 1, otherActiveTrainingCount: 1);
+                Assert.IsFalse(bC.IsTrainingSoldier, "Idle Barracks must not start training or burn resources when remaining cap slots are already reserved");
+                Assert.AreEqual(woodBeforeC, econ.Wood);
+                Assert.AreEqual(foodBeforeC, econ.Food);
+                Object.DestroyImmediate(goC);
+            }
+            finally
+            {
+                Object.DestroyImmediate(goA);
+                Object.DestroyImmediate(goB);
+            }
+        }
+
+        [Test]
+        public void PvPZoneFenceSnapshot_FlagsRoundTripCleanly()
+        {
+            var snap = new PvPZoneFenceSnapshot
+            {
+                ZoneX = 2,
+                ZoneY = 3,
+                Owner = (byte)Faction.Blue,
+                Flags = 3,
+                CurrentHp = 4500f,
+                MaxHp = 8900f,
+                CooldownRemaining = 42.5f
+            };
+
+            Assert.IsTrue(snap.HasFence);
+            Assert.IsTrue(snap.UnderSiege);
+            Assert.AreEqual(2, snap.ZoneX);
+            Assert.AreEqual(3, snap.ZoneY);
+            Assert.AreEqual(4500f, snap.CurrentHp, 0.01f);
+        }
+    }
+}

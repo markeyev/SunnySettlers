@@ -60,6 +60,23 @@ namespace SunnySettlers.Core
         public const float SoldierFriendlyZoneRegenPerSec = 5.0f;
         public const float UnfinishedTowerDemolitionHp = 90f;
 
+        // Zone Protection (Wooden Fence with Gates) & Building Collision
+        public const float ZoneFenceMaxHp = 8900f;
+        public const float ZoneFenceMinBreachCycles = 4f;
+        public const float ZoneFenceRebuildCooldownSeconds = 3f * SoldierTrainDuration;
+        public const float ZoneFenceGateHalfWidth = 1.6f;
+        public const float UnitCollisionRadius = 0.35f;
+        public const float FenceCollisionClearance = 0.45f;
+
+        public static float GetMaxEffectiveFenceDps() =>
+            ZoneFenceMaxHp / Mathf.Max(1f, ZoneFenceMinBreachCycles * SoldierTrainDuration);
+
+        public static int ComputeZoneFenceWoodCost(float perimeterMeters) =>
+            Mathf.Clamp(Mathf.RoundToInt(perimeterMeters * 0.14f), 8, 18);
+
+        public static float GetBuildingCollisionRadius(BuildingType type) =>
+            GetSpec(type).FootprintRadius * 0.78f + UnitCollisionRadius;
+
         public const float TowerDefenseRange = 16.0f;
         public const float TownHallDefenseRange = 17.5f;
         public const float TowerArrowCooldown = 2.0f;

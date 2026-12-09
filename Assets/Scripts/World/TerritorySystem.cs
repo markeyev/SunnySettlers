@@ -20,6 +20,7 @@ namespace SunnySettlers.World
         private Transform _borderVisualRoot;
         private DioramaWorldBuilder _world;
         private FogOfWarSystem _fog;
+        private ZoneFenceSystem _fences;
         private readonly List<Mesh> _ownedBorderMeshes = new List<Mesh>();
 
         public int BlueZoneCount { get; private set; }
@@ -43,6 +44,14 @@ namespace SunnySettlers.World
         {
             _fog = fog;
         }
+
+        public void SetFenceSystem(ZoneFenceSystem fences)
+        {
+            _fences = fences;
+        }
+
+        public bool IsValidCoordPublic(Vector2Int zone) =>
+            zone.x >= 0 && zone.y >= 0 && zone.x < GameConfig.ZoneGridCount && zone.y < GameConfig.ZoneGridCount;
 
         public int GetOwnedZoneCount(Faction faction)
         {
@@ -533,6 +542,15 @@ namespace SunnySettlers.World
             BuildingInstance enemyTowerInZone = FindEnemyTowerOrHallInZone(zone, enemyFaction, buildings);
             if (zoneOwner == enemyFaction || enemyTowerInZone != null)
             {
+                if (_fences != null && _fences.HasFence(zone))
+                {
+                    ZoneFenceData fenceData = _fences.GetFenceData(zone);
+                    if (fenceData != null && fenceData.Owner == enemyFaction)
+                    {
+                        reason = $"Zone ({zone.x},{zone.y}) is Protected by Fence! Click it to breach first ({Mathf.CeilToInt(fenceData.CurrentHp)} HP).";
+                        return false;
+                    }
+                }
                 isEnemyLandAssault = true;
                 return true;
             }

@@ -23,6 +23,7 @@ namespace SunnySettlers.Gameplay
         public float MaxHealth { get; private set; }
         public BuildingInstance HomeBuilding { get; private set; }
         public AssaultOperation AssignedAssault { get; private set; }
+        public ZoneFenceSiegeOperation AssignedFenceSiege { get; private set; }
         public bool IsAssaultAttacker => _isAssaultAttacker;
         public bool IsInCombat => IsAlive && Type == UnitType.Soldier && _combatEnemy != null && _combatEnemy.IsAlive;
         public bool IsPathfinderForaging => _isForaging;
@@ -97,6 +98,7 @@ namespace SunnySettlers.Gameplay
         // Soldier combat state
         private SettlerUnit _combatEnemy;
         private int _unitSeed;
+        private float _avoidSign = 1f;
 
         // Cached fog visibility state (updated only when zone changes)
         internal Vector2Int LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
@@ -116,6 +118,7 @@ namespace SunnySettlers.Gameplay
             _director = director;
             GatherRole = gatherRole;
             _unitSeed = Random.Range(0, 10000);
+            _avoidSign = (_unitSeed & 1) == 0 ? 1f : -1f;
             LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
             HasCachedFogState = false;
 
@@ -139,8 +142,20 @@ namespace SunnySettlers.Gameplay
         public void AssignToAssault(AssaultOperation op, bool asAttacker)
         {
             AssignedAssault = op;
+            AssignedFenceSiege = null;
             _isAssaultAttacker = asAttacker;
             _combatEnemy = null;
+        }
+
+        public void AssignToFenceSiege(ZoneFenceSiegeOperation siege)
+        {
+            AssignedFenceSiege = siege;
+            _combatEnemy = null;
+        }
+
+        public void ClearFenceSiege()
+        {
+            AssignedFenceSiege = null;
         }
 
         public void TakeDamage(float dmg, Vector3 fromPos)
@@ -1112,6 +1127,7 @@ namespace SunnySettlers.Gameplay
                 if (!world.IsInsidePlayableIsland(cand, 3.0f)) continue;
                 if (world.IsInRiverWater(cand)) continue;
                 if (world.IsBlockedByLandmark(cand, 1.2f, out _)) continue;
+                if (_director.Fences != null && ZoneFenceSystem.IsPointInsideEnemyFence(new Vector2(cand.x, cand.z), Owner, _director.Fences.ActiveFences)) continue;
                 if (attempt < 16 && PlanarDist(cand, hallPos) < 10f) continue;
 
                 cand.y = world.SampleHeight(cand.x, cand.z);
@@ -1123,10 +1139,14 @@ namespace SunnySettlers.Gameplay
 
         private void UpdateSoldier(float dt)
         {
-            // Clean finished assault reference
+            // Clean finished assault & fence siege references
             if (AssignedAssault != null && (AssignedAssault.State == AssaultState.Completed || AssignedAssault.State == AssaultState.FailedCanceled))
             {
                 AssignedAssault = null;
+            }
+            if (AssignedFenceSiege != null && AssignedFenceSiege.IsFinished)
+            {
+                AssignedFenceSiege = null;
             }
 
             if (AssignedAssault != null && _combatEnemy != null && _combatEnemy.AssignedAssault != AssignedAssault)
@@ -1233,6 +1253,58 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
+            // If assigned to breach an enemy Zone Fence
+            if (AssignedFenceSiege != null && !AssignedFenceSiege.IsFinished && _director.Fences != null && _director.Fences.HasFence(AssignedFenceSiege.TargetZone))
+            {
+                Vector3 standOff = _director.Fences.GetNearestPerimeterAttackPoint(AssignedFenceSiege.TargetZone, transform.position, out Vector3 fenceHitPt);
+                float distToHit = PlanarDist(transform.position, fenceHitPt);
+                float maxSwingRange = GameConfig.FenceCollisionClearance + 1.85f;
+                if (distToHit > maxSwingRange)
+                {
+                    MoveTowards(standOff, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
+                }
+                else
+                {
+                    FaceTarget(fenceHitPt, dt);
+                    _anim.SetAction(UnitActionAnim.CombatSlash);
+                    if (_attackCooldown <= 0f)
+                    {
+                        _attackCooldown = GameConfig.SoldierAttackCooldown;
+                        float dmg = Random.Range(GameConfig.SoldierMinDamage, GameConfig.SoldierMaxDamage);
+                        _director.Fences.ApplyFenceSiegeDamage(AssignedFenceSiege.TargetZone, dmg, 0f, fenceHitPt, out bool destroyed);
+                        ToyAudioManager.Instance?.PlaySiegeImpact(fenceHitPt);
+                        _director.NotifyCombatEvent(fenceHitPt);
+                        if (destroyed)
+                        {
+                            AssignedFenceSiege = null;
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Idle defending soldiers sally to intercept enemy squads attacking one of our zone fences
+            for (int i = 0; i < _director.ActiveFenceSieges.Count; i++)
+            {
+                ZoneFenceSiegeOperation oppSiege = _director.ActiveFenceSieges[i];
+                if (oppSiege == null || oppSiege.IsFinished || oppSiege.Defender != Owner) continue;
+                SettlerUnit firstAttacker = null;
+                for (int k = 0; k < oppSiege.Attackers.Count; k++)
+                {
+                    if (oppSiege.Attackers[k] != null && oppSiege.Attackers[k].IsAlive)
+                    {
+                        firstAttacker = oppSiege.Attackers[k];
+                        break;
+                    }
+                }
+                if (firstAttacker == null) continue;
+                if (PlanarDist(transform.position, firstAttacker.transform.position) <= 48f)
+                {
+                    MoveTowards(firstAttacker.transform.position, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
+                    return;
+                }
+            }
+
             // Idle patrol near Barracks / frontier Defense Tower / Town Hall
             BuildingInstance guardPost = _director.FindGuardPostForSoldier(Owner, _unitSeed);
             if (guardPost != null)
@@ -1293,6 +1365,20 @@ namespace SunnySettlers.Gameplay
 
         private bool MoveTowards(Vector3 target, float speed, float dt, UnitActionAnim moveAnim)
         {
+            if (_director != null)
+            {
+                IReadOnlyList<BuildingObstacle> initialObs = _director.GetBuildingObstacles();
+                if (initialObs != null && initialObs.Count > 0 &&
+                    ZoneFenceSystem.ResolveBuildingCollision(
+                        new Vector2(transform.position.x, transform.position.z),
+                        new Vector2(target.x, target.z),
+                        initialObs,
+                        out Vector2 safeTarget2))
+                {
+                    target = new Vector3(safeTarget2.x, target.y, safeTarget2.y);
+                }
+            }
+
             Vector3 toFinal = target - transform.position;
             toFinal.y = 0f;
             if (toFinal.magnitude <= 0.35f)
@@ -1312,6 +1398,7 @@ namespace SunnySettlers.Gameplay
             }
 
             DioramaWorldBuilder world = _director != null ? _director.World : null;
+            Vector3 prevPos = transform.position;
             Vector3 navTarget = target;
             float mySide = 0f;
             float sepWeight = 0.85f;
@@ -1398,10 +1485,49 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
+            if (!lockBridgeDeck && _stuckTimer >= 1.5f)
+            {
+                _avoidSign = -_avoidSign;
+                _stuckTimer = 0f;
+                _stuckAnchorPos = transform.position;
+            }
+
+            if (!lockBridgeDeck && _director != null && _director.Fences != null && _director.Territory != null)
+            {
+                Vector2Int myZone = _director.Territory.WorldToZone(transform.position);
+                Vector2Int navZone = _director.Territory.WorldToZone(navTarget);
+                if (_director.Fences.TryFindBestGateWaypoint(transform.position, navTarget, Owner, myZone, navZone, out Vector3 gateWp, out bool insideGate))
+                {
+                    navTarget = gateWp;
+                    if (insideGate)
+                    {
+                        sepWeight = Mathf.Min(sepWeight, 0.2f);
+                    }
+                }
+            }
+
             Vector3 toNav = navTarget - transform.position;
             toNav.y = 0f;
             if (toNav.sqrMagnitude < 0.0004f) toNav = toFinal;
             Vector3 dir = toNav.normalized;
+
+            if (!lockBridgeDeck && _director != null)
+            {
+                IReadOnlyList<BuildingObstacle> obstacles = _director.GetBuildingObstacles();
+                if (obstacles != null && obstacles.Count > 0)
+                {
+                    Vector2 avoidedDir = ZoneFenceSystem.ComputeBuildingAvoidDirection(
+                        new Vector2(transform.position.x, transform.position.z),
+                        new Vector2(dir.x, dir.z),
+                        new Vector2(navTarget.x, navTarget.z),
+                        obstacles,
+                        _avoidSign);
+                    if (avoidedDir.sqrMagnitude > 0.0001f)
+                    {
+                        dir = new Vector3(avoidedDir.x, 0f, avoidedDir.y);
+                    }
+                }
+            }
 
             // Soft separation from other units so settlers flow smoothly without pushing off bridges
             Vector3 steer = dir + _director.ComputeSeparationVector(this) * sepWeight;
@@ -1421,12 +1547,47 @@ namespace SunnySettlers.Gameplay
                     float latB = Mathf.Clamp(Vector3.Dot(bRel, crossingBridge.RiverDir), -maxLat, maxLat);
                     nextPos = crossingBridge.Center + crossingBridge.CrossDir * alongB + crossingBridge.RiverDir * latB;
                 }
+                else if (_director != null)
+                {
+                    Vector2 prev2 = new Vector2(prevPos.x, prevPos.z);
+                    Vector2 next2 = new Vector2(nextPos.x, nextPos.z);
+                    IReadOnlyList<BuildingObstacle> obstacles = _director.GetBuildingObstacles();
+                    if (_director.Fences != null)
+                    {
+                        if (_director.Fences.ResolveAllCollisions(prev2, next2, Owner, obstacles, out Vector2 resolved2))
+                        {
+                            nextPos.x = resolved2.x;
+                            nextPos.z = resolved2.y;
+                        }
+                    }
+                    else if (ZoneFenceSystem.ResolveBuildingCollision(prev2, next2, obstacles, out Vector2 resolvedBldg))
+                    {
+                        nextPos.x = resolvedBldg.x;
+                        nextPos.z = resolvedBldg.y;
+                    }
+                }
                 nextPos = world.ClampInsidePlayableIsland(nextPos, 1.4f);
                 nextPos = world.ClampOutOfRiverWater(nextPos, mySide);
                 nextPos.y = world.SampleWalkHeight(nextPos.x, nextPos.z);
             }
             else
             {
+                if (_director != null)
+                {
+                    Vector2 prev2 = new Vector2(prevPos.x, prevPos.z);
+                    Vector2 next2 = new Vector2(nextPos.x, nextPos.z);
+                    IReadOnlyList<BuildingObstacle> obstacles = _director.GetBuildingObstacles();
+                    if (_director.Fences != null && _director.Fences.ResolveAllCollisions(prev2, next2, Owner, obstacles, out Vector2 resolved2))
+                    {
+                        nextPos.x = resolved2.x;
+                        nextPos.z = resolved2.y;
+                    }
+                    else if (ZoneFenceSystem.ResolveBuildingCollision(prev2, next2, obstacles, out Vector2 resolvedBldg))
+                    {
+                        nextPos.x = resolvedBldg.x;
+                        nextPos.z = resolvedBldg.y;
+                    }
+                }
                 nextPos.x = Mathf.Clamp(nextPos.x, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
                 nextPos.z = Mathf.Clamp(nextPos.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
                 nextPos.y = 0f;
@@ -1454,7 +1615,7 @@ namespace SunnySettlers.Gameplay
                 float anchorSide = world != null ? world.GetRiverSignedDistance(anchor) : 0f;
                 _moveTarget = anchor;
 
-                for (int attempt = 0; attempt < 5; attempt++)
+                for (int attempt = 0; attempt < 8; attempt++)
                 {
                     Vector2 rnd = Random.insideUnitCircle * radius;
                     Vector3 cand = anchor + new Vector3(rnd.x, 0f, rnd.y);
@@ -1471,6 +1632,9 @@ namespace SunnySettlers.Gameplay
                         cand.z = Mathf.Clamp(cand.z, -GameConfig.PlayableHalfExtent, GameConfig.PlayableHalfExtent);
                         cand.y = 0f;
                     }
+                    Vector2 cand2 = new Vector2(cand.x, cand.z);
+                    if (_director != null && ZoneFenceSystem.IsPointInsideAnyBuilding(cand2, _director.GetBuildingObstacles(), 0.25f)) continue;
+                    if (_director?.Fences != null && ZoneFenceSystem.IsPointInsideEnemyFence(cand2, Owner, _director.Fences.ActiveFences)) continue;
                     _moveTarget = cand;
                     break;
                 }

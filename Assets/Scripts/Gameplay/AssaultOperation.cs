@@ -265,4 +265,55 @@ namespace SunnySettlers.Gameplay
             didEnemyTowerFall = true;
         }
     }
+
+    public sealed class ZoneFenceSiegeOperation
+    {
+        public readonly int SiegeId;
+        public readonly Faction Attacker;
+        public readonly Faction Defender;
+        public readonly Vector2Int TargetZone;
+        public readonly Vector3 StandOffPoint;
+        public readonly List<SettlerUnit> Attackers = new List<SettlerUnit>();
+        public readonly HashSet<SettlerUnit> PendingDeadAttackers = new HashSet<SettlerUnit>();
+        public float ElapsedSeconds;
+        public bool IsFinished;
+
+        public ZoneFenceSiegeOperation(
+            int siegeId,
+            Faction attacker,
+            Faction defender,
+            Vector2Int targetZone,
+            Vector3 standOffPoint)
+        {
+            SiegeId = siegeId;
+            Attacker = attacker;
+            Defender = defender;
+            TargetZone = targetZone;
+            StandOffPoint = standOffPoint;
+        }
+
+        public bool HasLivingAttackers()
+        {
+            for (int i = 0; i < Attackers.Count; i++)
+            {
+                if (Attackers[i] != null && Attackers[i].IsAlive)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public void MarkDeadAttackers()
+        {
+            for (int i = 0; i < Attackers.Count; i++)
+            {
+                SettlerUnit unit = Attackers[i];
+                if (unit != null && !unit.IsAlive)
+                {
+                    PendingDeadAttackers.Add(unit);
+                }
+            }
+        }
+    }
 }

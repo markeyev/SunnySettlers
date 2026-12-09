@@ -164,6 +164,30 @@ namespace SunnySettlers.Networking
                     yield break;
                 }
 
+                // Exercise Zone Fence RPC replication when affordable on builder home zone
+                if (sim.Fences != null && econ != null)
+                {
+                    Vector2Int homeZone = sim.Territory != null
+                        ? sim.Territory.WorldToZone(localFaction == Faction.Blue ? sim.World.BlueTownHallPos : sim.World.RedTownHallPos)
+                        : Vector2Int.zero;
+                    int fenceCost = sim.Fences.GetZoneFenceWoodCost(homeZone);
+                    if (econ.Wood >= fenceCost)
+                    {
+                        PvPNetworkController.Instance.RequestBuildZoneFenceRpc((byte)homeZone.x, (byte)homeZone.y);
+                        float fenceDeadline = Time.realtimeSinceStartup + 6f;
+                        while (Time.realtimeSinceStartup < fenceDeadline)
+                        {
+                            if (sim.Fences.HasFence(homeZone)) break;
+                            yield return null;
+                        }
+                        if (!sim.Fences.HasFence(homeZone))
+                        {
+                            FailAndQuit($"Zone Fence RPC did not replicate on zone {homeZone}");
+                            yield break;
+                        }
+                    }
+                }
+
                 if (_queue == MatchQueueType.Ranked)
                 {
                     // Local toggle should open live menu without freezing Time.timeScale

@@ -127,6 +127,22 @@ namespace SunnySettlers.UI
             return ToSprite(tex);
         }
 
+        public static Sprite CreateFenceIcon()
+        {
+            const int s = 64;
+            Texture2D tex = NewCanvas(s);
+            // Crossrails + 4 wooden palisade stakes + central archway bar
+            DrawRect(tex, 6, 20, 52, 6, Palette.TimberLight);
+            DrawRect(tex, 6, 36, 52, 6, Palette.TimberLight);
+            DrawRect(tex, 10, 12, 8, 36, Palette.TimberDark);
+            DrawRect(tex, 22, 12, 8, 42, Palette.TimberDark);
+            DrawRect(tex, 34, 12, 8, 42, Palette.TimberDark);
+            DrawRect(tex, 46, 12, 8, 36, Palette.TimberDark);
+            DrawRect(tex, 22, 46, 20, 6, Palette.AccentGold);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
         private static Texture2D NewCanvas(int s)
         {
             var tex = new Texture2D(s, s, TextureFormat.RGBA32, false);
