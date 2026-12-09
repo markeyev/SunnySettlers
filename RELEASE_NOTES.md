@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.29.2 (2026-12-09)
+### Client (`v0.29.2`)
+- **Single Gate per Neighbor Border**: Merged collinear coastline-subdivided Voronoi border segments sharing the same neighbor zone and enforced a strict maximum of 1 gate per dry land neighbor border (`0` gates on coastlines), eliminating multi-gate wall spam.
+- **Viking Sharpened-Log Palisade Visuals**: Replaced the short square post-and-rail fence with tightly packed round bark timber logs, lighter freshly-carved sharpened conical tips, a mid-height horizontal binding timber, and stout log gateposts topped by timber lintels and faction shields.
+- **Zero-Stuck Perimeter & Mid-Walk Fence Navigation**:
+  - Routed units smoothly around exterior fence corners via an offset perimeter ring when approaching a gate on another side.
+  - Exempted allied gate corridors (`IsInsideOwnedGateCorridor`) from solid-plank pushback so units crossing at angles never snag on gatepost endpoints.
+  - Pushed units clear of planks when a fence spawns mid-walk, reset stale idle patrol targets (`NotifyFenceChangedAround`), and sanitized destinations via `ResolvePointOffFence`.
+
+### Server (`v0.29.2`) — Hosted Only (No GitHub Release Binary)
+- **Live Dedicated Server & Coordinator Update (`SunnySettlers v0.29.2`, `ServerCoordinator v0.29.2`)**:
+  - Deployed updated authoritative simulation (max-1 gate per neighbor side, Viking palisade collision & perimeter routing, mid-walk push recovery) and updated `ServerCoordinator/version.json` to `serverVersion: "0.29.2"`, `minClientVersion: "0.29.2"` on `https://sunnysettlers.markeyev.ru` (`35.238.83.2`).
+
 ## v0.29.1 (2026-12-09)
 ### Client (`v0.29.1`)
 - **Fence Navigation, Seamless Adjacent Zones & Gate Routing (`ZoneFenceSystem.cs`, `SettlerUnit.cs`, `GameConfig.cs`)**:

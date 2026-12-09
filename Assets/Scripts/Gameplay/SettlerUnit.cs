@@ -164,6 +164,16 @@ namespace SunnySettlers.Gameplay
             AssignedFenceSiege = null;
         }
 
+        public void NotifyFenceChangedAround(Vector2Int zone)
+        {
+            _stuckTimer = 0f;
+            if (_phase == SubPhase.Idle)
+            {
+                _moveTarget = Vector3.zero;
+                _patrolWait = Mathf.Min(_patrolWait, 0.25f);
+            }
+        }
+
         public void TakeDamage(float dmg, Vector3 fromPos)
         {
             if (!IsAlive) return;
@@ -1436,6 +1446,16 @@ namespace SunnySettlers.Gameplay
                         out Vector2 safeTarget2))
                 {
                     target = new Vector3(safeTarget2.x, target.y, safeTarget2.y);
+                }
+
+                if (_director.Fences != null &&
+                    ZoneFenceSystem.ResolvePointOffFence(
+                        new Vector2(target.x, target.z),
+                        Owner,
+                        _director.Fences.ActiveFences,
+                        out Vector2 safeFenceTarget2))
+                {
+                    target = new Vector3(safeFenceTarget2.x, target.y, safeFenceTarget2.y);
                 }
             }
 

@@ -358,5 +358,179 @@ namespace SunnySettlers.Tests.EditMode
             Assert.GreaterOrEqual(GameConfig.ZoneFenceGateHalfWidth, 2.0f);
             Assert.LessOrEqual(GameConfig.OwnerFenceCollisionClearance, GameConfig.FenceCollisionClearance);
         }
+
+        [Test]
+        public void SimplifyCollinearEdges_MergesCoastSubdividedBorderIntoSingleEdge()
+        {
+            var centroid = Vector2.zero;
+            // North edge y=10 is subdivided into 9 collinear sub-segments bordering neighbor (0,1);
+            // West/South curved coast vertices (neighbor == self (0,0)) must remain intact.
+            var rawPoly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(7.5f, 10f),
+                new Vector2(5.0f, 10f),
+                new Vector2(2.5f, 10f),
+                new Vector2(0.0f, 10f),
+                new Vector2(-2.5f, 10f),
+                new Vector2(-5.0f, 10f),
+                new Vector2(-7.5f, 10f),
+                new Vector2(-10f, 10f),
+                new Vector2(-12f, 0f)
+            };
+
+            Vector2Int self = new Vector2Int(0, 0);
+            Vector2Int north = new Vector2Int(0, 1);
+            Vector2Int east = new Vector2Int(1, 0);
+
+            List<Vector2> simplified = ZoneFenceSystem.SimplifyCollinearPolygonEdges(
+                rawPoly,
+                centroid,
+                (a, b, outN) =>
+                {
+                    if (Mathf.Abs(a.y - 10f) < 0.05f && Mathf.Abs(b.y - 10f) < 0.05f) return north;
+                    if (Mathf.Abs(a.x - 10f) < 0.05f && Mathf.Abs(b.x - 10f) < 0.05f) return east;
+                    return self;
+                },
+                self);
+
+            int northEdgeCount = 0;
+            for (int i = 0; i < simplified.Count; i++)
+            {
+                Vector2 a = simplified[i];
+                Vector2 b = simplified[(i + 1) % simplified.Count];
+                if (Mathf.Abs(a.y - 10f) < 0.05f && Mathf.Abs(b.y - 10f) < 0.05f) northEdgeCount++;
+            }
+
+            Assert.AreEqual(1, northEdgeCount, "Coast-subdivided collinear border segments with same neighbor must merge into 1 edge.");
+            Assert.AreEqual(5, simplified.Count, "Coast corner vertex (-12,0) must be preserved while 7 intermediate north collinear vertices collapse.");
+        }
+
+        [Test]
+        public void ExteriorPerimeterRouting_RoutesAroundCornerToGateOnAnotherSide()
+        {
+            var centroid = Vector2.zero;
+            var poly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(-10f, 10f)
+            };
+
+            // Only ONE gate on East side (+10, 0); unit approaches from West side (-14, 0) toward centroid (0, 0).
+            var gate = new FenceGate
+            {
+                CenterXZ = new Vector2(10f, 0f),
+                OutwardNormalXZ = new Vector2(1f, 0f),
+                TangentXZ = new Vector2(0f, 1f),
+                HalfWidth = 2.0f,
+                OutsideEntry = new Vector3(12.3f, 0f, 0f),
+                InsideEntry = new Vector3(7.7f, 0f, 0f),
+                NeighborZone = new Vector2Int(1, 0)
+            };
+
+            var fence = new ZoneFenceData
+            {
+                Zone = new Vector2Int(0, 0),
+                Owner = Faction.Blue,
+                HasFence = true,
+                CurrentHp = 1000f,
+                MaxHp = 1000f,
+                CentroidXZ = centroid
+            };
+            fence.InsetPolygonXZ.AddRange(poly);
+            fence.Gates.Add(gate);
+            ZoneFenceSystem.BuildExteriorOffsetRing(poly, centroid, 2.2f, fence.ExteriorOffsetRingXZ);
+            ZoneFenceSystem.BuildZoneFenceGeometry(poly, centroid, fence.Gates, fence.SolidSegments, fence.AllSegments);
+
+            bool hasWp = ZoneFenceSystem.TryFindBestGateWaypointStatic(
+                new Vector3(-14f, 0f, 0f),
+                new Vector3(0f, 0f, 0f),
+                Faction.Blue,
+                new Vector2Int(-1, 0),
+                new Vector2Int(0, 0),
+                new[] { fence },
+                out Vector3 wp,
+                out bool insideGate);
+
+            Assert.IsTrue(hasWp);
+            Assert.IsFalse(insideGate);
+            Vector2 wp2 = new Vector2(wp.x, wp.z);
+            Assert.IsFalse(ZoneFenceSystem.IsPointInsidePolygon(wp2, poly), "Exterior corner waypoint must stay outside the fenced polygon.");
+
+            // Direct segment from (-14, 0) to this waypoint must NOT hit any solid fence plank!
+            for (int i = 0; i < fence.SolidSegments.Count; i++)
+            {
+                Assert.IsFalse(
+                    ZoneFenceSystem.SegmentsIntersect(new Vector2(-14f, 0f), wp2, fence.SolidSegments[i].A, fence.SolidSegments[i].B),
+                    "Corner waypoint path must be clear of solid palisade segments so the unit never walks into the wall.");
+            }
+        }
+
+        [Test]
+        public void GateCorridorExemption_OwnerPassesNearGatepostWithoutPushback()
+        {
+            var centroid = Vector2.zero;
+            var poly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(-10f, 10f)
+            };
+
+            var gate = new FenceGate
+            {
+                CenterXZ = new Vector2(10f, 0f),
+                OutwardNormalXZ = new Vector2(1f, 0f),
+                TangentXZ = new Vector2(0f, 1f),
+                HalfWidth = 2.0f,
+                OutsideEntry = new Vector3(12.3f, 0f, 0f),
+                InsideEntry = new Vector3(7.7f, 0f, 0f),
+                NeighborZone = new Vector2Int(1, 0)
+            };
+
+            var fence = new ZoneFenceData
+            {
+                Zone = new Vector2Int(0, 0),
+                Owner = Faction.Blue,
+                HasFence = true,
+                CurrentHp = 1000f,
+                MaxHp = 1000f,
+                CentroidXZ = centroid
+            };
+            fence.InsetPolygonXZ.AddRange(poly);
+            fence.Gates.Add(gate);
+            ZoneFenceSystem.BuildZoneFenceGeometry(poly, centroid, fence.Gates, fence.SolidSegments, fence.AllSegments);
+
+            // Step diagonally through the opening close to the gatepost threshold (z = 1.85 inside halfWidth 2.0)
+            Vector2 prevXZ = new Vector2(10.8f, 1.80f);
+            Vector2 nextXZ = new Vector2(9.2f, 1.80f);
+            bool blockedForOwner = ZoneFenceSystem.ResolveFenceCollision(
+                prevXZ,
+                nextXZ,
+                Faction.Blue,
+                new[] { fence },
+                GameConfig.FenceCollisionClearance,
+                out Vector2 ownerResolved,
+                GameConfig.OwnerFenceCollisionClearance);
+
+            Assert.IsFalse(blockedForOwner, "Allied unit inside owned gate corridor should not be snagged by adjacent gatepost segment.");
+            Assert.Less(Vector2.Distance(nextXZ, ownerResolved), 0.01f);
+
+            // Same step must STILL block enemy units!
+            bool blockedForEnemy = ZoneFenceSystem.ResolveFenceCollision(
+                prevXZ,
+                nextXZ,
+                Faction.Red,
+                new[] { fence },
+                GameConfig.FenceCollisionClearance,
+                out _,
+                GameConfig.OwnerFenceCollisionClearance);
+            Assert.IsTrue(blockedForEnemy, "Enemy unit must still be completely blocked by gated wall.");
+        }
     }
 }

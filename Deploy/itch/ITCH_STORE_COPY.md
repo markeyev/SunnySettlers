@@ -59,11 +59,19 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.1
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.1
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.2
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.2
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.29.2` — Ready to Paste)
+
+### Sunny Settlers v0.29.2 — Viking Palisades, Single-Gate Borders & Zero-Stuck Movement
+- **One Gate per Neighbor Border**: Fixed coastline-subdivided borders spawning extra gates on the same wall (`<= 1` gate per dry land neighbor border, `0` on coastline edges).
+- **Viking Sharpened-Log Palisades**: Replaced square posts/rails with tightly packed round bark timber logs topped with lighter freshly-carved sharpened tips, horizontal binding timbers, and shield-crested gatehouses.
+- **Zero-Stuck Perimeter & Mid-Walk Navigation**: Added exterior corner-rounding waypoints (`ExteriorOffsetRingXZ`), allied gate corridor clearance exemptions, mid-walk plank push-clear recovery, and destination sanitization so units never get pinned when a fence spawns.
+- **Online PvP Sync Updated**: Dedicated server and matchmaking coordinator updated to **`v0.29.2`** at `https://sunnysettlers.markeyev.ru`.
 
 ## Devlog / Release Notes (`v0.29.1` — Ready to Paste)
 

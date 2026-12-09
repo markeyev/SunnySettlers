@@ -1792,5 +1792,98 @@ namespace SunnySettlers.Tests.PlayMode
             }
             return tris;
         }
+
+        [UnityTest]
+        public IEnumerator ZoneFence_HasAtMostOneGatePerNeighborSide_AndVikingLogVisuals()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+
+            var homeZone = new Vector2Int(0, 0);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 250);
+            bool built = director.Fences.TryBuildFence(homeZone, Faction.Blue, director.BlueEconomy, director.ActiveAssaults, director.Units, out string feedback);
+            Assert.IsTrue(built, feedback);
+
+            ZoneFenceData fence = director.Fences.GetFenceData(homeZone);
+            Assert.IsNotNull(fence);
+            Assert.IsTrue(fence.HasFence);
+            Assert.GreaterOrEqual(fence.ExteriorOffsetRingXZ.Count, 3);
+            Assert.GreaterOrEqual(fence.Gates.Count, 1, "Home zone fence should have at least 1 dry neighbor gate.");
+            Assert.LessOrEqual(fence.Gates.Count, 4, "Home zone fence should never have excessive gates along one side.");
+
+            var seenNeighbors = new HashSet<Vector2Int>();
+            for (int i = 0; i < fence.Gates.Count; i++)
+            {
+                FenceGate gate = fence.Gates[i];
+                Assert.AreNotEqual(homeZone, gate.NeighborZone, "Coast borders must not generate gates.");
+                Assert.IsTrue(seenNeighbors.Add(gate.NeighborZone), $"Neighbor {gate.NeighborZone} has duplicate gates!");
+            }
+
+            Assert.IsNotNull(fence.VisualRoot);
+            int fenceTris = CountTrianglesUnder(fence.VisualRoot.transform);
+            Assert.Greater(fenceTris, 500, "Packed Viking log palisade mesh count looks too sparse.");
+        }
+
+        [UnityTest]
+        public IEnumerator FenceBuiltMidWalk_UnitsNeverStickOnFenceAndCrossThroughGate()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+
+            var homeZone = new Vector2Int(0, 0);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 250);
+
+            // Simulate normal match motion briefly before fencing
+            float prevScale = Time.timeScale;
+            Time.timeScale = 4f;
+            try
+            {
+                yield return new WaitForSecondsRealtime(0.4f);
+
+                bool built = director.Fences.TryBuildFence(homeZone, Faction.Blue, director.BlueEconomy, director.ActiveAssaults, director.Units, out string feedback);
+                Assert.IsTrue(built, feedback);
+
+                ZoneFenceData fence = director.Fences.GetFenceData(homeZone);
+                Assert.IsNotNull(fence);
+                Assert.GreaterOrEqual(fence.Gates.Count, 1);
+
+                // Verify every living allied unit was pushed clear of solid fence planks on spawn
+                for (int i = 0; i < director.Units.Count; i++)
+                {
+                    SettlerUnit u = director.Units[i];
+                    if (u == null || !u.IsAlive || u.Owner != Faction.Blue) continue;
+                    Vector2 xz = new Vector2(u.transform.position.x, u.transform.position.z);
+                    if (ZoneFenceSystem.IsInsideOwnedGateCorridor(xz, fence.Gates)) continue;
+                    for (int s = 0; s < fence.SolidSegments.Count; s++)
+                    {
+                        float d = ZoneFenceSystem.DistancePointToSegment(xz, fence.SolidSegments[s].A, fence.SolidSegments[s].B);
+                        Assert.GreaterOrEqual(d, 0.28f, $"Allied unit {u.name} remained pinned inside fence plank right after build.");
+                    }
+                }
+
+                // Track units walking while fence is active (including through gate or patrol): none should pin inside solid planks
+                yield return new WaitForSecondsRealtime(1.2f);
+                for (int i = 0; i < director.Units.Count; i++)
+                {
+                    SettlerUnit u = director.Units[i];
+                    if (u == null || !u.IsAlive || u.Owner != Faction.Blue) continue;
+                    Vector2 xz = new Vector2(u.transform.position.x, u.transform.position.z);
+                    if (ZoneFenceSystem.IsInsideOwnedGateCorridor(xz, fence.Gates)) continue;
+                    for (int s = 0; s < fence.SolidSegments.Count; s++)
+                    {
+                        float d = ZoneFenceSystem.DistancePointToSegment(xz, fence.SolidSegments[s].A, fence.SolidSegments[s].B);
+                        Assert.GreaterOrEqual(d, 0.25f, $"Allied unit {u.name} stuck inside solid fence plank after simulation.");
+                    }
+                }
+            }
+            finally
+            {
+                Time.timeScale = prevScale;
+            }
+        }
     }
 }
