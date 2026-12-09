@@ -57,16 +57,18 @@ namespace SunnySettlers.Core
         public const float SoldierAttackCooldown = 1.15f;
         public const float SoldierReach = 1.75f;
         public const float SoldierMoveSpeed = 4.2f;
-        public const float SoldierFriendlyZoneRegenPerSec = 5.0f;
+        public const float SoldierFriendlyZoneRegenPerSec = 2.5f;
+        public const float SoldierRegenDamageCooldownSeconds = 8.0f;
         public const float UnfinishedTowerDemolitionHp = 90f;
 
         // Zone Protection (Wooden Fence with Gates) & Building Collision
         public const float ZoneFenceMaxHp = 8900f;
         public const float ZoneFenceMinBreachCycles = 4f;
         public const float ZoneFenceRebuildCooldownSeconds = 3f * SoldierTrainDuration;
-        public const float ZoneFenceGateHalfWidth = 1.6f;
+        public const float ZoneFenceGateHalfWidth = 2.0f;
         public const float UnitCollisionRadius = 0.35f;
         public const float FenceCollisionClearance = 0.45f;
+        public const float OwnerFenceCollisionClearance = 0.30f;
 
         public static float GetMaxEffectiveFenceDps() =>
             ZoneFenceMaxHp / Mathf.Max(1f, ZoneFenceMinBreachCycles * SoldierTrainDuration);
@@ -80,7 +82,7 @@ namespace SunnySettlers.Core
         public const float TowerDefenseRange = 16.0f;
         public const float TownHallDefenseRange = 17.5f;
         public const float TowerArrowCooldown = 2.0f;
-        public const float TowerArrowDamage = 15f;
+        public const float TowerArrowDamage = 20f;
         public const int RedMaxAssaultSquadSize = 8;
         public const float BridgeFishRareChance = 0.15f;
 

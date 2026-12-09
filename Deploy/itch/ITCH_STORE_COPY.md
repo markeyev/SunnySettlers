@@ -59,16 +59,16 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.1
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.1
 ```
 
 ---
 
-## Devlog / Release Notes (`v0.29.0` — Ready to Paste)
+## Devlog / Release Notes (`v0.29.1` — Ready to Paste)
 
-### Sunny Settlers v0.29.0 — Zone Protection Fences, Building Collisions & Independent Barracks
-- **Zone Protection (`[9] FENCE`)**: Spend perimeter-scaled Wood (`8–18W`) to enclose any owned zone in a wooden palisade with arched gates. Only your units can pass through the gates; enemy units and enemy Watchtowers are blocked until the fence is breached (`~8×` Barracks build time for a 4-soldier squad, capped so even large armies take `>= 80s`), with a `60s` post-attack rebuild cooldown.
-- **Building Collision Avoidance**: Units now steer smoothly around all completed and constructing buildings instead of walking straight through walls.
-- **Independent Barracks Training**: Each Barracks now trains Soldiers on its own independent `20s` timer without synchronizing to other Barracks, and the cluttered top-bar global meter has been removed (hover your own Barracks for exact progress).
-- **Online PvP & Live Leaderboard Ready**: Live server updated cleanly to **`v0.29.0`** at `https://sunnysettlers.markeyev.ru` (`ServerCoordinator` + Linux Dedicated Server).
+### Sunny Settlers v0.29.1 — Fence Navigation, Combat Balance & Visual Polish
+- **Smooth Fence & Gate Pathfinding**: Merged shared borders when neighboring friendly zones are both fenced (no more double-wall corridors), widened gates, and fixed corner/outer-rim gate routing so settlers and carriers flow smoothly without snagging.
+- **Wooden Fence Post Visuals**: Redesigned zone fences with short square brown wooden posts topped with pitched pyramid caps and sturdy double rails.
+- **Fairer Combat & Damaged Soldier HP Bars**: Fixed enemy soldiers regenerating in the middle of tower fire or assaults (added an `8s` post-damage regen cooldown, `20` Watchtower arrow damage, removed free assault heal, and added floating HP bars above wounded soldiers).
+- **Online PvP Sync Updated**: Dedicated server and matchmaking coordinator updated to **`v0.29.1`** at `https://sunnysettlers.markeyev.ru`.

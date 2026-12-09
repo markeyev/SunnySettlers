@@ -99,6 +99,10 @@ namespace SunnySettlers.Gameplay
         private SettlerUnit _combatEnemy;
         private int _unitSeed;
         private float _avoidSign = 1f;
+        private float _lastDamagedTime = -99f;
+        private bool _isFogVisible = true;
+        private GameObject _hpBarRoot;
+        private Transform _hpBarFill;
 
         // Cached fog visibility state (updated only when zone changes)
         internal Vector2Int LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
@@ -119,6 +123,8 @@ namespace SunnySettlers.Gameplay
             GatherRole = gatherRole;
             _unitSeed = Random.Range(0, 10000);
             _avoidSign = (_unitSeed & 1) == 0 ? 1f : -1f;
+            _lastDamagedTime = -99f;
+            _isFogVisible = true;
             LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
             HasCachedFogState = false;
 
@@ -161,8 +167,10 @@ namespace SunnySettlers.Gameplay
         public void TakeDamage(float dmg, Vector3 fromPos)
         {
             if (!IsAlive) return;
+            _lastDamagedTime = Time.time;
             Health -= dmg;
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 0.7f, Palette.TeamRedLight, 5, 2.4f, 0.10f);
+            UpdateSoldierHpBar();
             if (Health <= 0f)
             {
                 Die();
@@ -172,18 +180,21 @@ namespace SunnySettlers.Gameplay
         public void ForceWeakenForTest(float newHp)
         {
             Health = Mathf.Clamp(newHp, 1f, MaxHealth);
+            UpdateSoldierHpBar();
         }
 
         public void Heal(float amount)
         {
             if (!IsAlive || amount <= 0f) return;
             Health = Mathf.Min(MaxHealth, Health + amount);
+            UpdateSoldierHpBar();
         }
 
         public ToyUnitAnimator GetAnimator() => _anim;
 
         public void SetFogVisible(bool visible)
         {
+            _isFogVisible = visible;
             if (_rig != null && _rig.Root != null && _rig.Root.gameObject.activeSelf != visible)
             {
                 _rig.Root.gameObject.SetActive(visible);
@@ -191,6 +202,39 @@ namespace SunnySettlers.Gameplay
             if (_anim != null && _anim.enabled != visible)
             {
                 _anim.enabled = visible;
+            }
+            UpdateSoldierHpBar();
+        }
+
+        private void UpdateSoldierHpBar()
+        {
+            if (Type != UnitType.Soldier) return;
+            if (!IsAlive || Health >= MaxHealth * 0.99f)
+            {
+                if (_hpBarRoot != null && _hpBarRoot.activeSelf) _hpBarRoot.SetActive(false);
+                return;
+            }
+
+            if (_hpBarRoot == null)
+            {
+                _hpBarRoot = new GameObject("SoldierHpBar");
+                _hpBarRoot.transform.SetParent(transform, false);
+                _hpBarRoot.transform.localPosition = new Vector3(0f, 1.95f, 0f);
+                ToyBuildingFactory.AddPart(_hpBarRoot.transform, PrimitiveType.Cube, "Bg", Vector3.zero, new Vector3(1.10f, 0.15f, 0.08f), Vector3.zero, Palette.GetUnlit("HpBg", Palette.ShadowSlate));
+                GameObject fillObj = ToyBuildingFactory.AddPart(_hpBarRoot.transform, PrimitiveType.Cube, "Fill", new Vector3(0f, 0f, -0.02f), new Vector3(1.02f, 0.09f, 0.08f), Vector3.zero, Palette.GetUnlit("HpFill", Palette.GetFactionColor(Owner)));
+                _hpBarFill = fillObj.transform;
+            }
+
+            float ratio = Mathf.Clamp01(Health / Mathf.Max(1f, MaxHealth));
+            if (_hpBarFill != null)
+            {
+                _hpBarFill.localScale = new Vector3(Mathf.Max(0.02f, 1.02f * ratio), 0.09f, 0.08f);
+                _hpBarFill.localPosition = new Vector3(-(1f - ratio) * 0.51f, 0f, -0.02f);
+            }
+            if (_hpBarRoot != null)
+            {
+                _hpBarRoot.transform.rotation = Quaternion.identity;
+                _hpBarRoot.SetActive(_isFogVisible);
             }
         }
 
@@ -219,6 +263,7 @@ namespace SunnySettlers.Gameplay
             {
                 _anim.SetAction(anim);
             }
+            UpdateSoldierHpBar();
 
             if (carried != _lastReplicaCarried)
             {
@@ -235,6 +280,7 @@ namespace SunnySettlers.Gameplay
             if (!IsAlive) return;
             IsAlive = false;
             Health = 0f;
+            if (_hpBarRoot != null) _hpBarRoot.SetActive(false);
             if (Type == UnitType.Soldier)
             {
                 ToyAudioManager.Instance?.PlaySoldierDefeat(transform.position);
@@ -1168,7 +1214,11 @@ namespace SunnySettlers.Gameplay
                 _director.NotifyCombatEvent(midCombat);
 
                 float dist = PlanarDist(transform.position, _combatEnemy.transform.position);
-                if (dist > GameConfig.SoldierReach)
+                bool fenceBetween = _director.Fences != null && ZoneFenceSystem.IsBlockedByAnyFence(
+                    new Vector2(transform.position.x, transform.position.z), Owner,
+                    new Vector2(_combatEnemy.transform.position.x, _combatEnemy.transform.position.z), _combatEnemy.Owner,
+                    _director.Fences.ActiveFences);
+                if (dist > GameConfig.SoldierReach || fenceBetween)
                 {
                     MoveTowards(_combatEnemy.transform.position, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
                 }
@@ -1191,10 +1241,20 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            // Gentle out-of-combat healing inside friendly territory (paused while army is unfed)
-            if (Health < MaxHealth && _director.IsFactionArmyFed(Owner) && _director.Territory.GetOwnerAt(transform.position) == Owner)
+            // Gentle out-of-combat healing ONLY when idle in friendly territory and outside the post-damage cooldown
+            if (Health < MaxHealth
+                && AssignedAssault == null
+                && AssignedFenceSiege == null
+                && (Time.time - _lastDamagedTime) >= GameConfig.SoldierRegenDamageCooldownSeconds
+                && _director.IsFactionArmyFed(Owner)
+                && _director.Territory.GetOwnerAt(transform.position) == Owner)
             {
                 Health = Mathf.Min(MaxHealth, Health + GameConfig.SoldierFriendlyZoneRegenPerSec * dt);
+                UpdateSoldierHpBar();
+            }
+            else if (_hpBarRoot != null && _hpBarRoot.activeSelf)
+            {
+                _hpBarRoot.transform.rotation = Quaternion.identity;
             }
 
             // If assigned to an active assault (attacking or defending)
@@ -1501,7 +1561,7 @@ namespace SunnySettlers.Gameplay
                     navTarget = gateWp;
                     if (insideGate)
                     {
-                        sepWeight = Mathf.Min(sepWeight, 0.2f);
+                        sepWeight = 0f;
                     }
                 }
             }
@@ -1556,6 +1616,13 @@ namespace SunnySettlers.Gameplay
                     {
                         if (_director.Fences.ResolveAllCollisions(prev2, next2, Owner, obstacles, out Vector2 resolved2))
                         {
+                            if ((resolved2 - prev2).sqrMagnitude < 0.0004f)
+                            {
+                                Vector2 tangent = new Vector2(-steer.z, steer.x);
+                                Vector2 toNav2 = new Vector2(navTarget.x - prev2.x, navTarget.z - prev2.y);
+                                if (Vector2.Dot(tangent, toNav2) < 0f) tangent = -tangent;
+                                _director.Fences.ResolveAllCollisions(prev2, prev2 + tangent * (speed * dt * 0.7f), Owner, obstacles, out resolved2);
+                            }
                             nextPos.x = resolved2.x;
                             nextPos.z = resolved2.y;
                         }

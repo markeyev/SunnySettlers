@@ -1631,6 +1631,85 @@ namespace SunnySettlers.Tests.PlayMode
             }
         }
 
+        [UnityTest]
+        public IEnumerator AdjacentFriendlyFences_MergeSharedBorderWithoutDoubleWallOrTrap()
+        {
+            yield return BootMainGameCoroutine();
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+
+            Vector2Int blueHome = Vector2Int.zero;
+            var nbrs = director.World.Topology.GetNeighbors(blueHome);
+            Assert.IsNotNull(nbrs);
+            Assert.Greater(nbrs.Count, 0);
+            Vector2Int neighborZone = nbrs[0];
+
+            director.Fog?.RevealZone(Faction.Blue, neighborZone);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 60);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 20);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, neighborZone, false, out Vector3 towerSpot));
+            PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, towerSpot);
+
+            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, blueHome, out _));
+            int singleFenceSegments = director.Fences.GetFenceData(blueHome).SolidSegments.Count;
+
+            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, neighborZone, out _));
+            ZoneFenceData homeFence = director.Fences.GetFenceData(blueHome);
+            ZoneFenceData nbrFence = director.Fences.GetFenceData(neighborZone);
+            Assert.Less(homeFence.SolidSegments.Count, singleFenceSegments, "Shared interior edge should be omitted when adjacent friendly zones are both fenced");
+
+            // Walking straight across shared interior border between centroids must NOT be deflected or blocked
+            Vector3 cA = director.Territory.GetZoneCenter(blueHome);
+            Vector3 cB = director.Territory.GetZoneCenter(neighborZone);
+            bool needsGateBetween = director.Fences.TryFindBestGateWaypoint(cA, cB, Faction.Blue, blueHome, neighborZone, out _, out _);
+            Assert.IsFalse(needsGateBetween, "Owner unit walking between two adjacent fenced zones must walk straight through without gate detour");
+
+            Vector3 sharedMid = (cA + cB) * 0.5f;
+            Vector2 mid2 = new Vector2(sharedMid.x, sharedMid.z);
+            Vector2 dir2 = new Vector2(cB.x - cA.x, cB.z - cA.z).normalized;
+            bool blockedCrossing = ZoneFenceSystem.ResolveFenceCollision(
+                mid2 - dir2 * 2f,
+                mid2 + dir2 * 2f,
+                Faction.Blue,
+                director.Fences.ActiveFences,
+                GameConfig.OwnerFenceCollisionClearance,
+                out _);
+            Assert.IsFalse(blockedCrossing, "Shared interior border must not block allied units");
+
+            // Destroying neighborZone fence must automatically restore blueHome's protective wall on the shared border
+            for (int t = 0; t < 500 && director.Fences.HasFence(neighborZone); t++)
+            {
+                director.Fences.TickCooldownsAndState(0.26f);
+                director.Fences.ApplyFenceSiegeDamage(neighborZone, 400f, 0f, cB, out _);
+            }
+            yield return null;
+            Assert.IsFalse(director.Fences.HasFence(neighborZone));
+            Assert.AreEqual(singleFenceSegments, homeFence.SolidSegments.Count, "Surviving fence must restore its border segments once neighbor fence is destroyed");
+        }
+
+        [UnityTest]
+        public IEnumerator SoldierRegen_PausedAfterTowerArrowDamageAndDuringFenceSiege()
+        {
+            yield return BootMainGameCoroutine();
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            SettlerUnit soldier = director.SpawnUnit(UnitType.Soldier, Faction.Blue, blueHall.GetFrontEntryPoint(), blueHall);
+            yield return null;
+
+            // Damage inside Blue's own zone: HP bar appears and regen MUST remain paused during 8s post-damage cooldown
+            soldier.TakeDamage(GameConfig.TowerArrowDamage, Vector3.zero);
+            float expectedHp = GameConfig.SoldierMaxHp - GameConfig.TowerArrowDamage;
+            Assert.AreEqual(expectedHp, soldier.Health, 0.05f);
+            Transform hpBar = soldier.transform.Find("SoldierHpBar");
+            Assert.IsNotNull(hpBar, "Wounded soldier must display SoldierHpBar");
+            Assert.IsTrue(hpBar.gameObject.activeSelf, "SoldierHpBar must be active while wounded");
+
+            yield return new WaitForSecondsRealtime(1.5f);
+            Assert.LessOrEqual(soldier.Health, expectedHp + 0.05f, "Soldier must NOT regenerate inside friendly zone during post-damage cooldown");
+        }
+
         private static SettlerUnit FindScout(SettlementDirector director, Faction faction)
         {
             for (int i = 0; i < director.Units.Count; i++)

@@ -1,5 +1,22 @@
 # Sunny Settlers — Release Notes
 
+## v0.29.1 (2026-12-09)
+### Client (`v0.29.1`)
+- **Fence Navigation, Seamless Adjacent Zones & Gate Routing (`ZoneFenceSystem.cs`, `SettlerUnit.cs`, `GameConfig.cs`)**:
+  - **Seamless shared friendly borders**: Fencing two adjacent owned zones now automatically merges the perimeter by removing the redundant interior shared wall & double-gate corridor (and restores them immediately if one zone's fence is later breached).
+  - **Outer-rim & corner gate routing fix**: Fixed two pathfinding edge cases where units in the `0.35m` exterior Voronoi rim (`unitZone == targetZone`) skipped gate routing or cut prematurely toward `gateExit` through a solid wall corner (`pastMidGoingExit`). Widened arched gates (`ZoneFenceGateHalfWidth = 2.0f`), tightened owner fence clearance (`0.30f`), and added smooth corner-slide recovery.
+- **Short Capped Square Wooden Posts Visuals (`ZoneFenceSystem.cs`)**:
+  - Updated fence construction visuals to short, sturdy square brown wooden posts (`0.24m × 0.72m`) with cornice collars and procedural 4-sided pitched/pointed brown pyramid caps, matching short double wooden rails and capped gate pillars.
+- **Soldier Combat & Regeneration Rebalance + HP Bar (`SettlerUnit.cs`, `AssaultOperation.cs`, `GameConfig.cs`)**:
+  - Eliminated runaway "Terminator" soldier survival: blocked out-of-combat passive regeneration during any active assault or fence siege AND enforced an `8s` post-damage cooldown (`SoldierRegenDamageCooldownSeconds = 8.0f`) so tower arrow fire prevents healing between shots. Lowered idle regen (`5.0 → 2.5 HP/s`), raised tower arrow damage (`15 → 20`), removed free `+25 HP` healing on winning a tower assault, blocked melee swings across solid fence planks, and added a floating damaged-soldier HP bar (`SoldierHpBar`).
+- **Automated Verification**:
+  - Verified **42/42** EditMode tests (`GateWaypoint_DoesNotCutThroughSolidCornerWhenUnitIsInOuterRimOrBehindWall`, `SoldierRegenAndTowerBalance_ConstantsPreventTerminatorLoops`), **31/31** PlayMode tests (`AdjacentFriendlyFences_MergeSharedBorderWithoutDoubleWallOrTrap`, `SoldierRegen_PausedAfterTowerArrowDamageAndDuringFenceSiege`), live 3-process Ranked E2E (`e2e-live.js`), and live Chromium WebGL playtest (gathered wood, built Zone (0,0) fence, inspected posts/caps/gates with zero console errors).
+
+### Server (`v0.29.1`) — Hosted Only (No GitHub Release Binary)
+- **Live Dedicated Server & Coordinator Update (`SunnySettlers v0.29.1`, `ServerCoordinator v0.29.1`)**:
+  - Deployed updated authoritative simulation (merged fence borders, updated gate routing, soldier damage-regen cooldown, tower arrow damage `20`) and updated `ServerCoordinator/version.json` to `serverVersion: "0.29.1"`, `minClientVersion: "0.29.1"` on `https://sunnysettlers.markeyev.ru` (`35.238.83.2`).
+  - Verified **5/5** coordinator Node tests (`coordinator.test.js`), live HTTPS `/health`, and live Dedicated Server `-port 7796` smoke execution.
+
 ## v0.29.0 (2026-12-09)
 ### Client (`v0.29.0`)
 - **Zone Protection — Wooden Fence with Arched Gates (`ZoneFenceSystem.cs`, `TerritorySystem.cs`, `BuildPlacementController.cs`, `GameShellUI.cs`)**:

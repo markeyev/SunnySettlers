@@ -72,6 +72,7 @@ namespace SunnySettlers.World
         private Transform _visualsRoot;
         private Faction _viewerFaction = Faction.Blue;
         private float _siegeEffectTimer;
+        private static Mesh s_postCapMesh;
 
         public IReadOnlyList<ZoneFenceData> AllFences => _allFenceList;
         public IReadOnlyList<ZoneFenceData> ActiveFences => _activeFences;
@@ -379,6 +380,49 @@ namespace SunnySettlers.World
             }
         }
 
+        private bool IsSharedFencedFriendlyNeighbor(Vector2Int zone, Faction owner, Vector2Int neighbor)
+        {
+            if (owner == Faction.None || neighbor == zone) return false;
+            ZoneFenceData nb = GetFenceData(neighbor);
+            return nb != null && nb.HasFence && nb.CurrentHp > 0f && nb.Owner == owner;
+        }
+
+        private void RebuildAdjacentSameOwnerFences(Vector2Int zone, Faction owner)
+        {
+            if (owner == Faction.None) return;
+            if (_world != null && _world.Topology != null)
+            {
+                IReadOnlyList<Vector2Int> nbrs = _world.Topology.GetNeighbors(zone);
+                if (nbrs != null)
+                {
+                    for (int i = 0; i < nbrs.Count; i++)
+                    {
+                        ZoneFenceData nb = GetFenceData(nbrs[i]);
+                        if (nb != null && nb.HasFence && nb.CurrentHp > 0f && nb.Owner == owner)
+                        {
+                            RebuildZoneGeometry(nb);
+                            RebuildFenceVisual(nb);
+                        }
+                    }
+                    RefreshFogVisibility();
+                    return;
+                }
+            }
+
+            int[] dx = { -1, 1, 0, 0 };
+            int[] dz = { 0, 0, -1, 1 };
+            for (int i = 0; i < 4; i++)
+            {
+                ZoneFenceData nb = GetFenceData(new Vector2Int(zone.x + dx[i], zone.y + dz[i]));
+                if (nb != null && nb.HasFence && nb.CurrentHp > 0f && nb.Owner == owner)
+                {
+                    RebuildZoneGeometry(nb);
+                    RebuildFenceVisual(nb);
+                }
+            }
+            RefreshFogVisibility();
+        }
+
         private void ActivateFenceData(ZoneFenceData data, Faction owner, float hp, float maxHp, float cooldown, bool underSiege)
         {
             data.Owner = owner;
@@ -390,12 +434,13 @@ namespace SunnySettlers.World
             data.SiegeDpsWindowAccum = 0f;
             data.SiegeDpsWindowTimer = 0f;
 
-            RebuildZoneGeometry(data);
-            RebuildFenceVisual(data);
             if (!_activeFences.Contains(data))
             {
                 _activeFences.Add(data);
             }
+            RebuildZoneGeometry(data);
+            RebuildFenceVisual(data);
+            RebuildAdjacentSameOwnerFences(data.Zone, owner);
             RefreshFogVisibility();
         }
 
@@ -425,12 +470,49 @@ namespace SunnySettlers.World
                 data.HpBarFill = null;
             }
 
+            RebuildAdjacentSameOwnerFences(data.Zone, oldOwner);
+
             if (showFeedback)
             {
                 ToyAudioManager.Instance?.PlayBuildingCollapse(center);
                 FloatingFeedback.SpawnBurst(center + Vector3.up * 1.4f, Palette.TimberLight, 24, 5.2f, 0.24f);
                 FloatingFeedback.SpawnText(center + Vector3.up * 2.8f, $"{FactionUtility.GetDisplayName(oldOwner)} Fence Destroyed!", Palette.AlertCoral, 1.15f);
             }
+        }
+
+        private Vector2Int ResolveEdgeNeighborZone(Vector2Int zone, Vector2 edgeA, Vector2 edgeB, Vector2 outNorm, Vector2 centroid)
+        {
+            Vector2 mid = (edgeA + edgeB) * 0.5f;
+            if (_world != null && _world.Topology != null)
+            {
+                IReadOnlyList<Vector2Int> nbrs = _world.Topology.GetNeighbors(zone);
+                if (nbrs != null)
+                {
+                    Vector2Int bestNb = zone;
+                    float bestScore = float.MaxValue;
+                    for (int i = 0; i < nbrs.Count; i++)
+                    {
+                        Vector2Int nb = nbrs[i];
+                        if (!_world.Topology.TryGetSharedEdge(zone, nb, out Vector3 sharedMid3, out _, out _, out _)) continue;
+                        Vector2 sharedMid = new Vector2(sharedMid3.x, sharedMid3.z);
+                        float d = DistancePointToSegment(sharedMid, edgeA, edgeB) + Vector2.Distance(sharedMid, mid) * 0.25f;
+                        if (d < bestScore)
+                        {
+                            bestScore = d;
+                            bestNb = nb;
+                        }
+                    }
+                    if (bestNb != zone && bestScore <= 3.0f) return bestNb;
+                }
+            }
+
+            if (_territory != null)
+            {
+                Vector2 probe = mid + outNorm * 1.6f;
+                Vector2Int zoned = _territory.WorldToZone(new Vector3(probe.x, 0f, probe.y));
+                if (zoned != zone && _territory.IsValidCoordPublic(zoned)) return zoned;
+            }
+            return zone;
         }
 
         private void RebuildZoneGeometry(ZoneFenceData data)
@@ -442,6 +524,7 @@ namespace SunnySettlers.World
 
             List<Vector2> poly = new List<Vector2>(16);
             Vector2 centroid;
+            const float insetAmount = 0.35f;
             if (_world != null && _world.Topology != null)
             {
                 IReadOnlyList<Vector2> srcPoly = _world.Topology.GetZonePolygon(data.Zone);
@@ -451,9 +534,9 @@ namespace SunnySettlers.World
                     for (int i = 0; i < srcPoly.Count; i++)
                     {
                         Vector2 v = srcPoly[i];
-                        Vector2 dir = (centroid - v);
+                        Vector2 dir = centroid - v;
                         float len = dir.magnitude;
-                        poly.Add(len > 0.01f ? v + (dir / len) * 0.45f : v);
+                        poly.Add(len > 0.01f ? v + (dir / len) * insetAmount : v);
                     }
                 }
             }
@@ -461,7 +544,7 @@ namespace SunnySettlers.World
             {
                 Vector3 c = _territory != null ? _territory.GetZoneCenter(data.Zone) : Vector3.zero;
                 centroid = new Vector2(c.x, c.z);
-                float h = GameConfig.ZoneSize * 0.5f - 0.45f;
+                float h = GameConfig.ZoneSize * 0.5f - insetAmount;
                 poly.Add(centroid + new Vector2(-h, -h));
                 poly.Add(centroid + new Vector2(h, -h));
                 poly.Add(centroid + new Vector2(h, h));
@@ -471,81 +554,56 @@ namespace SunnySettlers.World
             data.CentroidXZ = centroid;
             data.InsetPolygonXZ.AddRange(poly);
 
-            // Place gates along shared neighbor borders that lie on dry walkable terrain
-            if (_world != null && _world.Topology != null)
+            bool[] skipEdges = new bool[poly.Count];
+
+            // For each inset edge: omit interior shared borders with same-owner fenced neighbors; place centered gates on dry exterior borders
+            for (int i = 0; i < poly.Count; i++)
             {
-                IReadOnlyList<Vector2Int> neighbors = _world.Topology.GetNeighbors(data.Zone);
-                if (neighbors != null)
+                Vector2 a = poly[i];
+                Vector2 b = poly[(i + 1) % poly.Count];
+                Vector2 ab = b - a;
+                float segLen = ab.magnitude;
+                if (segLen < 0.25f) continue;
+
+                Vector2 tangent = ab / segLen;
+                Vector2 outNorm = new Vector2(tangent.y, -tangent.x);
+                if (Vector2.Dot(outNorm, (a + b) * 0.5f - centroid) < 0f) outNorm = -outNorm;
+
+                Vector2Int nb = ResolveEdgeNeighborZone(data.Zone, a, b, outNorm, centroid);
+                if (nb != data.Zone && IsSharedFencedFriendlyNeighbor(data.Zone, data.Owner, nb))
                 {
-                    for (int i = 0; i < neighbors.Count; i++)
-                    {
-                        Vector2Int nb = neighbors[i];
-                        if (!_world.Topology.TryGetSharedEdge(data.Zone, nb, out _, out Vector3 inwardNormal3, out Vector3 edgeA3, out Vector3 edgeB3))
-                            continue;
-
-                        Vector2 a = new Vector2(edgeA3.x, edgeA3.z);
-                        Vector2 b = new Vector2(edgeB3.x, edgeB3.z);
-                        if (Vector2.Distance(a, b) < 3.4f) continue;
-
-                        if (!TryFindWalkableGateCenterOnEdge(a, b, centroid, out Vector2 gateCenter))
-                            continue;
-
-                        // Snap gate center onto inset edge line toward centroid
-                        Vector2 insetGate = gateCenter + (centroid - gateCenter).normalized * 0.42f;
-                        Vector2 tangent = (b - a).normalized;
-                        Vector2 outNorm = new Vector2(tangent.y, -tangent.x);
-                        if (Vector2.Dot(outNorm, gateCenter - centroid) < 0f) outNorm = -outNorm;
-
-                        Vector2 outPt = insetGate + outNorm * 2.15f;
-                        Vector2 inPt = insetGate - outNorm * 2.15f;
-                        float outY = _world.SampleWalkHeight(outPt.x, outPt.y);
-                        float inY = _world.SampleWalkHeight(inPt.x, inPt.y);
-
-                        data.Gates.Add(new FenceGate
-                        {
-                            CenterXZ = insetGate,
-                            OutwardNormalXZ = outNorm,
-                            TangentXZ = tangent,
-                            HalfWidth = GameConfig.ZoneFenceGateHalfWidth,
-                            OutsideEntry = new Vector3(outPt.x, outY, outPt.y),
-                            InsideEntry = new Vector3(inPt.x, inY, inPt.y),
-                            NeighborZone = nb
-                        });
-                    }
+                    skipEdges[i] = true;
+                    continue;
                 }
-            }
-            else
-            {
-                int[] dx = { -1, 1, 0, 0 };
-                int[] dz = { 0, 0, -1, 1 };
-                float h = GameConfig.ZoneSize * 0.5f - 0.45f;
-                for (int i = 0; i < 4; i++)
+
+                if (nb == data.Zone || segLen < 3.0f) continue;
+                if (!TryFindWalkableGateCenterOnEdge(a, b, centroid, out Vector2 gateCenter)) continue;
+
+                float hw = Mathf.Min(GameConfig.ZoneFenceGateHalfWidth, segLen * 0.34f);
+                Vector2 outPt = gateCenter + outNorm * 2.3f;
+                Vector2 inPt = gateCenter - outNorm * 2.3f;
+                float outY = _world != null ? _world.SampleWalkHeight(outPt.x, outPt.y) : 0f;
+                float inY = _world != null ? _world.SampleWalkHeight(inPt.x, inPt.y) : 0f;
+
+                data.Gates.Add(new FenceGate
                 {
-                    Vector2Int nb = new Vector2Int(data.Zone.x + dx[i], data.Zone.y + dz[i]);
-                    if (nb.x < 0 || nb.y < 0 || nb.x >= GameConfig.ZoneGridCount || nb.y >= GameConfig.ZoneGridCount) continue;
-                    Vector2 outNorm = new Vector2(dx[i], dz[i]);
-                    Vector2 tangent = new Vector2(-dz[i], dx[i]);
-                    Vector2 gateXZ = centroid + outNorm * h;
-                    data.Gates.Add(new FenceGate
-                    {
-                        CenterXZ = gateXZ,
-                        OutwardNormalXZ = outNorm,
-                        TangentXZ = tangent,
-                        HalfWidth = GameConfig.ZoneFenceGateHalfWidth,
-                        OutsideEntry = new Vector3(gateXZ.x + outNorm.x * 2.1f, 0f, gateXZ.y + outNorm.y * 2.1f),
-                        InsideEntry = new Vector3(gateXZ.x - outNorm.x * 2.1f, 0f, gateXZ.y - outNorm.y * 2.1f),
-                        NeighborZone = nb
-                    });
-                }
+                    CenterXZ = gateCenter,
+                    OutwardNormalXZ = outNorm,
+                    TangentXZ = tangent,
+                    HalfWidth = hw,
+                    OutsideEntry = new Vector3(outPt.x, outY, outPt.y),
+                    InsideEntry = new Vector3(inPt.x, inY, inPt.y),
+                    NeighborZone = nb
+                });
             }
 
-            BuildZoneFenceGeometry(poly, centroid, data.Gates, data.SolidSegments, data.AllSegments);
+            BuildZoneFenceGeometry(poly, centroid, data.Gates, data.SolidSegments, data.AllSegments, skipEdges);
         }
 
         private bool TryFindWalkableGateCenterOnEdge(Vector2 a, Vector2 b, Vector2 zoneCentroid, out Vector2 gateCenter)
         {
             gateCenter = (a + b) * 0.5f;
-            float[] tCandidates = { 0.5f, 0.35f, 0.65f, 0.24f, 0.76f };
+            float[] tCandidates = { 0.50f, 0.35f, 0.65f, 0.25f, 0.75f, 0.18f, 0.82f, 0.12f, 0.88f };
             float centroidSide = _world != null ? _world.GetRiverSignedDistance(new Vector3(zoneCentroid.x, 0f, zoneCentroid.y)) : 10f;
 
             for (int i = 0; i < tCandidates.Length; i++)
@@ -557,16 +615,83 @@ namespace SunnySettlers.World
                     return true;
                 }
                 Vector3 pt3 = new Vector3(pt.x, 0f, pt.y);
-                if (!_world.IsInsidePlayableIsland(pt3, 2.2f)) continue;
+                if (!_world.IsInsidePlayableIsland(pt3, 2.0f)) continue;
                 float rDist = _world.GetRiverSignedDistance(pt3);
-                // Must stay out of river channel & on a dry bank
-                if (Mathf.Abs(rDist) < 3.4f) continue;
+                // Keep gate out of river water channel & on matching dry bank
+                if (Mathf.Abs(rDist) < 3.1f) continue;
                 if (Mathf.Abs(centroidSide) >= 3.4f && rDist * centroidSide < 0f) continue;
 
                 gateCenter = pt;
                 return true;
             }
             return false;
+        }
+
+        private static Mesh GetOrCreatePostCapMesh()
+        {
+            if (s_postCapMesh != null) return s_postCapMesh;
+
+            var mesh = new Mesh { name = "FencePostCapPyramid" };
+            Vector3 apex = new Vector3(0f, 1f, 0f);
+            Vector3 bl = new Vector3(-0.5f, 0f, -0.5f);
+            Vector3 br = new Vector3(0.5f, 0f, -0.5f);
+            Vector3 tr = new Vector3(0.5f, 0f, 0.5f);
+            Vector3 tl = new Vector3(-0.5f, 0f, 0.5f);
+
+            var verts = new Vector3[]
+            {
+                // 4 pitched side triangles (flat shaded)
+                bl, apex, br,
+                br, apex, tr,
+                tr, apex, tl,
+                tl, apex, bl,
+                // Bottom cap
+                bl, tr, br,
+                bl, tl, tr
+            };
+            var uvs = new Vector2[]
+            {
+                new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f)
+            };
+            var tris = new int[]
+            {
+                0, 1, 2,
+                3, 4, 5,
+                6, 7, 8,
+                9, 10, 11,
+                12, 13, 14,
+                15, 16, 17
+            };
+
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            s_postCapMesh = mesh;
+            return s_postCapMesh;
+        }
+
+        private static GameObject AddPitchedPostCap(Transform parent, string name, Vector3 pos, Vector3 scale, Vector3 eulerDeg, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localEulerAngles = eulerDeg;
+            go.transform.localScale = scale;
+
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = GetOrCreatePostCapMesh();
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            mr.receiveShadows = true;
+            return go;
         }
 
         private void RebuildFenceVisual(ZoneFenceData data)
@@ -585,11 +710,12 @@ namespace SunnySettlers.World
             var staticBatch = new GameObject("PalisadeStatic").transform;
             staticBatch.SetParent(root.transform, false);
 
-            Material postMat = Palette.GetLit("FencePost", Palette.TimberDark, 0.12f, 0f, "wood");
+            Material postMat = Palette.GetLit("FencePostShaft", Palette.TimberDark, 0.14f, 0f, "wood");
+            Material capMat = Palette.GetLit("FencePostCap", new Color(0.45f, 0.28f, 0.16f), 0.16f, 0f, "wood");
             Material railMat = Palette.GetLit("FenceRail", Palette.TimberLight, 0.14f, 0f, "wood");
             Material trimMat = Palette.GetLit("FenceTrim", Palette.GetFactionColor(data.Owner, true), 0.18f, 0.05f);
 
-            // Build vertical palisade stakes & horizontal crossbeams along solid segments
+            // Short square wooden posts with brown shafts, pitched pyramid caps, and sturdy double rails
             for (int i = 0; i < data.SolidSegments.Count; i++)
             {
                 FenceSegment seg = data.SolidSegments[i];
@@ -614,23 +740,25 @@ namespace SunnySettlers.World
                     Vector3 vMid = new Vector3(mid.x, yMid, mid.y);
                     float spanLen = Vector3.Distance(v0, v1);
 
-                    // Top & bottom wooden crossrails
-                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "RailTop", vMid + Vector3.up * 0.88f, new Vector3(0.11f, 0.12f, spanLen + 0.06f), euler, railMat);
-                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "RailLow", vMid + Vector3.up * 0.42f, new Vector3(0.11f, 0.11f, spanLen + 0.06f), euler, railMat);
+                    // Low & upper wooden rails suited to short posts
+                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "RailTop", vMid + Vector3.up * 0.50f, new Vector3(0.09f, 0.09f, spanLen + 0.04f), euler, railMat);
+                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "RailLow", vMid + Vector3.up * 0.24f, new Vector3(0.09f, 0.09f, spanLen + 0.04f), euler, railMat);
                 }
 
-                // Palisade stakes spaced cleanly every ~0.85m
-                int stakeCount = Mathf.Max(2, Mathf.RoundToInt(len / 0.85f) + 1);
-                for (int k = 0; k < stakeCount; k++)
+                // Short square posts spaced cleanly every ~0.95m with cornice collar & pitched cap
+                int postCount = Mathf.Max(2, Mathf.RoundToInt(len / 0.95f) + 1);
+                for (int k = 0; k < postCount; k++)
                 {
-                    Vector2 p = Vector2.Lerp(seg.A, seg.B, k / (float)(stakeCount - 1));
+                    Vector2 p = Vector2.Lerp(seg.A, seg.B, k / (float)(postCount - 1));
                     float y = _world != null ? _world.SampleHeight(p.x, p.y) : 0f;
-                    float h = (k % 2 == 0) ? 1.24f : 1.08f;
-                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "Stake", new Vector3(p.x, y + h * 0.5f, p.y), new Vector3(0.16f, h, 0.16f), euler, postMat);
+                    const float shaftH = 0.72f;
+                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "PostShaft", new Vector3(p.x, y + shaftH * 0.5f, p.y), new Vector3(0.24f, shaftH, 0.24f), euler, postMat);
+                    ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "PostCollar", new Vector3(p.x, y + shaftH + 0.02f, p.y), new Vector3(0.28f, 0.045f, 0.28f), euler, capMat);
+                    AddPitchedPostCap(staticBatch, "PostCap", new Vector3(p.x, y + shaftH + 0.04f, p.y), new Vector3(0.28f, 0.20f, 0.28f), euler, capMat);
                 }
             }
 
-            // Build arched wooden gates on walkable border openings
+            // Build arched wooden gates on walkable border openings with matching capped square pillars
             for (int i = 0; i < data.Gates.Count; i++)
             {
                 FenceGate gate = data.Gates[i];
@@ -641,12 +769,16 @@ namespace SunnySettlers.World
                 float yL = _world != null ? _world.SampleHeight(leftXZ.x, leftXZ.y) : 0f;
                 float yR = _world != null ? _world.SampleHeight(rightXZ.x, rightXZ.y) : 0f;
                 float yC = _world != null ? _world.SampleHeight(gate.CenterXZ.x, gate.CenterXZ.y) : 0f;
-                float archY = Mathf.Max(yL, Mathf.Max(yR, yC)) + 1.95f;
+                const float pillarH = 1.62f;
+                float archY = Mathf.Max(yL, Mathf.Max(yR, yC)) + pillarH;
 
-                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GatePillarL", new Vector3(leftXZ.x, yL + 1.05f, leftXZ.y), new Vector3(0.28f, 2.1f, 0.28f), euler, postMat);
-                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GatePillarR", new Vector3(rightXZ.x, yR + 1.05f, rightXZ.y), new Vector3(0.28f, 2.1f, 0.28f), euler, postMat);
-                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GateArch", new Vector3(gate.CenterXZ.x, archY, gate.CenterXZ.y), new Vector3(0.30f, 0.28f, gate.HalfWidth * 2f + 0.55f), euler, railMat);
-                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GateBanner", new Vector3(gate.CenterXZ.x, archY + 0.22f, gate.CenterXZ.y), new Vector3(0.12f, 0.22f, 1.15f), euler, trimMat);
+                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GatePillarL", new Vector3(leftXZ.x, yL + pillarH * 0.5f, leftXZ.y), new Vector3(0.34f, pillarH, 0.34f), euler, postMat);
+                AddPitchedPostCap(staticBatch, "GateCapL", new Vector3(leftXZ.x, yL + pillarH, leftXZ.y), new Vector3(0.40f, 0.24f, 0.40f), euler, capMat);
+                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GatePillarR", new Vector3(rightXZ.x, yR + pillarH * 0.5f, rightXZ.y), new Vector3(0.34f, pillarH, 0.34f), euler, postMat);
+                AddPitchedPostCap(staticBatch, "GateCapR", new Vector3(rightXZ.x, yR + pillarH, rightXZ.y), new Vector3(0.40f, 0.24f, 0.40f), euler, capMat);
+
+                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GateArch", new Vector3(gate.CenterXZ.x, archY - 0.08f, gate.CenterXZ.y), new Vector3(0.28f, 0.22f, gate.HalfWidth * 2f + 0.55f), euler, railMat);
+                ToyBuildingFactory.AddPart(staticBatch, PrimitiveType.Cube, "GateBanner", new Vector3(gate.CenterXZ.x, archY + 0.12f, gate.CenterXZ.y), new Vector3(0.12f, 0.18f, 1.25f), euler, trimMat);
             }
 
             ProceduralMeshCombiner.CombineStaticHierarchy(staticBatch, null, true, _ownedMeshes);
@@ -737,12 +869,25 @@ namespace SunnySettlers.World
             List<FenceSegment> solidOut,
             List<FenceSegment> allOut)
         {
+            BuildZoneFenceGeometry(poly, centroid, gates, solidOut, allOut, null);
+        }
+
+        public static void BuildZoneFenceGeometry(
+            IReadOnlyList<Vector2> poly,
+            Vector2 centroid,
+            IReadOnlyList<FenceGate> gates,
+            List<FenceSegment> solidOut,
+            List<FenceSegment> allOut,
+            IReadOnlyList<bool> skipEdges)
+        {
             solidOut.Clear();
             allOut.Clear();
             if (poly == null || poly.Count < 3) return;
 
             for (int i = 0; i < poly.Count; i++)
             {
+                if (skipEdges != null && i < skipEdges.Count && skipEdges[i]) continue;
+
                 Vector2 a = poly[i];
                 Vector2 b = poly[(i + 1) % poly.Count];
                 Vector2 ab = b - a;
@@ -820,58 +965,49 @@ namespace SunnySettlers.World
         {
             waypoint = targetPos;
             insideGateAperture = false;
-            if (activeFences == null || activeFences.Count == 0 || unitZone == targetZone) return false;
+            if (activeFences == null || activeFences.Count == 0) return false;
+
+            Vector2 uXZ = new Vector2(unitPos.x, unitPos.z);
+            Vector2 tXZ = new Vector2(targetPos.x, targetPos.z);
 
             ZoneFenceData fenceToTraverse = null;
-            bool exiting = false;
+            float earliestHitT = float.MaxValue;
 
             for (int i = 0; i < activeFences.Count; i++)
             {
                 ZoneFenceData f = activeFences[i];
                 if (f == null || !f.HasFence || f.Owner != unitFaction || f.Gates.Count == 0) continue;
-                if (f.Zone == unitZone)
-                {
-                    fenceToTraverse = f;
-                    exiting = true;
-                    break;
-                }
-                if (f.Zone == targetZone)
-                {
-                    fenceToTraverse = f;
-                    exiting = false;
-                    break;
-                }
-            }
 
-            if (fenceToTraverse == null)
-            {
-                // Check if straight path crosses any owned fenced zone
-                Vector2 uXZ = new Vector2(unitPos.x, unitPos.z);
-                Vector2 tXZ = new Vector2(targetPos.x, targetPos.z);
-                for (int i = 0; i < activeFences.Count; i++)
+                bool hitsSolid = false;
+                float minSolidT = float.MaxValue;
+                for (int s = 0; s < f.SolidSegments.Count; s++)
                 {
-                    ZoneFenceData f = activeFences[i];
-                    if (f == null || !f.HasFence || f.Owner != unitFaction || f.Gates.Count == 0) continue;
-                    for (int s = 0; s < f.AllSegments.Count; s++)
+                    if (SegmentsIntersectParam(uXZ, tXZ, f.SolidSegments[s].A, f.SolidSegments[s].B, out float tHit))
                     {
-                        if (SegmentsIntersect(uXZ, tXZ, f.AllSegments[s].A, f.AllSegments[s].B))
-                        {
-                            fenceToTraverse = f;
-                            exiting = IsPointInsidePolygon(uXZ, f.InsetPolygonXZ);
-                            break;
-                        }
+                        hitsSolid = true;
+                        if (tHit < minSolidT) minSolidT = tHit;
                     }
-                    if (fenceToTraverse != null) break;
+                }
+
+                bool uInside = f.InsetPolygonXZ.Count >= 3 && IsPointInsidePolygon(uXZ, f.InsetPolygonXZ);
+                bool tInside = f.InsetPolygonXZ.Count >= 3 && IsPointInsidePolygon(tXZ, f.InsetPolygonXZ);
+                bool crossesPolygonWithoutOpening = uInside != tInside && !CrossesInsideAnyGateOpening(uXZ, tXZ, f.Gates);
+
+                if ((hitsSolid || crossesPolygonWithoutOpening) && minSolidT < earliestHitT)
+                {
+                    earliestHitT = hitsSolid ? minSolidT : 0.5f;
+                    fenceToTraverse = f;
                 }
             }
 
             if (fenceToTraverse == null || fenceToTraverse.Gates.Count == 0) return false;
 
-            Vector2 pos2 = new Vector2(unitPos.x, unitPos.z);
-            Vector2 tgt2 = new Vector2(targetPos.x, targetPos.z);
+            bool exiting = fenceToTraverse.InsetPolygonXZ.Count >= 3
+                ? IsPointInsidePolygon(uXZ, fenceToTraverse.InsetPolygonXZ)
+                : fenceToTraverse.Zone == unitZone;
+
             FenceGate bestGate = fenceToTraverse.Gates[0];
             float bestCost = float.MaxValue;
-
             for (int i = 0; i < fenceToTraverse.Gates.Count; i++)
             {
                 FenceGate g = fenceToTraverse.Gates[i];
@@ -879,7 +1015,7 @@ namespace SunnySettlers.World
                 Vector3 exit = exiting ? g.OutsideEntry : g.InsideEntry;
                 Vector2 entry2 = new Vector2(entry.x, entry.z);
                 Vector2 exit2 = new Vector2(exit.x, exit.z);
-                float cost = Vector2.Distance(pos2, entry2) + Vector2.Distance(exit2, tgt2);
+                float cost = Vector2.Distance(uXZ, entry2) + Vector2.Distance(exit2, tXZ);
                 if (g.NeighborZone == targetZone) cost -= 2.5f;
                 if (cost < bestCost)
                 {
@@ -890,14 +1026,14 @@ namespace SunnySettlers.World
 
             Vector3 gateEntry = exiting ? bestGate.InsideEntry : bestGate.OutsideEntry;
             Vector3 gateExit = exiting ? bestGate.OutsideEntry : bestGate.InsideEntry;
-            float signedAlongGateNorm = Vector2.Dot(pos2 - bestGate.CenterXZ, bestGate.OutwardNormalXZ);
-            float lateralFromGateCenter = Mathf.Abs(Vector2.Dot(pos2 - bestGate.CenterXZ, bestGate.TangentXZ));
-            float entryDist = Vector2.Distance(pos2, new Vector2(gateEntry.x, gateEntry.z));
+            float signedAlongGateNorm = Vector2.Dot(uXZ - bestGate.CenterXZ, bestGate.OutwardNormalXZ);
+            float lateralFromGateCenter = Mathf.Abs(Vector2.Dot(uXZ - bestGate.CenterXZ, bestGate.TangentXZ));
+            float entryDist = Vector2.Distance(uXZ, new Vector2(gateEntry.x, gateEntry.z));
 
-            bool alignedInOpening = lateralFromGateCenter <= (bestGate.HalfWidth - 0.30f) && Mathf.Abs(signedAlongGateNorm) <= 2.35f;
-            bool pastMidGoingExit = exiting ? (signedAlongGateNorm > -0.35f) : (signedAlongGateNorm < 0.35f);
+            bool alignedInOpening = lateralFromGateCenter <= Mathf.Max(0.35f, bestGate.HalfWidth - 0.35f)
+                && Mathf.Abs(signedAlongGateNorm) <= 2.4f;
 
-            if (entryDist <= 1.25f || alignedInOpening || pastMidGoingExit)
+            if (entryDist <= 0.95f || alignedInOpening)
             {
                 waypoint = gateExit;
                 insideGateAperture = true;
@@ -910,13 +1046,62 @@ namespace SunnySettlers.World
             return true;
         }
 
+        private static bool CrossesInsideAnyGateOpening(Vector2 a, Vector2 b, IReadOnlyList<FenceGate> gates)
+        {
+            if (gates == null) return false;
+            for (int i = 0; i < gates.Count; i++)
+            {
+                FenceGate g = gates[i];
+                float hw = Mathf.Max(0.35f, g.HalfWidth - 0.35f);
+                Vector2 gA = g.CenterXZ - g.TangentXZ * hw;
+                Vector2 gB = g.CenterXZ + g.TangentXZ * hw;
+                if (SegmentsIntersect(a, b, gA, gB)) return true;
+            }
+            return false;
+        }
+
+        private static bool SegmentsIntersectParam(Vector2 p1, Vector2 p2, Vector2 q1, Vector2 q2, out float tP)
+        {
+            tP = 0f;
+            Vector2 r = p2 - p1;
+            Vector2 s = q2 - q1;
+            float denom = Cross(r, s);
+            if (Mathf.Abs(denom) < 0.00001f) return false;
+            Vector2 qp = q1 - p1;
+            float t = Cross(qp, s) / denom;
+            float u = Cross(qp, r) / denom;
+            if (t >= 0f && t <= 1f && u >= 0f && u <= 1f)
+            {
+                tP = t;
+                return true;
+            }
+            return false;
+        }
+
+        public static bool IsBlockedByAnyFence(Vector2 aXZ, Faction aFaction, Vector2 bXZ, Faction bFaction, IReadOnlyList<ZoneFenceData> activeFences)
+        {
+            if (activeFences == null) return false;
+            for (int i = 0; i < activeFences.Count; i++)
+            {
+                ZoneFenceData f = activeFences[i];
+                if (f == null || !f.HasFence || f.CurrentHp <= 0f) continue;
+                List<FenceSegment> segs = (aFaction != f.Owner || bFaction != f.Owner) ? f.AllSegments : f.SolidSegments;
+                for (int s = 0; s < segs.Count; s++)
+                {
+                    if (SegmentsIntersect(aXZ, bXZ, segs[s].A, segs[s].B)) return true;
+                }
+            }
+            return false;
+        }
+
         public static bool ResolveFenceCollision(
             Vector2 prevXZ,
             Vector2 nextXZ,
             Faction unitFaction,
             IReadOnlyList<ZoneFenceData> activeFences,
             float clearance,
-            out Vector2 resolvedXZ)
+            out Vector2 resolvedXZ,
+            float ownerClearanceOverride = -1f)
         {
             resolvedXZ = nextXZ;
             if (activeFences == null || activeFences.Count == 0) return false;
@@ -930,9 +1115,13 @@ namespace SunnySettlers.World
                     if (f == null || !f.HasFence || f.CurrentHp <= 0f) continue;
 
                     bool isEnemy = unitFaction != f.Owner;
+                    float segClearance = isEnemy
+                        ? clearance
+                        : (ownerClearanceOverride > 0f ? Mathf.Min(clearance, ownerClearanceOverride) : clearance);
+
                     if (isEnemy && f.InsetPolygonXZ.Count >= 3 && IsPointInsidePolygon(resolvedXZ, f.InsetPolygonXZ))
                     {
-                        resolvedXZ = ProjectPointOutsidePolygon(resolvedXZ, f.InsetPolygonXZ, clearance);
+                        resolvedXZ = ProjectPointOutsidePolygon(resolvedXZ, f.InsetPolygonXZ, segClearance);
                         blockedAny = true;
                         continue;
                     }
@@ -943,7 +1132,7 @@ namespace SunnySettlers.World
                         FenceSegment seg = segs[s];
                         bool crossed = SegmentsIntersect(prevXZ, resolvedXZ, seg.A, seg.B);
                         float dist = DistancePointToSegment(resolvedXZ, seg.A, seg.B, out Vector2 closest);
-                        if (!crossed && dist >= clearance) continue;
+                        if (!crossed && dist >= segClearance) continue;
 
                         float sideSign;
                         if (isEnemy)
@@ -966,7 +1155,7 @@ namespace SunnySettlers.World
                             anchor = seg.A + segVec * t;
                         }
 
-                        resolvedXZ = anchor + seg.OutwardNormal * (sideSign * clearance);
+                        resolvedXZ = anchor + seg.OutwardNormal * (sideSign * segClearance);
                         blockedAny = true;
                     }
                 }
@@ -1238,7 +1427,7 @@ namespace SunnySettlers.World
                     resolvedXZ = afterBldg;
                     changed = true;
                 }
-                if (ResolveFenceCollision(prevXZ, resolvedXZ, unitFaction, _activeFences, GameConfig.FenceCollisionClearance, out Vector2 afterFence))
+                if (ResolveFenceCollision(prevXZ, resolvedXZ, unitFaction, _activeFences, GameConfig.FenceCollisionClearance, out Vector2 afterFence, GameConfig.OwnerFenceCollisionClearance))
                 {
                     resolvedXZ = afterFence;
                     changed = true;

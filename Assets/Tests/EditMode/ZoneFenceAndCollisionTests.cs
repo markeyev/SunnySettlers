@@ -121,15 +121,27 @@ namespace SunnySettlers.Tests.EditMode
                 NeighborZone = new Vector2Int(0, 1)
             };
 
+            var centroid = Vector2.zero;
+            var poly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(-10f, 10f)
+            };
+
             var data = new ZoneFenceData
             {
                 Zone = new Vector2Int(0, 0),
                 Owner = Faction.Blue,
                 HasFence = true,
                 CurrentHp = 100f,
-                MaxHp = 100f
+                MaxHp = 100f,
+                CentroidXZ = centroid
             };
+            data.InsetPolygonXZ.AddRange(poly);
             data.Gates.Add(gate);
+            ZoneFenceSystem.BuildZoneFenceGeometry(poly, centroid, data.Gates, data.SolidSegments, data.AllSegments);
 
             bool routed = ZoneFenceSystem.TryFindBestGateWaypointStatic(
                 new Vector3(5f, 0f, 5f),
@@ -260,6 +272,91 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(2, snap.ZoneX);
             Assert.AreEqual(3, snap.ZoneY);
             Assert.AreEqual(4500f, snap.CurrentHp, 0.01f);
+        }
+
+        [Test]
+        public void GateWaypoint_DoesNotCutThroughSolidCornerWhenUnitIsInOuterRimOrBehindWall()
+        {
+            var centroid = Vector2.zero;
+            var poly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(-10f, 10f)
+            };
+
+            var gate = new FenceGate
+            {
+                CenterXZ = new Vector2(0f, 10f),
+                OutwardNormalXZ = new Vector2(0f, 1f),
+                TangentXZ = new Vector2(1f, 0f),
+                HalfWidth = GameConfig.ZoneFenceGateHalfWidth,
+                OutsideEntry = new Vector3(0f, 0f, 12.3f),
+                InsideEntry = new Vector3(0f, 0f, 7.7f),
+                NeighborZone = new Vector2Int(0, 1)
+            };
+
+            var solidSegs = new List<FenceSegment>();
+            var allSegs = new List<FenceSegment>();
+            ZoneFenceSystem.BuildZoneFenceGeometry(poly, centroid, new List<FenceGate> { gate }, solidSegs, allSegs);
+
+            var data = new ZoneFenceData
+            {
+                Zone = Vector2Int.zero,
+                Owner = Faction.Blue,
+                HasFence = true,
+                CurrentHp = GameConfig.ZoneFenceMaxHp,
+                MaxHp = GameConfig.ZoneFenceMaxHp,
+                CentroidXZ = centroid
+            };
+            data.InsetPolygonXZ.AddRange(poly);
+            data.Gates.Add(gate);
+            data.SolidSegments.AddRange(solidSegs);
+            data.AllSegments.AddRange(allSegs);
+            var fences = new List<ZoneFenceData> { data };
+
+            // Unit standing in the 0.35m outer Voronoi rim (same ZoneCoord (0,0) as fence, just outside inset z=10.15)
+            // heading inside to (0,0): must STILL route to OutsideEntry FIRST, not straight to InsideEntry!
+            bool routedFromRim = ZoneFenceSystem.TryFindBestGateWaypointStatic(
+                new Vector3(5.5f, 0f, 10.2f),
+                new Vector3(0f, 0f, 0f),
+                Faction.Blue,
+                Vector2Int.zero,
+                Vector2Int.zero,
+                fences,
+                out Vector3 rimWp,
+                out bool rimInAperture);
+            Assert.IsTrue(routedFromRim, "Unit in exterior zone rim must route through gate instead of pushing into solid wall");
+            Assert.IsFalse(rimInAperture);
+            Assert.AreEqual(gate.OutsideEntry.x, rimWp.x, 0.05f);
+            Assert.AreEqual(gate.OutsideEntry.z, rimWp.z, 0.05f);
+
+            // Unit standing on opposite solid side (x=9.2, z=9.2 inside) wanting to reach x=11, z=9.2 (right outside east wall):
+            // even though z=9.2 > CenterXZ.y-0.35 if north gate were checked with pastMidGoingExit, it MUST route to InsideEntry FIRST!
+            bool routedCorner = ZoneFenceSystem.TryFindBestGateWaypointStatic(
+                new Vector3(9.2f, 0f, 9.2f),
+                new Vector3(11.5f, 0f, 9.2f),
+                Faction.Blue,
+                Vector2Int.zero,
+                new Vector2Int(1, 0),
+                fences,
+                out Vector3 cornerWp,
+                out bool cornerInAperture);
+            Assert.IsTrue(routedCorner);
+            Assert.IsFalse(cornerInAperture);
+            Assert.AreEqual(gate.InsideEntry.x, cornerWp.x, 0.05f);
+            Assert.AreEqual(gate.InsideEntry.z, cornerWp.z, 0.05f);
+        }
+
+        [Test]
+        public void SoldierRegenAndTowerBalance_ConstantsPreventTerminatorLoops()
+        {
+            Assert.GreaterOrEqual(GameConfig.SoldierRegenDamageCooldownSeconds, 6.0f);
+            Assert.GreaterOrEqual(GameConfig.TowerArrowDamage, 20f);
+            Assert.LessOrEqual(GameConfig.SoldierFriendlyZoneRegenPerSec, 3.0f);
+            Assert.GreaterOrEqual(GameConfig.ZoneFenceGateHalfWidth, 2.0f);
+            Assert.LessOrEqual(GameConfig.OwnerFenceCollisionClearance, GameConfig.FenceCollisionClearance);
         }
     }
 }

@@ -250,13 +250,6 @@ namespace SunnySettlers.Gameplay
         {
             State = AssaultState.WonAwaitingBuild;
             TargetTower.BeginBuildFromAssault();
-            for (int i = 0; i < Attackers.Count; i++)
-            {
-                if (Attackers[i] != null && Attackers[i].IsAlive)
-                {
-                    Attackers[i].Heal(25f);
-                }
-            }
             FloatingFeedback.SpawnText(
                 RallyPoint + Vector3.up * 2.5f,
                 "Enemy Tower Fallen! Building Ours!",
