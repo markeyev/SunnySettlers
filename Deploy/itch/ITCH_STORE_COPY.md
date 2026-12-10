@@ -40,7 +40,7 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 | `[6]` | **Barracks** | Independently trains Settlers into Soldiers (Food + Wood) |
 | `[7]` | **Watchtower** | Claims adjacent neutral or enemy zones |
 | `[8]` | **Scout Lodge** | Reveals hidden mist & enemy expansion |
-| `[9]` | **Zone Fence** | Fortifies owned zone (`8–18W`) with arched gates; slows enemy assaults |
+| `[9]` | **Militia Reserve** | Buildable bellhouse (`10W`, `1000 HP`, `0S`); blocks enemy Watchtowers until sieged (`60s` cooldown) |
 | `[X]` | **Remove** | Demolishes Houses/Towers (`50% Wood / 100% Stone` refund) |
 
 **Camera Controls**: `WASD` or Arrow keys to pan · Mouse Wheel to zoom · Left-click to place · Right-click or `Esc` to cancel.
@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.30.2
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.30.2
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.31.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.31.0
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.31.0` — Ready to Paste)
+
+### Sunny Settlers v0.31.0 — Citizen Militia Reserve & Enemy Tower Stone Salvage
+- **Citizen Militia Reserve (`[9]` — `10 Wood`, `1000 HP`, Zero Obstacles)**: Replaced physical perimeter wooden fences with a real buildable **Citizen Militia Reserve** bellhouse. Once constructed, its ringing bell and 4 spear-and-buckler Citizen Militia defenders protect the zone and block rival Watchtower placement until besieged (`60s` rebuild cooldown after defeat)—with zero perimeter walls to trap settlers or bridge traffic!
+- **Enemy Watchtower Stone Salvage**: Capturing or destroying an enemy Watchtower now salvages all Stone spent on that tower (`3 Stone` on completed towers) back to your economy, fixing late-game stone lockouts without tearing down your own buildings.
+- **Online PvP Sync Updated**: Dedicated server and matchmaking coordinator updated to **`v0.31.0`** at `https://sunnysettlers.markeyev.ru`.
 
 ## Devlog / Release Notes (`v0.30.2` — Ready to Paste)
 

@@ -164,25 +164,22 @@ namespace SunnySettlers.Networking
                     yield break;
                 }
 
-                // Exercise Zone Fence RPC replication when affordable on builder home zone
-                if (sim.Fences != null && econ != null)
+                // Exercise Citizen Militia Reserve placement RPC replication when affordable
+                if (econ != null && econ.Wood >= GameConfig.MilitiaGarrisonWoodCost)
                 {
-                    Vector2Int homeZone = sim.Territory != null
-                        ? sim.Territory.WorldToZone(localFaction == Faction.Blue ? sim.World.BlueTownHallPos : sim.World.RedTownHallPos)
-                        : Vector2Int.zero;
-                    int fenceCost = sim.Fences.GetZoneFenceWoodCost(homeZone);
-                    if (econ.Wood >= fenceCost)
+                    if (TryFindBuildSpot(sim, localFaction, BuildingType.MilitiaGarrison, out Vector3 militiaSpot))
                     {
-                        PvPNetworkController.Instance.RequestBuildZoneFenceRpc((byte)homeZone.x, (byte)homeZone.y);
-                        float fenceDeadline = Time.realtimeSinceStartup + 6f;
-                        while (Time.realtimeSinceStartup < fenceDeadline)
+                        int beforeCount = sim.Buildings.Count;
+                        PvPNetworkController.Instance.RequestPlaceBuildingRpc((byte)BuildingType.MilitiaGarrison, militiaSpot);
+                        float militiaDeadline = Time.realtimeSinceStartup + 6f;
+                        while (Time.realtimeSinceStartup < militiaDeadline)
                         {
-                            if (sim.Fences.HasFence(homeZone)) break;
+                            if (sim.Buildings.Count > beforeCount) break;
                             yield return null;
                         }
-                        if (!sim.Fences.HasFence(homeZone))
+                        if (sim.Buildings.Count <= beforeCount)
                         {
-                            FailAndQuit($"Zone Fence RPC did not replicate on zone {homeZone}");
+                            FailAndQuit("Militia Reserve placement RPC did not replicate.");
                             yield break;
                         }
                     }

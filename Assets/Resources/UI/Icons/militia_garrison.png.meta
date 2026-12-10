@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 34a139f351d6549499ef383bf88f16e3
+guid: 169921ba367f1a44f881f09d9db81e77
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: -8266720329175738786
-    second: fence_0
+      213: -6201399903884567968
+    second: militia_garrison_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -115,7 +115,7 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: fence_0
+      name: militia_garrison_0
       rect:
         serializedVersion: 2
         x: 0
@@ -130,8 +130,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: e56daf9d8a5b64d80800000000000000
-      internalID: -8266720329175738786
+      spriteID: 06a91d2d4a330f9a0800000000000000
+      internalID: -6201399903884567968
       vertices: []
       indices: 
       edges: []

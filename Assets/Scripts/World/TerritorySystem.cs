@@ -472,7 +472,7 @@ namespace SunnySettlers.World
                         }
                     }
 
-                    if ((type == BuildingType.Farm || type == BuildingType.FishermanHut) && buildings != null)
+                    if ((type == BuildingType.Farm || type == BuildingType.FishermanHut || type == BuildingType.MilitiaGarrison) && buildings != null)
                     {
                         for (int i = 0; i < buildings.Count; i++)
                         {
@@ -482,8 +482,32 @@ namespace SunnySettlers.World
                             {
                                 reason = type == BuildingType.Farm
                                     ? $"Only 1 Farm allowed in Zone ({zone.x},{zone.y})!"
-                                    : $"Only 1 Fisherman's Hut allowed in Zone ({zone.x},{zone.y})!";
+                                    : (type == BuildingType.FishermanHut
+                                        ? $"Only 1 Fisherman's Hut allowed in Zone ({zone.x},{zone.y})!"
+                                        : $"Only 1 Militia Reserve allowed in Zone ({zone.x},{zone.y})!");
                                 return false;
+                            }
+                        }
+                    }
+
+                    if (type == BuildingType.MilitiaGarrison)
+                    {
+                        if (_fences != null && _fences.GetCooldownRemaining(zone) > 0.05f)
+                        {
+                            reason = $"Militia Reserve cooldown: {Mathf.CeilToInt(_fences.GetCooldownRemaining(zone))}s remaining after attack!";
+                            return false;
+                        }
+                        if (assaults != null)
+                        {
+                            for (int i = 0; i < assaults.Count; i++)
+                            {
+                                AssaultOperation op = assaults[i];
+                                if (op != null && op.TargetZone == zone &&
+                                    op.State != AssaultState.Completed && op.State != AssaultState.FailedCanceled)
+                                {
+                                    reason = $"Cannot build Militia Reserve in Zone ({zone.x},{zone.y}) during an active siege!";
+                                    return false;
+                                }
                             }
                         }
                     }
@@ -542,14 +566,11 @@ namespace SunnySettlers.World
             BuildingInstance enemyTowerInZone = FindEnemyTowerOrHallInZone(zone, enemyFaction, buildings);
             if (zoneOwner == enemyFaction || enemyTowerInZone != null)
             {
-                if (_fences != null && _fences.HasFence(zone))
+                BuildingInstance garrison = FindCompletedMilitiaGarrisonInZone(zone, enemyFaction, buildings);
+                if (garrison != null)
                 {
-                    ZoneFenceData fenceData = _fences.GetFenceData(zone);
-                    if (fenceData != null && fenceData.Owner == enemyFaction)
-                    {
-                        reason = $"Zone ({zone.x},{zone.y}) is Protected by Fence! Click it to breach first ({Mathf.CeilToInt(fenceData.CurrentHp)} HP).";
-                        return false;
-                    }
+                    reason = $"Zone ({zone.x},{zone.y}) is Protected by Citizen Militia! Click it to attack first ({Mathf.CeilToInt(garrison.CurrentHp)} HP).";
+                    return false;
                 }
                 isEnemyLandAssault = true;
                 return true;
@@ -557,6 +578,35 @@ namespace SunnySettlers.World
 
             // Unowned adjacent neutral zone with no enemy tower -> peaceful claim!
             return true;
+        }
+
+        public BuildingInstance FindCompletedMilitiaGarrisonInZone(Vector2Int zone, Faction owner, IReadOnlyList<BuildingInstance> buildings)
+        {
+            if (buildings == null) return null;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                BuildingInstance b = buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != owner) continue;
+                if (b.Type == BuildingType.MilitiaGarrison && b.State == BuildingState.Complete && b.CurrentHp > 0f && WorldToZone(b.transform.position) == zone)
+                {
+                    return b;
+                }
+            }
+            return null;
+        }
+
+        public bool HasAnyMilitiaGarrisonInZone(Vector2Int zone, IReadOnlyList<BuildingInstance> buildings)
+        {
+            if (buildings == null) return false;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                BuildingInstance b = buildings[i];
+                if (b != null && !b.IsDestroyed && b.Type == BuildingType.MilitiaGarrison && WorldToZone(b.transform.position) == zone)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         public BuildingInstance FindEnemyTowerOrHallInZone(Vector2Int zone, Faction enemyFaction, IReadOnlyList<BuildingInstance> buildings)

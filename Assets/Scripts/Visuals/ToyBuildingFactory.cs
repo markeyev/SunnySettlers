@@ -16,6 +16,7 @@ namespace SunnySettlers.Visuals
         public Transform PennantPivot;
         public Transform CranePivot;
         public Transform TrainingDummyPivot;
+        public Transform BellPivot;
         public ParticleSystem ChimneySmoke;
         public Renderer[] FactionBannerRenderers;
     }
@@ -80,6 +81,9 @@ namespace SunnySettlers.Visuals
                 case BuildingType.PathfinderLodge:
                     BuildPathfinderLodgeComplete(refs, teamColor);
                     break;
+                case BuildingType.MilitiaGarrison:
+                    BuildMilitiaGarrisonComplete(refs, teamColor);
+                    break;
             }
 
             if (type == BuildingType.DefenseTower)
@@ -103,6 +107,7 @@ namespace SunnySettlers.Visuals
             if (refs.PennantPivot != null) stage3Excluded.Add(refs.PennantPivot);
             if (refs.CranePivot != null) stage3Excluded.Add(refs.CranePivot);
             if (refs.TrainingDummyPivot != null) stage3Excluded.Add(refs.TrainingDummyPivot);
+            if (refs.BellPivot != null) stage3Excluded.Add(refs.BellPivot);
             if (refs.ChimneySmoke != null) stage3Excluded.Add(refs.ChimneySmoke.transform);
             ProceduralMeshCombiner.CombineStaticHierarchy(refs.Stage3Complete.transform, stage3Excluded);
 
@@ -1083,6 +1088,86 @@ namespace SunnySettlers.Visuals
             AddLanternPost(p, new Vector3(cab.x + 0.62f, 0.16f, frontZ - 0.18f), ironMat, winMat);
 
             refs.PennantPivot = AddFlagpole(p, twr + new Vector3(0.44f, 2.74f, 0.44f), 1.35f, bannerMat, goldMat, ironMat);
+        }
+
+        // ---- 10. CITIZEN MILITIA RESERVE BELLHOUSE (10W, 0S -> Timber Watch-Belfry & Rally Post) ----
+
+        private static void BuildMilitiaGarrisonComplete(BuildingVisualRefs refs, Color teamColor)
+        {
+            Transform p = refs.Stage3Complete.transform;
+            Material stoneDark = Palette.GetLit("MilitiaStone", Palette.GraniteDark, 0.18f, 0f, "stone", null, new Vector2(1.2f, 1.0f));
+            Material plankMat = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
+            Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
+            Material roofMat = Palette.GetLit("MilitiaRoof", Palette.RoofTerracottaRich, 0.28f, 0f, "terracotta_tiles", null, new Vector2(1.3f, 1.2f));
+            Material plasterMat = Palette.GetLit("MilitiaPlaster", Palette.PlasterWarm, 0.18f, 0f, "plaster");
+            Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
+            Material brassMat = Palette.GetLit("BrassBell", Palette.AccentGold, 0.62f, 0.72f);
+            Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
+            Material shieldRimMat = Palette.GetLit("MilitiaShieldRim", Palette.SteelPolished, 0.56f, 0.72f);
+
+            // Low Fieldstone Threshold Plinth + Timber Hall Base
+            AddPart(p, PrimitiveType.Cube, "BaseCurb", new Vector3(0f, 0.11f, 0f), new Vector3(1.88f, 0.22f, 1.88f), Vector3.zero, stoneDark);
+            AddPart(p, PrimitiveType.Cube, "HallWalls", new Vector3(0f, 0.76f, 0f), new Vector3(1.56f, 1.14f, 1.52f), Vector3.zero, plasterMat);
+
+            for (int ix = -1; ix <= 1; ix += 2)
+            {
+                for (int iz = -1; iz <= 1; iz += 2)
+                {
+                    AddPart(p, PrimitiveType.Cube, $"MainPost_{ix}_{iz}", new Vector3(ix * 0.74f, 0.76f, iz * 0.72f), new Vector3(0.16f, 1.18f, 0.16f), Vector3.zero, timberMat);
+                }
+            }
+            AddPart(p, PrimitiveType.Cube, "MidBeamF", new Vector3(0f, 1.32f, -0.74f), new Vector3(1.66f, 0.14f, 0.12f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "MidBeamB", new Vector3(0f, 1.32f, 0.74f), new Vector3(1.66f, 0.14f, 0.12f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "MidBeamL", new Vector3(-0.76f, 1.32f, 0f), new Vector3(0.12f, 0.14f, 1.60f), Vector3.zero, timberMat);
+            AddPart(p, PrimitiveType.Cube, "MidBeamR", new Vector3(0.76f, 1.32f, 0f), new Vector3(0.12f, 0.14f, 1.60f), Vector3.zero, timberMat);
+
+            // Front Arched Door & Flank Militia Weapon Rack + Painted Buckler Shields
+            AddSculptedArchedPortal(p, new Vector3(0f, 0.20f, -0.78f), 0.74f, 0.96f, timberMat, plankMat, ironMat, brassMat);
+
+            Mesh roundShield = MedievalBuildingMeshFactory.CreateHeaterShieldMesh(0.42f, 0.44f, 0.055f);
+            MedievalBuildingMeshFactory.CreateMeshObject(p, "ShieldL", roundShield, new Vector3(-0.81f, 0.76f, 0f), Quaternion.Euler(0f, 90f, 0f), bannerMat);
+            MedievalBuildingMeshFactory.CreateMeshObject(p, "ShieldR", roundShield, new Vector3(0.81f, 0.76f, 0f), Quaternion.Euler(0f, -90f, 0f), bannerMat);
+            AddPart(p, PrimitiveType.Cylinder, "DoorSpearL", new Vector3(-0.56f, 0.92f, -0.88f), new Vector3(0.045f, 0.85f, 0.045f), new Vector3(0f, 0f, 6f), plankMat);
+            AddPart(p, PrimitiveType.Cube, "DoorSpearTipL", new Vector3(-0.65f, 1.78f, -0.88f), new Vector3(0.08f, 0.20f, 0.04f), new Vector3(0f, 0f, 6f), shieldRimMat);
+            AddPart(p, PrimitiveType.Cylinder, "DoorSpearR", new Vector3(0.56f, 0.92f, -0.88f), new Vector3(0.045f, 0.85f, 0.045f), new Vector3(0f, 0f, -6f), plankMat);
+            AddPart(p, PrimitiveType.Cube, "DoorSpearTipR", new Vector3(0.65f, 1.78f, -0.88f), new Vector3(0.08f, 0.20f, 0.04f), new Vector3(0f, 0f, -6f), shieldRimMat);
+
+            // Lower Pyramidal Eaves Skirt + Open Timber Belfry Stage Supporting Swinging Brass Bell
+            MedievalBuildingMeshFactory.CreateMeshObject(p, "HallRoofSkirt",
+                MedievalBuildingMeshFactory.CreatePyramidalSpireMesh(2.05f, 2.02f, 0.72f, 4, 0.14f),
+                new Vector3(0f, 1.34f, 0f), Quaternion.identity, roofMat);
+
+            float belfryBaseY = 1.92f;
+            float belfryTopY = 2.98f;
+            for (int ix = -1; ix <= 1; ix += 2)
+            {
+                for (int iz = -1; iz <= 1; iz += 2)
+                {
+                    AddPart(p, PrimitiveType.Cube, $"BelfryPost_{ix}_{iz}",
+                        new Vector3(ix * 0.44f, (belfryBaseY + belfryTopY) * 0.5f, iz * 0.44f),
+                        new Vector3(0.13f, belfryTopY - belfryBaseY, 0.13f), Vector3.zero, timberMat);
+                }
+            }
+            AddPart(p, PrimitiveType.Cube, "BellCrossbeam", new Vector3(0f, belfryTopY - 0.06f, 0f), new Vector3(1.06f, 0.14f, 0.16f), Vector3.zero, timberMat);
+
+            // Swinging Brass Garrison Bell Pivot (excluded from static combine so it rings when besieged)
+            var bellPivotGo = new GameObject("BellPivot");
+            bellPivotGo.transform.SetParent(p, false);
+            bellPivotGo.transform.localPosition = new Vector3(0f, belfryTopY - 0.10f, 0f);
+            refs.BellPivot = bellPivotGo.transform;
+
+            AddPart(refs.BellPivot, PrimitiveType.Cube, "BellYoke", new Vector3(0f, -0.06f, 0f), new Vector3(0.24f, 0.11f, 0.18f), Vector3.zero, timberMat);
+            MedievalBuildingMeshFactory.CreateMeshObject(refs.BellPivot, "BrassBell",
+                MedievalBuildingMeshFactory.CreateMedievalBellMesh(0.28f, 0.44f),
+                new Vector3(0f, -0.52f, 0f), Quaternion.identity, brassMat);
+            AddPart(refs.BellPivot, PrimitiveType.Sphere, "BellClapper", new Vector3(0f, -0.54f, 0f), new Vector3(0.13f, 0.13f, 0.13f), Vector3.zero, ironMat);
+
+            // Steep Pitched Belfry Spire Roof + Pennant
+            MedievalBuildingMeshFactory.CreateMeshObject(p, "BelfryRoof",
+                MedievalBuildingMeshFactory.CreateConicalTurretRoofMesh(0.84f, 1.18f, 4, 0.12f),
+                new Vector3(0f, belfryTopY - 0.02f, 0f), Quaternion.Euler(0f, 45f, 0f), roofMat);
+
+            refs.PennantPivot = AddFlagpole(p, new Vector3(0f, belfryTopY + 1.12f, 0f), 1.32f, bannerMat, brassMat, ironMat);
         }
 
         // ---- Assault Contested Site (Crossed Broadswords & War Banner) ----

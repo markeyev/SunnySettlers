@@ -18,6 +18,9 @@ namespace SunnySettlers.Gameplay
         public Vector2Int TargetZone { get; }
         public BuildingInstance TargetTower { get; }
         public BuildingInstance EnemyControllingTower { get; }
+        public int EnemyTowerSalvageStone { get; private set; }
+        public Vector3 EnemyTowerLastPosition { get; private set; }
+        public bool EnemyTowerStoneSalvaged { get; set; }
         public Faction Attacker { get; }
         public Faction Defender { get; }
         public int ReservedWood { get; }
@@ -45,6 +48,20 @@ namespace SunnySettlers.Gameplay
             Defender = defender;
             ReservedWood = reservedWood;
             ReservedStone = reservedStone;
+            RefreshEnemyTowerSalvageInfo();
+        }
+
+        public void RefreshEnemyTowerSalvageInfo()
+        {
+            if (EnemyControllingTower == null || EnemyControllingTower.Type != BuildingType.DefenseTower) return;
+            EnemyTowerLastPosition = EnemyControllingTower.transform.position;
+            EnemyTowerSalvageStone = EnemyControllingTower.State == BuildingState.Complete
+                ? Mathf.Max(EnemyControllingTower.Spec.StoneCost, EnemyControllingTower.DeliveredStone)
+                : EnemyControllingTower.DeliveredStone;
+            if (EnemyControllingTower.StoneSalvaged)
+            {
+                EnemyTowerStoneSalvaged = true;
+            }
         }
 
         public Vector3 RallyPoint => TargetTower != null ? TargetTower.transform.position : Vector3.zero;
@@ -94,6 +111,8 @@ namespace SunnySettlers.Gameplay
             didEnemyDemolishOurs = false;
 
             if (State == AssaultState.Completed || State == AssaultState.FailedCanceled) return;
+
+            RefreshEnemyTowerSalvageInfo();
 
             if (TargetTower == null || TargetTower.IsDestroyed)
             {
@@ -259,30 +278,31 @@ namespace SunnySettlers.Gameplay
         }
     }
 
-    public sealed class ZoneFenceSiegeOperation
+    public sealed class MilitiaSiegeOperation
     {
         public readonly int SiegeId;
         public readonly Faction Attacker;
         public readonly Faction Defender;
         public readonly Vector2Int TargetZone;
-        public readonly Vector3 StandOffPoint;
+        public readonly BuildingInstance TargetGarrison;
         public readonly List<SettlerUnit> Attackers = new List<SettlerUnit>();
         public readonly HashSet<SettlerUnit> PendingDeadAttackers = new HashSet<SettlerUnit>();
         public float ElapsedSeconds;
+        public float MilitiaCounterTimer;
         public bool IsFinished;
 
-        public ZoneFenceSiegeOperation(
+        public MilitiaSiegeOperation(
             int siegeId,
             Faction attacker,
             Faction defender,
             Vector2Int targetZone,
-            Vector3 standOffPoint)
+            BuildingInstance targetGarrison)
         {
             SiegeId = siegeId;
             Attacker = attacker;
             Defender = defender;
             TargetZone = targetZone;
-            StandOffPoint = standOffPoint;
+            TargetGarrison = targetGarrison;
         }
 
         public bool HasLivingAttackers()

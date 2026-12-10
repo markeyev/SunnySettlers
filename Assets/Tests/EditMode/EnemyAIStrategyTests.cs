@@ -172,7 +172,7 @@ namespace SunnySettlers.Tests.EditMode
         }
 
         [Test]
-        public void DefenseFenceScoring_PrioritizesFortifyingThreatenedUnfencedHome()
+        public void MilitiaGarrisonScoring_PrioritizesProtectingThreatenedHome()
         {
             var threatenedHome = new DomesticDecisionInput
             {
@@ -182,17 +182,17 @@ namespace SunnySettlers.Tests.EditMode
                 CurrentWood = 12,
                 CurrentStone = 2,
                 CurrentFood = 4,
-                CanFenceThreatenedZone = true,
-                HasUnfencedHomeUnderThreat = true
+                CanProtectThreatenedZone = true,
+                HasUnprotectedHomeUnderThreat = true
             };
 
-            float fenceScore = EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildZoneFence, threatenedHome, AIPersonality.Balanced);
+            float militiaScore = EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildMilitiaGarrison, threatenedHome, AIPersonality.Balanced);
             float quarryScore = EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildStoneQuarry, threatenedHome, AIPersonality.Balanced);
-            Assert.Greater(fenceScore, quarryScore, "Threatened unfenced home zone must prioritize Zone Fence protection");
+            Assert.Greater(militiaScore, quarryScore, "Threatened unprotected home zone must prioritize Militia Reserve protection");
 
-            var noFenceCandidate = threatenedHome;
-            noFenceCandidate.CanFenceThreatenedZone = false;
-            Assert.Less(EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildZoneFence, noFenceCandidate, AIPersonality.Balanced), -500f);
+            var noMilitiaCandidate = threatenedHome;
+            noMilitiaCandidate.CanProtectThreatenedZone = false;
+            Assert.Less(EnemyAIStrategy.ScoreActionUtility(AIActionKind.BuildMilitiaGarrison, noMilitiaCandidate, AIPersonality.Balanced), -500f);
         }
     }
 }

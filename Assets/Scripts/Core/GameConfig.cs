@@ -62,13 +62,14 @@ namespace SunnySettlers.Core
         public const float UnfinishedTowerDemolitionHp = 90f;
 
         // Zone Protection (Wooden Fence with Gates) & Building Collision
-        public const float ZoneFenceMaxHp = 8900f;
-        public const float ZoneFenceMinBreachCycles = 4f;
-        public const float ZoneFenceRebuildCooldownSeconds = 3f * SoldierTrainDuration;
-        public const float ZoneFenceGateHalfWidth = 2.0f;
+        // Zone Protection (Citizen Militia Reserve) & Building Collision
+        public const float MilitiaGarrisonMaxHp = 1000f;
+        public const int MilitiaGarrisonWoodCost = 10;
+        public const int MilitiaDefenderVisualCount = 4;
+        public const float MilitiaCounterDamage = 4.0f;
+        public const float MilitiaCounterInterval = 1.8f;
+        public const float MilitiaRebuildCooldownSeconds = 3f * SoldierTrainDuration;
         public const float UnitCollisionRadius = 0.35f;
-        public const float FenceCollisionClearance = 0.45f;
-        public const float OwnerFenceCollisionClearance = 0.30f;
 
         // Stuck-unit collision bypass (> 10 logical ticks in one place ignores blocking obstacles until clear)
         public const float UnitStuckTickInterval = 0.10f;
@@ -77,12 +78,6 @@ namespace SunnySettlers.Core
         public const float UnitCollisionBypassMinDuration = 1.2f;
         public const float UnitCollisionBypassMaxDuration = 4.0f;
         public const float UnitCollisionBypassHardCapDuration = 6.0f;
-
-        public static float GetMaxEffectiveFenceDps() =>
-            ZoneFenceMaxHp / Mathf.Max(1f, ZoneFenceMinBreachCycles * SoldierTrainDuration);
-
-        public static int ComputeZoneFenceWoodCost(float perimeterMeters) =>
-            Mathf.Clamp(Mathf.RoundToInt(perimeterMeters * 0.14f), 8, 18);
 
         public static float GetBuildingCollisionRadius(BuildingType type) =>
             GetSpec(type).FootprintRadius * 0.78f + UnitCollisionRadius;
@@ -269,7 +264,8 @@ namespace SunnySettlers.Core
             BuildingType.FishermanHut,
             BuildingType.Barracks,
             BuildingType.DefenseTower,
-            BuildingType.PathfinderLodge
+            BuildingType.PathfinderLodge,
+            BuildingType.MilitiaGarrison
         };
 
         private static readonly Dictionary<BuildingType, BuildingSpec> Specs = new Dictionary<BuildingType, BuildingSpec>
@@ -434,6 +430,24 @@ namespace SunnySettlers.Core
                     MaxHp = 140f,
                     CanPlaceOnEnemyLand = false,
                     ShortSummary = "Max 1. Scouts fogged zones; once all explored, forages 1 random resource every 46s (50% chance) to Town Hall."
+                }
+            },
+            {
+                BuildingType.MilitiaGarrison,
+                new BuildingSpec
+                {
+                    Type = BuildingType.MilitiaGarrison,
+                    DisplayName = "Militia Reserve",
+                    Hotkey = "9",
+                    WoodCost = MilitiaGarrisonWoodCost,
+                    StoneCost = 0,
+                    FoodCost = 0,
+                    FootprintRadius = 1.9f,
+                    TerritoryRadius = 0f,
+                    BuildWorkSeconds = 8.0f,
+                    MaxHp = MilitiaGarrisonMaxHp,
+                    CanPlaceOnEnemyLand = false,
+                    ShortSummary = "1 per Zone. 1000 HP Citizen Militia Bellhouse blocking enemy Watchtowers until defeated."
                 }
             }
         };

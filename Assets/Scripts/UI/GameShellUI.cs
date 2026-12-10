@@ -138,13 +138,10 @@ namespace SunnySettlers.UI
         private readonly int[] _lastCardCap = new int[16];
         private readonly bool[] _lastCardWoodOk = new bool[16];
         private readonly bool[] _lastCardStoneOk = new bool[16];
-        private Image _fenceCardBg;
-        private TextMeshProUGUI _fenceTitleText;
         private Image _removeCardBg;
         private TextMeshProUGUI _removeTitleText;
 
         private BuildingType? _lastAutoTabSelectedType;
-        private bool _lastAutoTabFenceMode;
         private bool _lastArmyFed = true;
         private GameObject _buildDockObj;
 
@@ -1260,7 +1257,6 @@ namespace SunnySettlers.UI
                     CreateGlassBuildingCard(econRow.transform, bType, spec, x, woodMini, stoneMini);
                 }
             }
-            CreateFenceCard(milRow.transform, -182f + milSlot * 86f, woodMini);
 
             var dockDiv = new GameObject("DockDivider");
             dockDiv.transform.SetParent(_buildDockObj.transform, false);
@@ -1321,7 +1317,10 @@ namespace SunnySettlers.UI
         }
 
         private static bool IsMilitaryBuilding(BuildingType bType) =>
-            bType == BuildingType.Barracks || bType == BuildingType.DefenseTower || bType == BuildingType.PathfinderLodge;
+            bType == BuildingType.Barracks
+            || bType == BuildingType.DefenseTower
+            || bType == BuildingType.PathfinderLodge
+            || bType == BuildingType.MilitiaGarrison;
 
         private void SelectBuildTab(int tabIndex)
         {
@@ -1482,34 +1481,6 @@ namespace SunnySettlers.UI
             }
         }
 
-        private void CreateFenceCard(Transform parent, float xOffset, Sprite woodMini)
-        {
-            var cardObj = CreateShadedPanel("Card_Fence", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(88f, 84f), new Vector2(xOffset, 0f), _glassTileNormalSprite);
-            _fenceCardBg = cardObj.GetComponent<Image>();
-
-            var btn = cardObj.AddComponent<Button>();
-            btn.targetGraphic = _fenceCardBg;
-            btn.onClick.AddListener(() =>
-            {
-                ToyAudioManager.Instance?.PlayUiClick();
-                _placement?.ToggleFenceMode();
-            });
-
-            var hover = cardObj.AddComponent<HudCardHoverTrigger>();
-            hover.OnEnter = () => _hoveredCardKey = "fence";
-            hover.OnExit = () => { if (_hoveredCardKey == "fence") _hoveredCardKey = null; };
-
-            var hkPill = CreateShadedPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(24f, 22f), new Vector2(-24f, 24f), _glassSubPillSprite);
-            hkPill.GetComponent<Image>().raycastTarget = false;
-            _fenceTitleText = CreateText(hkPill.transform, "Title", "9", 10, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(16f, 16f));
-            _fenceTitleText.characterSpacing = 0f;
-
-            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateFenceIcon(), new Vector2(0f, 3f), 42f);
-            CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-17f, -25f), 12f);
-            var costTmp = CreateText(cardObj.transform, "Cost", "8-18", 10, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(10f, -25f), new Vector2(36f, 16f));
-            costTmp.characterSpacing = 0f;
-        }
-
         private void CreateRemoveCard(Transform parent, float xOffset)
         {
             var cardObj = CreateShadedPanel("Card_Remove", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(88f, 84f), new Vector2(xOffset, 0f), _glassDemolishNormalSprite);
@@ -1551,8 +1522,8 @@ namespace SunnySettlers.UI
                 "• [1] Lumber Hut near pine trees  ·  [2] Quarry near stone outcrops\n" +
                 "• [3] Farm, [4] Hunter, [5] Fisher (1/zone) produce Food\n" +
                 "• [6] Barracks independently trains Soldiers (hover to inspect progress)\n" +
-                "• [7] Tower claims adjacent zones · [8] Scout opens fogged zones\n" +
-                "• [9] Fence palisade (8-18W) blocks enemies behind arched gates (~8x train time to breach)\n" +
+                "• [7] Tower claims adjacent zones (salvages +3S when destroying enemy towers!)\n" +
+                "• [8] Scout opens fogged zones · [9] Militia Reserve (10W, 1000HP) blocks enemy towers\n" +
                 "• [X] Remove refunds 50% Wood / 100% Stone on Houses & Towers\n\n" +
                 "CONTROLS: WASD/Arrows pan camera · Scroll zoom · Right-click cancel";
 
@@ -2015,11 +1986,6 @@ namespace SunnySettlers.UI
                         SelectBuildTab(IsMilitaryBuilding(_placement.SelectedType.Value) ? 1 : 0);
                     }
                 }
-                if (_placement.IsFenceMode != _lastAutoTabFenceMode)
-                {
-                    _lastAutoTabFenceMode = _placement.IsFenceMode;
-                    if (_placement.IsFenceMode) SelectBuildTab(1);
-                }
             }
 
             // Highlight selected build card, hover state, affordability & building caps (zero per-frame allocations)
@@ -2073,15 +2039,6 @@ namespace SunnySettlers.UI
                 }
             }
 
-            if (_fenceCardBg != null && _placement != null)
-            {
-                bool fSel = _placement.IsFenceMode;
-                bool fHov = _hoveredCardKey == "fence";
-                _fenceCardBg.sprite = (fSel || fHov) ? _glassTileActiveSprite : _glassTileNormalSprite;
-                _fenceCardBg.color = Color.white;
-                if (_fenceTitleText != null) _fenceTitleText.color = fSel ? Palette.AccentGold : Palette.UiTextLight;
-            }
-
             if (_removeCardBg != null && _placement != null)
             {
                 bool rSel = _placement.IsDemolishMode;
@@ -2093,7 +2050,7 @@ namespace SunnySettlers.UI
 
             if (_placementBannerObj != null && _placement != null)
             {
-                bool show = (_placement.SelectedType.HasValue || _placement.IsDemolishMode || _placement.IsFenceMode) && !string.IsNullOrEmpty(_placement.HoverStatusText);
+                bool show = (_placement.SelectedType.HasValue || _placement.IsDemolishMode) && !string.IsNullOrEmpty(_placement.HoverStatusText);
                 if (_placementBannerObj.activeSelf != show) _placementBannerObj.SetActive(show);
                 if (show)
                 {
@@ -2114,7 +2071,7 @@ namespace SunnySettlers.UI
 
             if (_hoverTooltipObj != null && _placement != null)
             {
-                bool showInspect = _placement.HasWorldInspect && !_placement.SelectedType.HasValue && !_placement.IsDemolishMode && !_placement.IsFenceMode && string.IsNullOrEmpty(_hoveredCardKey);
+                bool showInspect = _placement.HasWorldInspect && !_placement.SelectedType.HasValue && !_placement.IsDemolishMode && string.IsNullOrEmpty(_hoveredCardKey);
                 if (_hoverTooltipObj.activeSelf != showInspect) _hoverTooltipObj.SetActive(showInspect);
                 if (showInspect)
                 {
@@ -2162,16 +2119,7 @@ namespace SunnySettlers.UI
             _lastHoverCardStateKey = stateKey;
 
             float targetCardX = 0f;
-            if (_hoveredCardKey == "fence")
-            {
-                _cardHoverTitle.text = "WOODEN PALISADE [9]";
-                _cardHoverTitle.color = Palette.AccentGold;
-                _cardHoverCost.text = "Cost: 8–18 Wood (by zone perimeter)";
-                _cardHoverDesc.text = "Fortifies zone with Viking stakes & rare gates";
-                _cardHoverDesc.color = Palette.UiGlassTextMuted;
-                targetCardX = 76f;
-            }
-            else if (_hoveredCardKey == "remove")
+            if (_hoveredCardKey == "remove")
             {
                 _cardHoverTitle.text = "DEMOLISH BUILDING [X]";
                 _cardHoverTitle.color = Palette.TeamRedLight;
@@ -2233,6 +2181,7 @@ namespace SunnySettlers.UI
             BuildingType.Barracks => $"Trains Soldiers ({GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W each)",
             BuildingType.DefenseTower => "1 per Zone · Claims adjacent & attacks enemy zones",
             BuildingType.PathfinderLodge => "Max 1 · Trains Scout to clear Fog of War",
+            BuildingType.MilitiaGarrison => "1 per Zone · 1000 HP Militia blocks enemy towers",
             _ => "Kingdom structure"
         };
 

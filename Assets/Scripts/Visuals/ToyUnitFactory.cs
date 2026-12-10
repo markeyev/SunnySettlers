@@ -193,6 +193,9 @@ namespace SunnySettlers.Visuals
                 case UnitType.Pathfinder:
                     BuildPathfinderKit(rig, heraldic, woodMat, leatherMat, goldMat);
                     break;
+                case UnitType.Militia:
+                    BuildMilitiaKit(rig, heraldic, heraldicLight, woodMat, darkWoodMat, steelMat, leatherMat, goldMat);
+                    break;
             }
 
             // Combine static meshes within each animated joint and toggleable tool/cargo container
@@ -264,6 +267,8 @@ namespace SunnySettlers.Visuals
                     return Color.Lerp(Palette.WoolForest, heraldic, 0.45f);
                 case UnitType.Pathfinder:
                     return Color.Lerp(Palette.ScoutCloakMoss, heraldic, 0.45f);
+                case UnitType.Militia:
+                    return Color.Lerp(Palette.WoolCream, heraldic, 0.50f);
                 default:
                     return heraldic;
             }
@@ -277,6 +282,8 @@ namespace SunnySettlers.Visuals
                 case UnitType.Farmer:
                 case UnitType.Carrier:
                 case UnitType.Pathfinder:
+                    return Palette.LinenUnbleached;
+                case UnitType.Militia:
                     return Palette.LinenUnbleached;
                 case UnitType.Hunter:
                     return Color.Lerp(Palette.WoolForest, Palette.LinenUnbleached, 0.25f);
@@ -292,7 +299,8 @@ namespace SunnySettlers.Visuals
                 case UnitType.Hunter: return Palette.WoolForest;
                 case UnitType.Gatherer: return heraldic;
                 case UnitType.Farmer:
-                case UnitType.Fisherman: return heraldic;
+                case UnitType.Fisherman:
+                case UnitType.Militia: return heraldic;
                 default: return heraldicLight;
             }
         }
@@ -639,6 +647,42 @@ namespace SunnySettlers.Visuals
             ToyBuildingFactory.AddPart(spyglass.transform, PrimitiveType.Cylinder, "SpyBarrelFront", new Vector3(0f, 0f, 0.25f), new Vector3(0.066f, 0.06f, 0.066f), new Vector3(90f, 0f, 0f), brassMat);
             ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(spyglass.transform, PrimitiveType.Cylinder, "SpyObjective", new Vector3(0f, 0f, 0.30f), new Vector3(0.056f, 0.014f, 0.056f), new Vector3(90f, 0f, 0f), lensMat), ShadowCastingMode.Off, false);
             rig.SpyglassObj = spyglass;
+        }
+
+        private static void BuildMilitiaKit(
+            ToyUnitRig rig,
+            Color teamColor,
+            Color teamLight,
+            Material woodMat,
+            Material darkWoodMat,
+            Material steelMat,
+            Material leatherMat,
+            Material goldMat)
+        {
+            Material shieldMat = Palette.GetLit($"MilitiaBuckler_{teamColor}", Color.Lerp(Palette.OakPlankWarm, teamColor, 0.35f), 0.25f, 0f, "wood");
+            Material capMat = Palette.GetLit("MilitiaLeatherCap", Palette.LeatherDark, 0.26f, 0f, "leather");
+
+            // Padded Leather Cap (distinct from armored Knight helmet)
+            MedievalUnitMeshFactory.CreateMeshObject(rig.Head, "MilitiaCap", MedievalUnitMeshFactory.CreateCraftsmanBeretMesh(), Vector3.zero, Quaternion.identity, capMat);
+
+            // Round Timber Buckler on Left Arm
+            var shield = new GameObject("ShieldObj");
+            shield.transform.SetParent(rig.LeftArm, false);
+            shield.transform.localPosition = new Vector3(-0.08f, -0.18f, 0.08f);
+            MedievalBuildingMeshFactory.CreateMeshObject(shield.transform, "TimberBuckler",
+                MedievalBuildingMeshFactory.CreateHeaterShieldMesh(0.32f, 0.34f, 0.05f),
+                Vector3.zero, Quaternion.Euler(0f, 90f, 0f), shieldMat);
+            ToyBuildingFactory.AddPart(shield.transform, PrimitiveType.Sphere, "BucklerBoss", new Vector3(-0.05f, 0.02f, 0f), Vector3.one * 0.085f, Vector3.zero, goldMat);
+            rig.ShieldObj = shield;
+
+            // Stout Militia Halberd-Spear in Right Arm (uses SwordObj pivot so CombatSlash animates cleanly)
+            var spear = new GameObject("SwordObj");
+            spear.transform.SetParent(rig.RightArm, false);
+            spear.transform.localPosition = new Vector3(0f, -0.295f, 0.075f);
+            ToyBuildingFactory.AddPart(spear.transform, PrimitiveType.Cylinder, "SpearShaft", new Vector3(0f, 0.04f, 0.16f), new Vector3(0.034f, 0.42f, 0.034f), new Vector3(72f, 0f, 0f), darkWoodMat);
+            ToyBuildingFactory.AddPart(spear.transform, PrimitiveType.Cube, "SpearHead", new Vector3(0f, 0.17f, 0.56f), new Vector3(0.048f, 0.025f, 0.18f), new Vector3(-18f, 0f, 0f), steelMat);
+            ToyBuildingFactory.AddPart(spear.transform, PrimitiveType.Cube, "LeatherGrip", new Vector3(0f, 0f, -0.02f), new Vector3(0.040f, 0.040f, 0.12f), Vector3.zero, leatherMat);
+            rig.SwordObj = spear;
         }
 
         private static Transform CreateJoint(Transform parent, string name, Vector3 localPos)

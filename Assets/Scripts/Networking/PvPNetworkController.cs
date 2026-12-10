@@ -504,14 +504,9 @@ namespace SunnySettlers.Networking
                 RequestDemolishBuildingRpc(b.NetworkId);
                 return true;
             };
-            placement.OnCustomBuildFenceRequest = z =>
+            placement.OnCustomSiegeMilitiaRequest = z =>
             {
-                RequestBuildZoneFenceRpc((byte)z.x, (byte)z.y);
-                return true;
-            };
-            placement.OnCustomSiegeFenceRequest = z =>
-            {
-                RequestSiegeZoneFenceRpc((byte)z.x, (byte)z.y);
+                RequestSiegeMilitiaRpc((byte)z.x, (byte)z.y);
                 return true;
             };
         }
@@ -724,7 +719,7 @@ namespace SunnySettlers.Networking
         }
 
         [Rpc(SendTo.Server)]
-        public void RequestBuildZoneFenceRpc(byte zoneX, byte zoneY, RpcParams rpcParams = default)
+        public void RequestSiegeMilitiaRpc(byte zoneX, byte zoneY, RpcParams rpcParams = default)
         {
             if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
 
@@ -736,34 +731,7 @@ namespace SunnySettlers.Networking
             if (director == null) return;
 
             var zone = new Vector2Int(zoneX, zoneY);
-            bool ok = director.TryBuildZoneFence(senderFaction, zone, out string feedback);
-            if (ok)
-            {
-                _fencesDirty = true;
-                PushEconomyAndFogState();
-                PushZoneFencesSnapshot();
-            }
-
-            if (ShouldSendFeedbackToSender(senderId))
-            {
-                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(senderId, RpcTargetUse.Temp));
-            }
-        }
-
-        [Rpc(SendTo.Server)]
-        public void RequestSiegeZoneFenceRpc(byte zoneX, byte zoneY, RpcParams rpcParams = default)
-        {
-            if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
-
-            ulong senderId = rpcParams.Receive.SenderClientId;
-            Faction senderFaction = ResolveSenderFaction(senderId);
-            if (senderFaction == Faction.None) return;
-
-            SettlementDirector director = SettlementDirector.Instance;
-            if (director == null) return;
-
-            var zone = new Vector2Int(zoneX, zoneY);
-            bool ok = director.TryStartFenceSiege(senderFaction, zone, out string feedback);
+            bool ok = director.TryStartMilitiaSiege(senderFaction, zone, out string feedback);
             if (ok)
             {
                 _fencesDirty = true;
@@ -939,21 +907,18 @@ namespace SunnySettlers.Networking
 
             uint seq = ++_fenceSnapSeq;
             _fenceSnapBuffer.Clear();
-            IReadOnlyList<ZoneFenceData> all = director.Fences.AllFences;
+            IReadOnlyList<ZoneFenceData> all = director.Fences.AllZones;
             for (int i = 0; i < all.Count; i++)
             {
                 ZoneFenceData f = all[i];
                 if (f == null) continue;
-                if (!f.HasFence && f.CooldownRemaining <= 0.05f) continue;
-                byte flags = (byte)((f.HasFence ? 1 : 0) | (f.UnderSiege ? 2 : 0));
+                if (!f.UnderSiege && f.CooldownRemaining <= 0.05f) continue;
+                byte flags = (byte)(f.UnderSiege ? 1 : 0);
                 _fenceSnapBuffer.Add(new PvPZoneFenceSnapshot
                 {
                     ZoneX = (byte)f.Zone.x,
                     ZoneY = (byte)f.Zone.y,
-                    Owner = (byte)f.Owner,
                     Flags = flags,
-                    CurrentHp = f.CurrentHp,
-                    MaxHp = f.MaxHp,
                     CooldownRemaining = f.CooldownRemaining
                 });
             }
@@ -1669,24 +1634,26 @@ namespace SunnySettlers.Networking
                     PvPZoneFenceSnapshot s = snapshots[i];
                     var z = new Vector2Int(s.ZoneX, s.ZoneY);
                     seen.Add(z);
-                    director.Fences.ApplyNetworkSnapshot(
-                        z,
-                        (Faction)s.Owner,
-                        s.HasFence,
-                        s.UnderSiege,
-                        s.CurrentHp,
-                        s.MaxHp,
-                        s.CooldownRemaining);
+                    director.Fences.ApplyNetworkSnapshot(z, s.UnderSiege, s.CooldownRemaining);
                 }
             }
 
-            IReadOnlyList<ZoneFenceData> all = director.Fences.AllFences;
+            IReadOnlyList<ZoneFenceData> all = director.Fences.AllZones;
             for (int i = 0; i < all.Count; i++)
             {
                 ZoneFenceData f = all[i];
-                if (f != null && !seen.Contains(f.Zone) && (f.HasFence || f.CooldownRemaining > 0f))
+                if (f != null && !seen.Contains(f.Zone) && (f.UnderSiege || f.CooldownRemaining > 0f))
                 {
-                    director.Fences.ApplyNetworkSnapshot(f.Zone, Faction.None, false, false, 0f, f.MaxHp, 0f);
+                    director.Fences.ApplyNetworkSnapshot(f.Zone, false, 0f);
+                }
+            }
+            for (int i = 0; i < director.Buildings.Count; i++)
+            {
+                BuildingInstance b = director.Buildings[i];
+                if (b != null && !b.IsDestroyed && b.Type == BuildingType.MilitiaGarrison && b.State == BuildingState.Complete)
+                {
+                    ZoneFenceData zd = director.Fences.GetZoneData(b.ZoneCoord);
+                    b.IsUnderMilitiaSiege = zd != null && zd.UnderSiege;
                 }
             }
             director.Fences.RefreshFogVisibility();

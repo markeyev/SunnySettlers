@@ -329,6 +329,7 @@ namespace SunnySettlers.UI
                 BuildingType.Barracks => "barracks",
                 BuildingType.DefenseTower => "tower",
                 BuildingType.PathfinderLodge => "scout",
+                BuildingType.MilitiaGarrison => "militia_garrison",
                 _ => null
             };
             return !string.IsNullOrEmpty(resName)
@@ -392,6 +393,14 @@ namespace SunnySettlers.UI
                 DrawRect(tex, 44, 12, 10, 34, Palette.TimberDark);
                 DrawCircle(tex, 49, 48, 8, Palette.AccentGold);
                 DrawCircle(tex, 49, 48, 4, Palette.WaterShallow);
+            }
+            else if (type == BuildingType.MilitiaGarrison)
+            {
+                DrawRect(tex, 14, 10, 36, 22, Palette.PlasterWarm);
+                DrawTriangleRoof(tex, 11, 32, 53, 46, Palette.RoofTerracotta);
+                DrawRect(tex, 24, 42, 16, 14, Palette.TimberDark);
+                DrawCircle(tex, 32, 48, 5, Palette.AccentGold);
+                DrawRect(tex, 27, 10, 10, 14, Palette.TimberDark);
             }
             else // DefenseTower
             {

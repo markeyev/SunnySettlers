@@ -53,7 +53,7 @@ namespace SunnySettlers.Editor
                 RenderBuilding(cam, BuildingType.Barracks, Path.Combine(outDir, "barracks.png"));
                 RenderBuilding(cam, BuildingType.DefenseTower, Path.Combine(outDir, "tower.png"));
                 RenderBuilding(cam, BuildingType.PathfinderLodge, Path.Combine(outDir, "scout.png"));
-                RenderVikingFence(cam, Path.Combine(outDir, "fence.png"));
+                RenderBuilding(cam, BuildingType.MilitiaGarrison, Path.Combine(outDir, "militia_garrison.png"));
                 RenderDemolishAxe(cam, Path.Combine(outDir, "demolish_axe.png"));
                 AssetDatabase.Refresh();
                 Debug.Log("[UiIconStudioRenderer] Rendered all 5 Military/Action icons cleanly.");

@@ -40,9 +40,13 @@ namespace SunnySettlers.Gameplay
         public float TrainTimer { get; private set; }
         public bool IsTrainingSoldier { get; private set; }
 
-        // Attached worker / assault tracking
+        // Attached worker / assault / siege tracking
         public bool HasAssignedProducer { get; set; }
         public AssaultOperation ActiveAssault { get; set; }
+        public bool StoneSalvaged { get; set; }
+        public bool IsUnderMilitiaSiege { get; set; }
+        public Vector3 MilitiaSiegeThreatPos { get; set; }
+        public int ActiveMilitiaVisualCount { get; private set; }
         public BuildingAlertKind AlertKind { get; private set; } = BuildingAlertKind.None;
         public bool HasResourceAlert => AlertKind != BuildingAlertKind.None;
         public string ResourceAlertReason { get; private set; } = "";
@@ -60,6 +64,20 @@ namespace SunnySettlers.Gameplay
         private float _alertBaseY;
         private Camera _mainCam;
         private bool _isFogVisible = true;
+
+        private struct MilitiaDefenderVisual
+        {
+            public GameObject Root;
+            public ToyUnitAnimator Anim;
+            public Vector3 RestOffset;
+            public bool Alive;
+            public bool Dying;
+            public float DieTimer;
+        }
+
+        private MilitiaDefenderVisual[] _militiaVisuals;
+        private float _militiaReplicaSiegeGlowTimer;
+        private float _militiaCombatFxCooldown;
 
         public bool NeedsWoodDelivery =>
             (State == BuildingState.Blueprint || State == BuildingState.UnderConstruction)
@@ -175,6 +193,12 @@ namespace SunnySettlers.Gameplay
             Color burstColor = Type == BuildingType.TownHall || Type == BuildingType.DefenseTower ? Palette.StoneLight : Palette.TimberLight;
             FloatingFeedback.SpawnBurst(transform.position + Vector3.up * 1.3f, burstColor, 7, 3.0f, 0.15f);
 
+            if (Type == BuildingType.MilitiaGarrison && State == BuildingState.Complete)
+            {
+                _militiaReplicaSiegeGlowTimer = Mathf.Max(_militiaReplicaSiegeGlowTimer, 2.5f);
+                if (fromPos != Vector3.zero) MilitiaSiegeThreatPos = fromPos;
+            }
+
             if (CurrentHp <= 0f)
             {
                 justDestroyed = true;
@@ -204,7 +228,8 @@ namespace SunnySettlers.Gameplay
             }
             if (_hpBarRoot != null)
             {
-                _hpBarRoot.SetActive(_isFogVisible && ratio < 1f && State != BuildingState.Complete);
+                bool showDamage = ratio < 1f && (State != BuildingState.Complete || Type == BuildingType.MilitiaGarrison);
+                _hpBarRoot.SetActive(_isFogVisible && showDamage);
             }
         }
 
@@ -459,12 +484,19 @@ namespace SunnySettlers.Gameplay
                 if (_hpBarRoot != null) _hpBarRoot.SetActive(false);
                 if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(false);
                 if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(false);
+                if (_militiaVisuals != null)
+                {
+                    for (int i = 0; i < _militiaVisuals.Length; i++)
+                    {
+                        if (_militiaVisuals[i].Root != null) _militiaVisuals[i].Root.SetActive(false);
+                    }
+                }
             }
             else
             {
                 if (_alertBadgeRoot != null) _alertBadgeRoot.SetActive(AlertKind == BuildingAlertKind.Exhausted);
                 if (_waitBadgeRoot != null) _waitBadgeRoot.SetActive(AlertKind == BuildingAlertKind.WaitingRespawn);
-                if (_hpBarRoot != null) _hpBarRoot.SetActive(CurrentHp < MaxHp && State == BuildingState.UnderDemolition);
+                if (_hpBarRoot != null) _hpBarRoot.SetActive(CurrentHp < MaxHp && (State == BuildingState.UnderDemolition || Type == BuildingType.MilitiaGarrison));
             }
         }
 
@@ -480,12 +512,18 @@ namespace SunnySettlers.Gameplay
             float trainProgress01 = 0f)
         {
             bool stateChanged = state != State || Mathf.Abs(buildProgress - BuildProgress) > 0.04f;
+            float prevHp = CurrentHp;
             DeliveredWood = deliveredWood;
             DeliveredStone = deliveredStone;
             BuildProgress = buildProgress;
             MaxHp = Mathf.Max(1f, maxHp);
             CurrentHp = Mathf.Clamp(currentHp, 0f, MaxHp);
             State = state;
+
+            if (Type == BuildingType.MilitiaGarrison && State == BuildingState.Complete && CurrentHp < prevHp - 0.1f)
+            {
+                _militiaReplicaSiegeGlowTimer = 2.8f;
+            }
 
             if (Type == BuildingType.Barracks && State == BuildingState.Complete && isTrainingSoldier)
             {
@@ -503,7 +541,7 @@ namespace SunnySettlers.Gameplay
                 RefreshStageVisuals(true);
             }
 
-            if (State == BuildingState.UnderDemolition || (State != BuildingState.Complete && CurrentHp < MaxHp))
+            if (State == BuildingState.UnderDemolition || CurrentHp < MaxHp)
             {
                 UpdateHpBarVisual();
             }
@@ -542,11 +580,196 @@ namespace SunnySettlers.Gameplay
 
             ToyBuildingFactory.SetVisibleStage(_visuals, State, BuildProgress);
 
+            if (Type == BuildingType.MilitiaGarrison && State == BuildingState.Complete)
+            {
+                EnsureMilitiaVisuals();
+            }
+
             if (popScale && stageIndex != _lastStageIndex)
             {
                 StartCoroutine(PopScaleRoutine());
             }
             _lastStageIndex = stageIndex;
+        }
+
+        private static readonly Vector3[] MilitiaRestOffsets =
+        {
+            new Vector3(-1.35f, 0f, -1.35f),
+            new Vector3(1.35f, 0f, -1.35f),
+            new Vector3(-1.55f, 0f, 1.05f),
+            new Vector3(1.55f, 0f, 1.05f)
+        };
+
+        private void EnsureMilitiaVisuals()
+        {
+            if (_militiaVisuals != null || Type != BuildingType.MilitiaGarrison || State != BuildingState.Complete) return;
+            int count = GameConfig.MilitiaDefenderVisualCount;
+            _militiaVisuals = new MilitiaDefenderVisual[count];
+            var world = SettlementDirector.Instance != null ? SettlementDirector.Instance.World : null;
+            for (int i = 0; i < count; i++)
+            {
+                var go = new GameObject($"CitizenMilitia_{i}");
+                go.transform.SetParent(transform, false);
+                Vector3 rest = MilitiaRestOffsets[i % MilitiaRestOffsets.Length];
+                go.transform.localPosition = rest;
+                if (world != null)
+                {
+                    Vector3 wp = go.transform.position;
+                    wp.y = world.SampleWalkHeight(wp.x, wp.z);
+                    go.transform.position = wp;
+                }
+                go.transform.localRotation = Quaternion.Euler(0f, i % 2 == 0 ? 150f : -150f, 0f);
+
+                ToyUnitRig rig = ToyUnitFactory.Build(UnitType.Militia, Owner, go.transform);
+                ToyUnitAnimator anim = go.AddComponent<ToyUnitAnimator>();
+                anim.Initialize(rig);
+                anim.SetAction(UnitActionAnim.Idle);
+                go.SetActive(_isFogVisible && i < 2);
+
+                _militiaVisuals[i] = new MilitiaDefenderVisual
+                {
+                    Root = go,
+                    Anim = anim,
+                    RestOffset = rest,
+                    Alive = true,
+                    Dying = false,
+                    DieTimer = 0f
+                };
+            }
+            ActiveMilitiaVisualCount = count;
+        }
+
+        private void UpdateMilitiaVisuals(float dt)
+        {
+            if (Type != BuildingType.MilitiaGarrison || State != BuildingState.Complete) return;
+            EnsureMilitiaVisuals();
+            if (_militiaVisuals == null) return;
+
+            if (_militiaReplicaSiegeGlowTimer > 0f)
+            {
+                _militiaReplicaSiegeGlowTimer = Mathf.Max(0f, _militiaReplicaSiegeGlowTimer - dt);
+            }
+            if (_militiaCombatFxCooldown > 0f)
+            {
+                _militiaCombatFxCooldown = Mathf.Max(0f, _militiaCombatFxCooldown - dt);
+            }
+
+            bool underSiege = IsUnderMilitiaSiege || _militiaReplicaSiegeGlowTimer > 0f;
+            if (_visuals.BellPivot != null)
+            {
+                if (underSiege)
+                {
+                    _visuals.BellPivot.localRotation = Quaternion.Euler(Mathf.Sin(_animPhase * 15f) * 32f, 0f, 0f);
+                }
+                else
+                {
+                    _visuals.BellPivot.localRotation = Quaternion.Slerp(_visuals.BellPivot.localRotation, Quaternion.identity, Mathf.Clamp01(dt * 8f));
+                }
+            }
+
+            int aliveTarget = Mathf.Clamp(
+                Mathf.CeilToInt((CurrentHp / Mathf.Max(1f, MaxHp)) * _militiaVisuals.Length),
+                0,
+                _militiaVisuals.Length);
+            ActiveMilitiaVisualCount = aliveTarget;
+
+            Vector3 threatWorld = MilitiaSiegeThreatPos;
+            bool hasThreatPos = (threatWorld - transform.position).sqrMagnitude > 0.25f;
+            Vector3 threatDir = hasThreatPos ? (threatWorld - transform.position) : -Vector3.forward;
+            threatDir.y = 0f;
+            if (threatDir.sqrMagnitude < 0.01f) threatDir = -Vector3.forward;
+            else threatDir.Normalize();
+            Vector3 threatSide = new Vector3(-threatDir.z, 0f, threatDir.x);
+
+            for (int i = 0; i < _militiaVisuals.Length; i++)
+            {
+                MilitiaDefenderVisual slot = _militiaVisuals[i];
+                if (slot.Root == null) continue;
+
+                if (i >= aliveTarget && slot.Alive)
+                {
+                    slot.Alive = false;
+                    slot.Dying = true;
+                    slot.DieTimer = 0f;
+                    if (!slot.Root.activeSelf && _isFogVisible) slot.Root.SetActive(true);
+                    slot.Anim?.SetAction(UnitActionAnim.Die);
+                    FloatingFeedback.SpawnBurst(slot.Root.transform.position + Vector3.up * 0.4f, Palette.SmokeSoft, 6, 2.0f, 0.14f);
+                }
+
+                if (slot.Dying)
+                {
+                    slot.DieTimer += dt;
+                    if (slot.DieTimer >= 0.72f)
+                    {
+                        slot.Dying = false;
+                        slot.Root.SetActive(false);
+                    }
+                    _militiaVisuals[i] = slot;
+                    continue;
+                }
+
+                if (!slot.Alive)
+                {
+                    if (slot.Root.activeSelf) slot.Root.SetActive(false);
+                    _militiaVisuals[i] = slot;
+                    continue;
+                }
+
+                bool shouldShow = _isFogVisible && (underSiege || i < 2);
+                if (slot.Root.activeSelf != shouldShow)
+                {
+                    slot.Root.SetActive(shouldShow);
+                }
+                if (!shouldShow)
+                {
+                    _militiaVisuals[i] = slot;
+                    continue;
+                }
+
+                Transform t = slot.Root.transform;
+                if (underSiege)
+                {
+                    float spread = (i - 1.5f) * 0.85f;
+                    Vector3 combatLocal = transform.InverseTransformDirection(threatDir * 2.15f + threatSide * spread);
+                    combatLocal.y = 0f;
+                    Vector3 delta = combatLocal - t.localPosition;
+                    delta.y = 0f;
+                    if (delta.magnitude > 0.20f)
+                    {
+                        Vector3 step = delta.normalized * Mathf.Min(delta.magnitude, 3.6f * dt);
+                        t.localPosition += step;
+                        t.rotation = Quaternion.Slerp(t.rotation, Quaternion.LookRotation(transform.TransformDirection(delta.normalized)), Mathf.Clamp01(dt * 12f));
+                        slot.Anim?.SetAction(UnitActionAnim.Walk);
+                        slot.Anim?.SetVelocityHint(1f, 0f);
+                    }
+                    else
+                    {
+                        t.rotation = Quaternion.Slerp(t.rotation, Quaternion.LookRotation(threatDir), Mathf.Clamp01(dt * 14f));
+                        slot.Anim?.SetVelocityHint(0f, 0f);
+                        slot.Anim?.SetAction(UnitActionAnim.CombatSlash);
+                    }
+                }
+                else
+                {
+                    Vector3 guardSpot = slot.RestOffset + new Vector3(Mathf.Sin(_animPhase * 0.9f + i * 2.1f) * 0.55f, 0f, Mathf.Cos(_animPhase * 0.75f + i) * 0.35f);
+                    Vector3 delta = guardSpot - t.localPosition;
+                    delta.y = 0f;
+                    if (delta.magnitude > 0.14f)
+                    {
+                        t.localPosition += delta.normalized * Mathf.Min(delta.magnitude, 1.4f * dt);
+                        t.rotation = Quaternion.Slerp(t.rotation, Quaternion.LookRotation(transform.TransformDirection(delta.normalized)), Mathf.Clamp01(dt * 8f));
+                        slot.Anim?.SetAction(UnitActionAnim.Walk);
+                        slot.Anim?.SetVelocityHint(0.55f, 0f);
+                    }
+                    else
+                    {
+                        slot.Anim?.SetVelocityHint(0f, 0f);
+                        slot.Anim?.SetAction(UnitActionAnim.Idle);
+                    }
+                }
+
+                _militiaVisuals[i] = slot;
+            }
         }
 
         private IEnumerator PopScaleRoutine()
@@ -616,6 +839,11 @@ namespace SunnySettlers.Gameplay
                         && (SettlementDirector.Instance == null || Owner == SettlementDirector.Instance.LocalFaction);
                     float speed = showActiveDummySpin ? 160f : 28f;
                     _visuals.TrainingDummyPivot.Rotate(Vector3.up, speed * Time.deltaTime, Space.Self);
+                }
+
+                if (Type == BuildingType.MilitiaGarrison)
+                {
+                    UpdateMilitiaVisuals(Time.deltaTime);
                 }
             }
             else if (State == BuildingState.AssaultContested && _visuals.AssaultFlagRoot != null)

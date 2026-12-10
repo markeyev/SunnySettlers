@@ -1,5 +1,21 @@
 # Sunny Settlers — Release Notes
 
+## v0.31.0 (2026-12-10)
+### Client (`v0.31.0`)
+- **Citizen Militia Reserve (`BuildingType.MilitiaGarrison`, Hotkey `[9]`) Replacing Physical Zone Fences**:
+  - Removed all physical perimeter wooden fences, gates, and border movement colliders—eliminating border pathfinding deadlocks across zones and bridges forever.
+  - Added the **Citizen Militia Reserve** buildable bellhouse (`10 Wood`, `0 Stone`, `1000 HP`, max 1 per owned zone) requiring real resource delivery and construction time before activating zone protection.
+  - While standing intact in an enemy zone, an enemy **Militia Reserve** blocks rival **Watchtower** placement until attackers siege and defeat it (`60s` zone rebuild cooldown after siege/defeat).
+  - Animated a swinging bronze bell (`BellPivot`) and 4 child Citizen Militia defenders armed with leather caps, linen tunics, bucklers, and spears (`UnitType.Militia`) that patrol in peace, charge and counter-attack besieging soldiers, and fall visibly (`1` per `250 HP` lost) without adding pathfinding or separation obstacles.
+  - Updated 3D studio icon (`Assets/Resources/UI/Icons/militia_garrison.png`), Military tab HUD tile/tooltip, Enemy AI strategy & placement, and PvP network replication.
+- **Enemy Watchtower Stone Salvage & Lifecycle Reliability (`SettlementDirector`, `AssaultOperation`)**:
+  - Destroying an enemy **Watchtower** during zone assault/capture now salvages the stone spent on that tower (`3 Stone` when complete, or delivered stone under construction) back to the conquering faction, preventing late-game stone starvation.
+  - Cached enemy tower salvage stone in `AssaultOperation` so stone rewards always grant even when Unity destroys the fallen tower `GameObject` at end-of-frame before the next director tick.
+
+### Server (`v0.31.0`) — Hosted Only (No GitHub Release Binary)
+- **Live Dedicated Server & Coordinator (`SunnySettlers v0.31.0`, `ServerCoordinator v0.31.0`)**:
+  - Deployed authoritative Citizen Militia Reserve sieges, zone rebuild cooldowns, and Enemy Tower Stone Salvage simulation and updated `https://sunnysettlers.markeyev.ru` (`35.238.83.2`) to `serverVersion: "0.31.0"`, `minClientVersion: "0.31.0"`.
+
 ## v0.30.2 (2026-12-10)
 ### Client (`v0.30.2`)
 - **Collision-Ignore Unstuck Failsafe (> 10 Ticks) (`SettlerUnit`, `GameConfig`)**:

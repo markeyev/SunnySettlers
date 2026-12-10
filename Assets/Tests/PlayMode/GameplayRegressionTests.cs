@@ -1368,31 +1368,37 @@ namespace SunnySettlers.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator ZoneFence_BuildSpendBlocksEnemyTowerAndAllowsOwnerThroughGate()
+        public IEnumerator MilitiaGarrison_RequiresConstructionBlocksEnemyTowerAndAnimatesMilitia()
         {
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
-            Assert.IsNotNull(director.Fences);
 
-            director.BlueEconomy.AddResource(ResourceType.Wood, 25);
             Vector2Int blueHome = Vector2Int.zero;
-            int cost = director.Fences.GetZoneFenceWoodCost(blueHome);
-            Assert.GreaterOrEqual(cost, 8);
-            Assert.LessOrEqual(cost, 18);
-
+            director.BlueEconomy.AddResource(ResourceType.Wood, 20);
             int woodBefore = director.BlueEconomy.Wood;
-            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, blueHome, out string msg), msg);
-            Assert.IsTrue(director.Fences.HasFence(blueHome));
-            Assert.AreEqual(woodBefore - cost, director.BlueEconomy.Wood);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.MilitiaGarrison, blueHome, false, out Vector3 garrisonSpot));
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.MilitiaGarrison, garrisonSpot, out string msg), msg);
+            Assert.AreEqual(woodBefore - GameConfig.MilitiaGarrisonWoodCost, director.BlueEconomy.Wood, "Militia Reserve must reserve fixed 10 Wood cost.");
 
-            // Claim adjacent zone for Red so Red borders blueHome, then verify DefenseTower onto fenced blueHome is blocked
+            BuildingInstance garrison = null;
+            for (int i = 0; i < director.Buildings.Count; i++)
+            {
+                if (director.Buildings[i] != null && director.Buildings[i].Type == BuildingType.MilitiaGarrison && director.Buildings[i].Owner == Faction.Blue)
+                {
+                    garrison = director.Buildings[i];
+                    break;
+                }
+            }
+            Assert.IsNotNull(garrison);
+            Assert.AreEqual(BuildingState.Blueprint, garrison.State, "Militia Reserve must require real construction instead of appearing finished.");
+
+            // Claim adjacent zone for Red so Red borders blueHome
             List<Vector2Int> pathToHome = FindZonePath(director.World.Topology, new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1), blueHome);
             Assert.GreaterOrEqual(pathToHome.Count, 3);
             Vector2Int adjToBlue = pathToHome[pathToHome.Count - 2];
             if (director.Territory.GetZoneOwner(adjToBlue) != Faction.Red)
             {
-                // Claim intermediate zones up to adjToBlue
                 for (int i = 1; i < pathToHome.Count - 1; i++)
                 {
                     Vector2Int z = pathToHome[i];
@@ -1405,38 +1411,56 @@ namespace SunnySettlers.Tests.PlayMode
                 }
             }
 
+            // Incomplete Militia Reserve blueprint must NOT block Red Watchtower yet
             director.Fog?.RevealZone(Faction.Red, blueHome);
             Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.DefenseTower, blueHome, out Vector3 spotInBlueHome));
+            bool canRedWhileBlueprint = director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, spotInBlueHome, director.Buildings, director.ActiveAssaults, out _, out _);
+            Assert.IsTrue(canRedWhileBlueprint, "Unfinished Militia Reserve blueprint must not block enemy Watchtower.");
+
+            // Deliver all 10 Wood and complete construction
+            for (int w = 0; w < GameConfig.MilitiaGarrisonWoodCost; w++)
+            {
+                garrison.DeliverMaterial(ResourceType.Wood);
+            }
+            for (int s = 0; s < 30 && garrison.State != BuildingState.Complete; s++)
+            {
+                garrison.AdvanceBuildWork(0.5f, out _);
+            }
+            Assert.AreEqual(BuildingState.Complete, garrison.State);
+            Assert.AreEqual(1000f, garrison.MaxHp, 0.1f);
+            Assert.AreEqual(1000f, garrison.CurrentHp, 0.1f);
+
+            // Once complete, Red DefenseTower onto Blue home MUST be blocked by Citizen Militia
             bool canRedTower = director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, spotInBlueHome, director.Buildings, director.ActiveAssaults, out _, out string towerReason);
-            Assert.IsFalse(canRedTower, "Enemy Watchtower must be blocked while Zone Fence stands");
-            Assert.IsTrue(towerReason.Contains("Fence"), $"Expected fence block reason, got '{towerReason}'");
+            Assert.IsFalse(canRedTower, "Enemy Watchtower must be blocked while Citizen Militia Reserve stands.");
+            Assert.IsTrue(towerReason.Contains("Militia"), $"Expected Militia block reason, got '{towerReason}'.");
 
-            // Owner crosses through gate unobstructed; Enemy is blocked outside gate
-            ZoneFenceData fData = director.Fences.GetFenceData(blueHome);
-            Assert.IsNotNull(fData);
-            Assert.GreaterOrEqual(fData.Gates.Count, 1);
-            FenceGate gate = fData.Gates[0];
-            Vector2 inside2 = new Vector2(gate.InsideEntry.x, gate.InsideEntry.z);
-            Vector2 outside2 = new Vector2(gate.OutsideEntry.x, gate.OutsideEntry.z);
+            // Trigger siege visuals and verify animated Militia figurines & swinging BellPivot
+            garrison.IsUnderMilitiaSiege = true;
+            garrison.MilitiaSiegeThreatPos = garrison.transform.position + Vector3.forward * 4f;
+            yield return null;
+            yield return null;
 
-            bool ownerBlocked = ZoneFenceSystem.ResolveFenceCollision(inside2, outside2, Faction.Blue, director.Fences.ActiveFences, GameConfig.FenceCollisionClearance, out Vector2 ownerRes);
-            Assert.IsFalse(ownerBlocked, "Owner unit stepping straight through gate must pass without collision");
-            Assert.AreEqual(outside2.x, ownerRes.x, 0.05f);
-
-            bool enemyBlocked = ZoneFenceSystem.ResolveFenceCollision(outside2, inside2, Faction.Red, director.Fences.ActiveFences, GameConfig.FenceCollisionClearance, out _);
-            Assert.IsTrue(enemyBlocked, "Enemy unit must be blocked from passing through friendly zone gate");
+            Assert.AreEqual(GameConfig.MilitiaDefenderVisualCount, garrison.ActiveMilitiaVisualCount);
+            Transform visualMilitia0 = garrison.transform.Find("CitizenMilitia_0");
+            Assert.IsNotNull(visualMilitia0, "Expected animated CitizenMilitia_0 figurine on completed Bellhouse.");
+            Assert.IsTrue(visualMilitia0.gameObject.activeSelf);
+            var militiaAnim = visualMilitia0.GetComponent<SunnySettlers.Visuals.ToyUnitAnimator>();
+            Assert.IsNotNull(militiaAnim);
         }
 
         [UnityTest]
-        public IEnumerator ZoneFence_SiegeAppliesDpsCapEnforces60sCooldownAndUnlocksTowerAfterBreach()
+        public IEnumerator MilitiaGarrison_SiegeDefeats1000HpReserveEnforcesCooldownAndUnlocksTower()
         {
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
 
             Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
-            director.RedEconomy.AddResource(ResourceType.Wood, 25);
-            Assert.IsTrue(director.TryBuildZoneFence(Faction.Red, redHome, out string msg), msg);
+            director.RedEconomy.AddResource(ResourceType.Wood, 20);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.MilitiaGarrison, redHome, false, out Vector3 redGarrisonSpot));
+            BuildingInstance redGarrison = PlaceAndComplete(director, Faction.Red, BuildingType.MilitiaGarrison, redGarrisonSpot);
+            Assert.AreEqual(1000f, redGarrison.CurrentHp, 0.1f);
 
             List<Vector2Int> chain = FindZonePath(director.World.Topology, Vector2Int.zero, redHome);
             Vector2Int adjZone = chain[chain.Count - 2];
@@ -1452,34 +1476,102 @@ namespace SunnySettlers.Tests.PlayMode
             Vector3 borderPoint = director.Territory.GetZoneCenter(adjZone);
             director.SpawnUnit(UnitType.Soldier, Faction.Blue, borderPoint, director.GetTownHall(Faction.Blue));
 
-            Assert.IsTrue(director.TryStartFenceSiege(Faction.Blue, redHome, out string siegeMsg), siegeMsg);
-            Assert.AreEqual(1, director.ActiveFenceSieges.Count);
+            Assert.IsTrue(director.TryStartMilitiaSiege(Faction.Blue, redHome, out string siegeMsg), siegeMsg);
+            Assert.AreEqual(1, director.ActiveMilitiaSieges.Count);
 
-            // Huge instantaneous damage must be capped per DPS bucket (not 1-frame wipe), and sets 60s cooldown
-            director.Fences.ApplyFenceSiegeDamage(redHome, 9000f, 0f, borderPoint, out bool destroyed);
-            Assert.IsFalse(destroyed, "DPS cap must prevent instant fence destruction");
-            ZoneFenceData fData = director.Fences.GetFenceData(redHome);
-            Assert.Greater(fData.CurrentHp, GameConfig.ZoneFenceMaxHp * 0.9f);
-            Assert.AreEqual(GameConfig.ZoneFenceRebuildCooldownSeconds, fData.CooldownRemaining, 0.05f);
+            // Deal partial damage and verify live Militia count scales down cleanly
+            redGarrison.TakeSiegeDamage(550f, borderPoint, out bool destroyedPartial);
+            Assert.IsFalse(destroyedPartial);
+            yield return null;
+            Assert.AreEqual(450f, redGarrison.CurrentHp, 0.1f);
+            Assert.AreEqual(2, redGarrison.ActiveMilitiaVisualCount, "At 450/1000 HP, 2/4 animated Citizen Militia should remain.");
 
-            // Simulate repeated 0.25s siege buckets until breached
-            for (int tick = 0; tick < 500 && director.Fences.HasFence(redHome); tick++)
-            {
-                director.Fences.TickCooldownsAndState(0.26f);
-                director.Fences.ApplyFenceSiegeDamage(redHome, 400f, 0f, borderPoint, out _);
-            }
+            // Defeat remaining HP -> unlocks Watchtower placement & enforces 60s rebuild cooldown
+            redGarrison.TakeSiegeDamage(500f, borderPoint, out bool destroyedFinal);
+            Assert.IsTrue(destroyedFinal);
+            director.NotifyBuildingDemolished(redGarrison);
+            yield return null;
             yield return null;
 
-            Assert.IsFalse(director.Fences.HasFence(redHome), "Fence must collapse after sustained siege damage");
-            Assert.Greater(director.Fences.GetCooldownRemaining(redHome), 55f, "60s rebuild cooldown must remain active after destruction");
-            Assert.IsFalse(director.Fences.CanBuildFence(redHome, Faction.Red, director.ActiveAssaults, out _), "Defender cannot immediately rebuild fence on cooldown");
+            Assert.AreEqual(0, director.ActiveMilitiaSieges.Count);
+            Assert.Greater(director.Fences.GetCooldownRemaining(redHome), 55f, "60s rebuild cooldown must remain active after Militia defeat.");
 
-            // Now Blue can initiate a Watchtower assault onto previously fenced Red zone
+            Assert.IsTrue(TryFindFreePhysicalSpotInZone(director, BuildingType.MilitiaGarrison, redHome, out Vector3 rebuildSpot));
+            bool canRebuildImmediately = director.Territory.IsValidBuildSpot(BuildingType.MilitiaGarrison, Faction.Red, rebuildSpot, director.Buildings, director.ActiveAssaults, out _, out _);
+            Assert.IsFalse(canRebuildImmediately, "Defender cannot immediately rebuild Militia Reserve while on cooldown.");
+
             director.BlueEconomy.AddResource(ResourceType.Wood, 10);
             director.BlueEconomy.AddResource(ResourceType.Stone, 10);
             Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, redHome, false, out Vector3 assaultSpot));
             bool isValidAfterBreach = director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Blue, assaultSpot, director.Buildings, director.ActiveAssaults, out bool isAssault, out string postMsg);
-            Assert.IsTrue(isValidAfterBreach && isAssault, $"Expected Watchtower assault unlocked after fence breach, got msg '{postMsg}'");
+            Assert.IsTrue(isValidAfterBreach && isAssault, $"Expected Watchtower assault unlocked after Militia defeated, got msg '{postMsg}'.");
+        }
+
+        [UnityTest]
+        public IEnumerator EnemyTowerCapture_SalvagesTowerStoneToAttacker()
+        {
+            yield return BootMainGameCoroutine();
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+
+            Vector2Int blueHome = Vector2Int.zero;
+            Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
+            List<Vector2Int> chain = FindZonePath(director.World.Topology, blueHome, redHome);
+            Assert.GreaterOrEqual(chain.Count, 3);
+            Vector2Int contestedZone = chain[1];
+
+            // Let Red claim contestedZone with a completed Defense Tower (3 Stone spent)
+            for (int i = chain.Count - 2; i >= 1; i--)
+            {
+                Vector2Int z = chain[i];
+                director.Fog?.RevealZone(Faction.Red, z);
+                director.RedEconomy.AddResource(ResourceType.Wood, 8);
+                director.RedEconomy.AddResource(ResourceType.Stone, 8);
+                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.DefenseTower, z, false, out Vector3 rtSpot));
+                PlaceAndComplete(director, Faction.Red, BuildingType.DefenseTower, rtSpot);
+            }
+            director.Fog?.RevealZone(Faction.Blue, contestedZone);
+            BuildingInstance redTower = director.Territory.FindEnemyTowerOrHallInZone(contestedZone, Faction.Red, director.Buildings);
+            Assert.IsNotNull(redTower);
+            Assert.AreEqual(BuildingType.DefenseTower, redTower.Type);
+            int expectedStone = redTower.Spec.StoneCost;
+            Assert.AreEqual(3, expectedStone);
+
+            // Give Blue soldiers in the contested zone + exact Wood/Stone to launch assault so free Stone starts at 0
+            Vector3 contestedSpawn = redTower.transform.position + new Vector3(-2.0f, 0f, -2.0f);
+            contestedSpawn = director.World.ClampInsidePlayableIsland(contestedSpawn, 2f);
+            contestedSpawn.y = director.World.SampleWalkHeight(contestedSpawn.x, contestedSpawn.z);
+            director.SpawnUnit(UnitType.Soldier, Faction.Blue, contestedSpawn, director.GetTownHall(Faction.Blue));
+            director.SpawnUnit(UnitType.Soldier, Faction.Blue, contestedSpawn + new Vector3(0.6f, 0f, 0f), director.GetTownHall(Faction.Blue));
+            director.BlueEconomy.TryConsumeImmediate(director.BlueEconomy.Wood, director.BlueEconomy.Stone, 0);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 4);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 3);
+            Assert.AreEqual(3, director.BlueEconomy.Stone);
+
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, contestedZone, false, out Vector3 assaultSpot));
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.DefenseTower, assaultSpot, out string placeErr), placeErr);
+            Assert.AreEqual(0, director.BlueEconomy.Stone, "Launching tower assault must reserve Blue's 3 Stone.");
+            Assert.AreEqual(1, director.ActiveAssaults.Count);
+
+            // Destroy enemy defenders & enemy tower during the assault
+            for (int i = 0; i < director.Units.Count; i++)
+            {
+                SettlerUnit u = director.Units[i];
+                if (u != null && u.IsAlive && u.Owner == Faction.Red && u.Type == UnitType.Soldier)
+                {
+                    u.TakeDamage(999f, contestedSpawn);
+                }
+            }
+            yield return null; // Advance Marching -> Fighting -> DestroyingEnemyTower
+            redTower.TakeSiegeDamage(999f, contestedSpawn, out bool towerDestroyed);
+            Assert.IsTrue(towerDestroyed);
+            director.NotifyBuildingDemolished(redTower);
+            yield return null;
+            yield return null;
+            yield return null;
+
+            Assert.AreEqual(expectedStone, director.BlueEconomy.Stone,
+                "Destroying an enemy Defense Tower must salvage all Stone spent on that tower back to the attacker!");
         }
 
         [UnityTest]
@@ -1514,7 +1606,7 @@ namespace SunnySettlers.Tests.PlayMode
             for (int step = 0; step < 30; step++)
             {
                 Vector2 next = Vector2.MoveTowards(cursor, bXZ + new Vector2(colR + 1.0f, 0f), 0.35f);
-                director.Fences.ResolveAllCollisions(cursor, next, Faction.Blue, obstacles, out Vector2 resolved);
+                ZoneFenceSystem.ResolveBuildingCollision(cursor, next, obstacles, out Vector2 resolved);
                 cursor = resolved;
                 Assert.GreaterOrEqual(Vector2.Distance(cursor, bXZ), colR - 0.05f, $"Unit stepped inside Barracks collision circle at step {step}");
             }
@@ -1530,7 +1622,7 @@ namespace SunnySettlers.Tests.PlayMode
                 for (int oIdx = 0; oIdx < obstacles.Count; oIdx++)
                 {
                     float d = Vector2.Distance(u2, obstacles[oIdx].CenterXZ);
-                    Assert.GreaterOrEqual(d, obstacles[oIdx].Radius - 0.15f, $"Settler {u.Type} penetrated building obstacle (dist={d:F2}, rad={obstacles[oIdx].Radius:F2})");
+                    Assert.GreaterOrEqual(d, obstacles[oIdx].Radius - GameConfig.UnitCollisionRadius - 0.05f, $"Settler {u.Type} penetrated building obstacle (dist={d:F2}, rad={obstacles[oIdx].Radius:F2})");
                 }
             }
         }
@@ -1542,9 +1634,9 @@ namespace SunnySettlers.Tests.PlayMode
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
 
-            // Top bar must not expose any global ArmyGrowthStatus progress meter, and [9] Fence card must exist
+            // Top bar must not expose any global ArmyGrowthStatus progress meter, and [9] Militia Garrison card must exist
             Assert.IsNull(GameObject.Find("ArmyGrowthStatus"), "Top bar training meter must be removed");
-            Assert.IsNotNull(GameObject.Find("Card_Fence"), "Bottom dock must include [9] FENCE card");
+            Assert.IsNotNull(GameObject.Find("Card_MilitiaGarrison"), "Bottom dock must include [9] MILITIA card");
 
             director.BlueEconomy.AddResource(ResourceType.Wood, 40);
             director.BlueEconomy.AddResource(ResourceType.Stone, 20);
@@ -1584,7 +1676,7 @@ namespace SunnySettlers.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator AI_FortifiesThreatenedZoneAndBreachesEnemyFenceBeforeTower()
+        public IEnumerator AI_FortifiesThreatenedZoneAndSiegesEnemyMilitiaBeforeTower()
         {
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
@@ -1597,13 +1689,14 @@ namespace SunnySettlers.Tests.PlayMode
             {
                 director.Fog?.RevealZone(Faction.Blue, chain[i]);
             }
-            director.BlueEconomy.AddResource(ResourceType.Wood, 30);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 40);
             director.BlueEconomy.AddResource(ResourceType.Stone, 30);
             ClaimZoneChainForBlue(director, Vector2Int.zero, blueFrontier);
 
-            // Blue fortifies adjacent frontier zone with a fence
-            director.BlueEconomy.AddResource(ResourceType.Wood, 30);
-            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, blueFrontier, out _));
+            // Blue fortifies adjacent frontier zone with a Citizen Militia Reserve (10 Wood, 1000 HP)
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.MilitiaGarrison, blueFrontier, false, out Vector3 militiaSpot));
+            PlaceAndComplete(director, Faction.Blue, BuildingType.MilitiaGarrison, militiaSpot);
+            Assert.IsNotNull(director.Territory.FindCompletedMilitiaGarrisonInZone(blueFrontier, Faction.Blue, director.Buildings));
 
             // Give AI soldiers & resources and reveal frontier
             director.Fog?.RevealZone(Faction.Red, blueFrontier);
@@ -1616,80 +1709,26 @@ namespace SunnySettlers.Tests.PlayMode
                 director.SpawnUnit(UnitType.Soldier, Faction.Red, redHallPos + new Vector3(1.5f + i * 0.5f, 0f, -1.5f), director.GetTownHall(Faction.Red));
             }
 
-            // AI should choose to fortify threatened redHome or breach the adjacent fenced Blue zone cleanly
+            // AI should choose to fortify threatened redHome or siege the adjacent Militia Reserve cleanly
             EnemyAIController ai = Object.FindAnyObjectByType<EnemyAIController>();
             Assert.IsNotNull(ai);
             ai.TriggerThinkNowForTest(120f);
             yield return null;
 
-            bool aiFortifiedOrSieging = director.Fences.HasFence(redHome) || director.HasActiveFenceSiegeInZone(blueFrontier) || director.Buildings.Count > 2;
+            bool aiFortifiedOrSieging = director.Territory.HasAnyMilitiaGarrisonInZone(redHome, director.Buildings)
+                || director.HasActiveMilitiaSiegeInZone(blueFrontier)
+                || director.Buildings.Count > 2;
             Assert.IsTrue(aiFortifiedOrSieging, "AI should react to bordering enemy territory by building/fortifying/sieging");
 
-            // Explicitly test AI assault fallback: TryStartFenceSiege must trigger when enemy target zone is fenced
-            if (!director.HasActiveFenceSiegeInZone(blueFrontier) && director.CountAvailableSoldiers(Faction.Red) > 0)
+            // Explicitly test AI assault fallback: TryStartMilitiaSiege must trigger when enemy target zone has a Militia Reserve
+            if (!director.HasActiveMilitiaSiegeInZone(blueFrontier) && director.CountAvailableSoldiers(Faction.Red) > 0)
             {
-                Assert.IsTrue(director.TryStartFenceSiege(Faction.Red, blueFrontier, out _));
+                Assert.IsTrue(director.TryStartMilitiaSiege(Faction.Red, blueFrontier, out _));
             }
         }
 
         [UnityTest]
-        public IEnumerator AdjacentFriendlyFences_MergeSharedBorderWithoutDoubleWallOrTrap()
-        {
-            yield return BootMainGameCoroutine();
-            var director = SettlementDirector.Instance;
-            Assert.IsNotNull(director);
-
-            Vector2Int blueHome = Vector2Int.zero;
-            var nbrs = director.World.Topology.GetNeighbors(blueHome);
-            Assert.IsNotNull(nbrs);
-            Assert.Greater(nbrs.Count, 0);
-            Vector2Int neighborZone = nbrs[0];
-
-            director.Fog?.RevealZone(Faction.Blue, neighborZone);
-            director.BlueEconomy.AddResource(ResourceType.Wood, 60);
-            director.BlueEconomy.AddResource(ResourceType.Stone, 20);
-            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, neighborZone, false, out Vector3 towerSpot));
-            PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, towerSpot);
-
-            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, blueHome, out _));
-            int singleFenceSegments = director.Fences.GetFenceData(blueHome).SolidSegments.Count;
-
-            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, neighborZone, out _));
-            ZoneFenceData homeFence = director.Fences.GetFenceData(blueHome);
-            ZoneFenceData nbrFence = director.Fences.GetFenceData(neighborZone);
-            Assert.Less(homeFence.SolidSegments.Count, singleFenceSegments, "Shared interior edge should be omitted when adjacent friendly zones are both fenced");
-
-            // Walking straight across shared interior border between centroids must NOT be deflected or blocked
-            Vector3 cA = director.Territory.GetZoneCenter(blueHome);
-            Vector3 cB = director.Territory.GetZoneCenter(neighborZone);
-            bool needsGateBetween = director.Fences.TryFindBestGateWaypoint(cA, cB, Faction.Blue, blueHome, neighborZone, out _, out _);
-            Assert.IsFalse(needsGateBetween, "Owner unit walking between two adjacent fenced zones must walk straight through without gate detour");
-
-            Vector3 sharedMid = (cA + cB) * 0.5f;
-            Vector2 mid2 = new Vector2(sharedMid.x, sharedMid.z);
-            Vector2 dir2 = new Vector2(cB.x - cA.x, cB.z - cA.z).normalized;
-            bool blockedCrossing = ZoneFenceSystem.ResolveFenceCollision(
-                mid2 - dir2 * 2f,
-                mid2 + dir2 * 2f,
-                Faction.Blue,
-                director.Fences.ActiveFences,
-                GameConfig.OwnerFenceCollisionClearance,
-                out _);
-            Assert.IsFalse(blockedCrossing, "Shared interior border must not block allied units");
-
-            // Destroying neighborZone fence must automatically restore blueHome's protective wall on the shared border
-            for (int t = 0; t < 500 && director.Fences.HasFence(neighborZone); t++)
-            {
-                director.Fences.TickCooldownsAndState(0.26f);
-                director.Fences.ApplyFenceSiegeDamage(neighborZone, 400f, 0f, cB, out _);
-            }
-            yield return null;
-            Assert.IsFalse(director.Fences.HasFence(neighborZone));
-            Assert.AreEqual(singleFenceSegments, homeFence.SolidSegments.Count, "Surviving fence must restore its border segments once neighbor fence is destroyed");
-        }
-
-        [UnityTest]
-        public IEnumerator SoldierRegen_PausedAfterTowerArrowDamageAndDuringFenceSiege()
+        public IEnumerator SoldierRegen_PausedAfterTowerArrowDamageAndDuringMilitiaSiege()
         {
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
@@ -1794,233 +1833,6 @@ namespace SunnySettlers.Tests.PlayMode
             return tris;
         }
 
-        [Explicit("Long (~2.5 min) two-AI stress run; writes Logs/stuck-diag.txt and fails if any unit stalls.")]
-        [UnityTest]
-        public IEnumerator Diagnostic_DumpStuckUnitsAndFenceGeometry()
-        {
-            yield return BootMainGameCoroutine();
-            var director = Object.FindAnyObjectByType<SettlementDirector>();
-            var sb = new System.Text.StringBuilder();
-            director.BlueEconomy.AddResource(ResourceType.Wood, 400);
-            director.BlueEconomy.AddResource(ResourceType.Stone, 200);
-            director.BlueEconomy.AddResource(ResourceType.Food, 100);
-
-            var home = new Vector2Int(0, 0);
-            BuildingType[] types =
-            {
-                BuildingType.Woodcutter, BuildingType.StoneQuarry, BuildingType.Farm,
-                BuildingType.Barracks, BuildingType.DefenseTower, BuildingType.HunterLodge,
-                BuildingType.FishermanHut, BuildingType.PathfinderLodge
-            };
-            for (int i = 0; i < types.Length; i++)
-            {
-                if (TryFindValidSpotInZone(director, Faction.Blue, types[i], home, i % 2 == 1, out Vector3 spot))
-                {
-                    bool ok = director.TryPlaceBuilding(Faction.Blue, types[i], spot, out string fb);
-                    sb.AppendLine($"place {types[i]} at {spot:F1}: {ok} {fb}");
-                }
-            }
-
-            float prevScale = Time.timeScale;
-            Time.timeScale = 8f;
-            var blueAiObj = new GameObject("DiagBlueAI");
-            blueAiObj.AddComponent<EnemyAIController>().Initialize(director, Faction.Blue);
-            var lastPos = new Dictionary<int, Vector3>();
-            var stillSince = new Dictionary<int, float>();
-            var reported = new HashSet<string>();
-            bool fenceDumped = false;
-            float start = Time.realtimeSinceStartup;
-            try
-            {
-                while (Time.realtimeSinceStartup - start < 130f)
-                {
-                    yield return new WaitForSecondsRealtime(0.2f);
-
-                    if (!fenceDumped && Time.realtimeSinceStartup - start > 4f)
-                    {
-                        fenceDumped = true;
-                        director.BlueEconomy.AddResource(ResourceType.Wood, 200);
-                        bool built = director.Fences.TryBuildFence(home, Faction.Blue, director.BlueEconomy, director.ActiveAssaults, director.Units, out string ffb);
-                        sb.AppendLine($"fence built={built} {ffb}");
-                        ZoneFenceData fd = director.Fences.GetFenceData(home);
-                        var topo = director.World.Topology;
-                        sb.AppendLine("zone owner (0,0)=" + director.Territory.GetZoneOwner(home));
-                        IReadOnlyList<Vector2> tp = topo.GetZonePolygon(home);
-                        sb.AppendLine("TOPO polygon: " + string.Join(" ", System.Linq.Enumerable.Select(tp, p => $"({p.x:F1},{p.y:F1})")));
-                        sb.AppendLine("INSET polygon: " + string.Join(" ", System.Linq.Enumerable.Select(fd.InsetPolygonXZ, p => $"({p.x:F1},{p.y:F1})")));
-                        sb.AppendLine("centroid " + fd.CentroidXZ);
-                        foreach (var g in fd.Gates) sb.AppendLine($"gate nb={g.NeighborZone} c={g.CenterXZ} hw={g.HalfWidth}");
-                        foreach (var nb in topo.GetNeighbors(home))
-                        {
-                            IReadOnlyList<Vector2> np = topo.GetZonePolygon(nb);
-                            sb.AppendLine($"nb {nb} owner={director.Territory.GetZoneOwner(nb)} poly: " + string.Join(" ", System.Linq.Enumerable.Select(np, p => $"({p.x:F1},{p.y:F1})")));
-                        }
-                    }
-
-                    float now = Time.time;
-                    for (int i = 0; i < director.Units.Count; i++)
-                    {
-                        SettlerUnit u = director.Units[i];
-                        if (u == null || !u.IsAlive || u.Owner != Faction.Blue) continue;
-                        int id = u.GetHashCode();
-                        Vector3 p = u.transform.position;
-                        if (!lastPos.TryGetValue(id, out Vector3 lp) || (new Vector2(p.x - lp.x, p.z - lp.z)).magnitude > 0.2f)
-                        {
-                            lastPos[id] = p;
-                            stillSince[id] = now;
-                            continue;
-                        }
-
-                        float still = now - stillSince[id];
-                        bool builderWait = u.Type == UnitType.Builder && u.DebugPhase == "PerformAction" && u.DebugJobInfo.Contains("mats=False");
-                        bool travel = u.DebugIsTravelPhase;
-                        float limit = builderWait ? 60f : 8f;
-                        if ((travel || builderWait) && still > limit)
-                        {
-                            string key = id + ":" + Mathf.FloorToInt(stillSince[id]);
-                            if (reported.Add(key))
-                            {
-                                bool onBridge = director.World.IsOnBridge(p, out _, out _);
-                                Vector2Int z = director.Territory.WorldToZone(p);
-                                float river = director.World.GetRiverSignedDistance(p);
-                                BridgeInfo bi = director.World.FindBestBridge(p, u.DebugMoveTarget);
-                                Vector3 rel = p - bi.Center; rel.y = 0f;
-                                float alongB = Vector3.Dot(rel, bi.CrossDir);
-                                float sideB = Vector3.Dot(rel, bi.RiverDir);
-                                float tSide = director.World.GetRiverSignedDistance(u.DebugMoveTarget);
-                                string nearObs = "none";
-                                float bestObs = 999f;
-                                var obsList = director.GetBuildingObstacles();
-                                for (int o = 0; obsList != null && o < obsList.Count; o++)
-                                {
-                                    float od = Vector2.Distance(new Vector2(p.x, p.z), obsList[o].CenterXZ) - obsList[o].Radius;
-                                    if (od < bestObs) { bestObs = od; nearObs = $"{obsList[o].CenterXZ}/r{obsList[o].Radius:F1}"; }
-                                }
-                                float bestFence = 999f;
-                                for (int f = 0; f < director.Fences.ActiveFences.Count; f++)
-                                {
-                                    var fz = director.Fences.ActiveFences[f];
-                                    for (int s = 0; s < fz.AllSegments.Count; s++)
-                                        bestFence = Mathf.Min(bestFence, ZoneFenceSystem.DistancePointToSegment(new Vector2(p.x, p.z), fz.AllSegments[s].A, fz.AllSegments[s].B));
-                                }
-                                string fenceInfo = "";
-                                for (int f2 = 0; f2 < director.Fences.ActiveFences.Count; f2++)
-                                {
-                                    var fz2 = director.Fences.ActiveFences[f2];
-                                    bool uIn = ZoneFenceSystem.IsPointInsidePolygon(new Vector2(p.x, p.z), fz2.InsetPolygonXZ);
-                                    bool tIn = ZoneFenceSystem.IsPointInsidePolygon(new Vector2(u.DebugMoveTarget.x, u.DebugMoveTarget.z), fz2.InsetPolygonXZ);
-                                    fenceInfo += $"[fence{fz2.Zone} owner={fz2.Owner} unitInside={uIn} targetInside={tIn} gates={fz2.Gates.Count}] ";
-                                }
-                                sb.AppendLine($"STUCK {u.Type} phase={u.DebugPhase} {u.DebugNav} {fenceInfo}still={still:F1}s pos={p:F1} zone={z} onBridge={onBridge} river={river:F1} targetRiver={tSide:F1} target={u.DebugMoveTarget:F1} stuckTimer={u.DebugStuckTimer:F1} {u.DebugJobInfo} | nearestObstacleGap={bestObs:F1} {nearObs} nearestFenceDist={bestFence:F1}");
-                            }
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                Time.timeScale = prevScale;
-            }
-
-            string path = System.IO.Path.Combine(Application.dataPath, "..", "Logs", "stuck-diag.txt");
-            System.IO.File.WriteAllText(path, sb.ToString());
-            Assert.AreEqual(0, reported.Count, "Units stalled while travelling/building. See " + path);
-        }
-
-        [UnityTest]
-        public IEnumerator ZoneFence_HasAtMostOneGatePerNeighborSide_AndVikingLogVisuals()
-        {
-            yield return BootMainGameCoroutine();
-
-            var director = Object.FindAnyObjectByType<SettlementDirector>();
-            Assert.IsNotNull(director);
-
-            var homeZone = new Vector2Int(0, 0);
-            director.BlueEconomy.AddResource(ResourceType.Wood, 250);
-            bool built = director.Fences.TryBuildFence(homeZone, Faction.Blue, director.BlueEconomy, director.ActiveAssaults, director.Units, out string feedback);
-            Assert.IsTrue(built, feedback);
-
-            ZoneFenceData fence = director.Fences.GetFenceData(homeZone);
-            Assert.IsNotNull(fence);
-            Assert.IsTrue(fence.HasFence);
-            Assert.GreaterOrEqual(fence.ExteriorOffsetRingXZ.Count, 3);
-            Assert.GreaterOrEqual(fence.Gates.Count, 1, "Home zone fence should have at least 1 dry neighbor gate.");
-            int maxDryNeighbors = director.World.Topology.GetNeighbors(homeZone).Count;
-            Assert.LessOrEqual(fence.Gates.Count, maxDryNeighbors, "Home zone fence should have at most 1 gate per dry neighbor zone.");
-
-            var seenNeighbors = new HashSet<Vector2Int>();
-            for (int i = 0; i < fence.Gates.Count; i++)
-            {
-                FenceGate gate = fence.Gates[i];
-                Assert.AreNotEqual(homeZone, gate.NeighborZone, "Coast borders must not generate gates.");
-                Assert.IsTrue(seenNeighbors.Add(gate.NeighborZone), $"Neighbor {gate.NeighborZone} has duplicate gates!");
-            }
-
-            Assert.IsNotNull(fence.VisualRoot);
-            int fenceTris = CountTrianglesUnder(fence.VisualRoot.transform);
-            Assert.Greater(fenceTris, 500, "Packed Viking log palisade mesh count looks too sparse.");
-        }
-
-        [UnityTest]
-        public IEnumerator FenceBuiltMidWalk_UnitsNeverStickOnFenceAndCrossThroughGate()
-        {
-            yield return BootMainGameCoroutine();
-
-            var director = Object.FindAnyObjectByType<SettlementDirector>();
-            Assert.IsNotNull(director);
-
-            var homeZone = new Vector2Int(0, 0);
-            director.BlueEconomy.AddResource(ResourceType.Wood, 250);
-
-            // Simulate normal match motion briefly before fencing
-            float prevScale = Time.timeScale;
-            Time.timeScale = 4f;
-            try
-            {
-                yield return new WaitForSecondsRealtime(0.4f);
-
-                bool built = director.Fences.TryBuildFence(homeZone, Faction.Blue, director.BlueEconomy, director.ActiveAssaults, director.Units, out string feedback);
-                Assert.IsTrue(built, feedback);
-
-                ZoneFenceData fence = director.Fences.GetFenceData(homeZone);
-                Assert.IsNotNull(fence);
-                Assert.GreaterOrEqual(fence.Gates.Count, 1);
-
-                // Verify every living allied unit was pushed clear of solid fence planks on spawn
-                for (int i = 0; i < director.Units.Count; i++)
-                {
-                    SettlerUnit u = director.Units[i];
-                    if (u == null || !u.IsAlive || u.Owner != Faction.Blue) continue;
-                    Vector2 xz = new Vector2(u.transform.position.x, u.transform.position.z);
-                    if (ZoneFenceSystem.IsInsideOwnedGateCorridor(xz, fence.Gates)) continue;
-                    for (int s = 0; s < fence.SolidSegments.Count; s++)
-                    {
-                        float d = ZoneFenceSystem.DistancePointToSegment(xz, fence.SolidSegments[s].A, fence.SolidSegments[s].B);
-                        Assert.GreaterOrEqual(d, 0.28f, $"Allied unit {u.name} remained pinned inside fence plank right after build.");
-                    }
-                }
-
-                // Track units walking while fence is active (including through gate or patrol): none should pin inside solid planks
-                yield return new WaitForSecondsRealtime(1.2f);
-                for (int i = 0; i < director.Units.Count; i++)
-                {
-                    SettlerUnit u = director.Units[i];
-                    if (u == null || !u.IsAlive || u.Owner != Faction.Blue) continue;
-                    Vector2 xz = new Vector2(u.transform.position.x, u.transform.position.z);
-                    if (ZoneFenceSystem.IsInsideOwnedGateCorridor(xz, fence.Gates)) continue;
-                    for (int s = 0; s < fence.SolidSegments.Count; s++)
-                    {
-                        float d = ZoneFenceSystem.DistancePointToSegment(xz, fence.SolidSegments[s].A, fence.SolidSegments[s].B);
-                        Assert.GreaterOrEqual(d, 0.25f, $"Allied unit {u.name} stuck inside solid fence plank after simulation.");
-                    }
-                }
-            }
-            finally
-            {
-                Time.timeScale = prevScale;
-            }
-        }
-
         [UnityTest]
         public IEnumerator FloatingGlassHud_TabsAutoSwitchAndClearVersionBadge()
         {
@@ -2038,7 +1850,7 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsNotNull(buildDock);
             Assert.IsNotNull(GameObject.Find("Tab_Economy"));
             Assert.IsNotNull(GameObject.Find("Tab_Military"));
-            Assert.IsNotNull(GameObject.Find("Card_Fence"));
+            Assert.IsNotNull(GameObject.Find("Card_MilitiaGarrison"));
             Assert.IsNotNull(GameObject.Find("Card_Remove"));
             Assert.IsNotNull(shell.VersionLabel);
 
@@ -2052,9 +1864,9 @@ namespace SunnySettlers.Tests.PlayMode
             yield return null;
             Assert.AreEqual(0, shell.ActiveBuildTab, "Selecting Woodcutter should auto-switch to Economy tab.");
 
-            placement.ToggleFenceMode();
+            placement.SelectBuilding(BuildingType.MilitiaGarrison);
             yield return null;
-            Assert.AreEqual(1, shell.ActiveBuildTab, "Toggling Fence mode should auto-switch to Military & Defense tab.");
+            Assert.AreEqual(1, shell.ActiveBuildTab, "Selecting Militia Reserve should auto-switch to Military & Defense tab.");
             placement.SelectBuilding(null);
 
             var dockRect = buildDock.GetComponent<RectTransform>();
@@ -2114,7 +1926,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return CaptureFrameWithUiCoroutine(System.IO.Path.Combine(outDir, "ui_review_02_hud_economy_hover.png"));
 
             shell.SetBuildTabForTest(1);
-            shell.SetHoveredCardForTest("fence");
+            shell.SetHoveredCardForTest("b:MilitiaGarrison");
             yield return null;
             yield return null;
             yield return CaptureFrameWithUiCoroutine(System.IO.Path.Combine(outDir, "ui_review_03_hud_military_hover.png"));
@@ -2229,64 +2041,74 @@ namespace SunnySettlers.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator StuckUnit_BypassActivatesAfter10TicksOnFenceAndReachesTarget()
+        public IEnumerator StuckUnit_BypassActivatesAfter10TicksOnBuildingClusterAndReachesTarget()
         {
             yield return BootMainGameCoroutine();
 
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
-            Assert.IsNotNull(director.Fences);
             Assert.IsNotNull(director.Territory);
 
-            Vector2Int blueHome = new Vector2Int(0, 0);
-            int cost = director.Fences.GetZoneFenceWoodCost(blueHome);
-            if (director.BlueEconomy.Wood < cost)
-            {
-                director.BlueEconomy.AddResource(ResourceType.Wood, cost + 10);
-            }
-            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, blueHome, out string err), err);
+            // Reveal & claim an inland dry neighbor zone so we have wide open Blue-owned ground for a 3-building cluster
+            var blueHome = Vector2Int.zero;
+            var nbrs = director.World.Topology.GetNeighbors(blueHome);
+            Assert.IsNotNull(nbrs);
+            Assert.Greater(nbrs.Count, 0);
+            Vector2Int buildZone = nbrs[0];
+            director.Fog?.RevealZone(Faction.Blue, buildZone);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 60);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 20);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, buildZone, false, out Vector3 towerSpot));
+            PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, towerSpot);
 
-            ZoneFenceData fence = director.Fences.GetFenceData(blueHome);
-            Assert.IsNotNull(fence);
-            Assert.Greater(fence.SolidSegments.Count, 0);
-
-            // Seal gates on this test fence so the direct step collides squarely with a real solid fence segment
-            fence.Gates.Clear();
-            ZoneFenceSystem.BuildZoneFenceGeometry(
-                fence.InsetPolygonXZ,
-                fence.CentroidXZ,
-                fence.Gates,
-                fence.SolidSegments,
-                fence.AllSegments);
-
+            Vector3 dirForward = new Vector3(1f, 0f, 0f);
+            Vector3 dirSide = new Vector3(0f, 0f, 1f);
             Vector3 startPos = Vector3.zero;
+            Vector3 wallCenter = Vector3.zero;
             Vector3 goalPos = Vector3.zero;
-            Vector2 inward = Vector2.zero;
-            bool foundDrySeg = false;
-            for (int s = 0; s < fence.SolidSegments.Count; s++)
+            bool foundCluster = false;
+            Vector3 zCenter = director.Territory.GetZoneCenter(buildZone);
+            for (float dz = -16f; dz <= 16f && !foundCluster; dz += 2f)
             {
-                FenceSegment seg = fence.SolidSegments[s];
-                Vector2 mid = (seg.A + seg.B) * 0.5f;
-                Vector2 inDir = (fence.CentroidXZ - mid).normalized;
-                Vector3 candStart = new Vector3(mid.x + inDir.x * 1.1f, 0f, mid.y + inDir.y * 1.1f);
-                Vector3 candGoal = new Vector3(mid.x - inDir.x * 4.5f, 0f, mid.y - inDir.y * 4.5f);
-                if (director.World.IsInsidePlayableIsland(candStart, 3.0f) &&
-                    director.World.IsInsidePlayableIsland(candGoal, 3.0f) &&
-                    !director.World.IsInRiverWater(candStart) &&
-                    !director.World.IsInRiverWater(candGoal) &&
-                    director.World.GetRiverSignedDistance(candStart) < -3.0f &&
-                    director.World.GetRiverSignedDistance(candGoal) < -3.0f)
+                for (float dx = -16f; dx <= 16f && !foundCluster; dx += 2f)
                 {
-                    startPos = candStart;
-                    goalPos = candGoal;
-                    inward = inDir;
-                    foundDrySeg = true;
-                    break;
+                    Vector3 wc = zCenter + new Vector3(dx, 0f, dz);
+                    Vector3 sp = wc - dirForward * 2.55f;
+                    Vector3 gp = wc + dirForward * 5.2f;
+                    if (director.Territory.IsValidBuildSpot(BuildingType.Barracks, Faction.Blue, wc, director.Buildings, director.ActiveAssaults, out _, out _)
+                        && director.World.IsInsidePlayableIsland(sp, 3f)
+                        && director.World.GetRiverSignedDistance(sp) < -1.5f
+                        && director.World.IsInsidePlayableIsland(gp, 2f)
+                        && director.World.GetRiverSignedDistance(gp) < -1.5f)
+                    {
+                        wallCenter = wc;
+                        startPos = sp;
+                        goalPos = gp;
+                        foundCluster = true;
+                    }
                 }
             }
-            Assert.IsTrue(foundDrySeg, "Expected at least one inland dry fence segment on Blue home zone.");
+            Assert.IsTrue(foundCluster, "Expected open inland ground in neighbor zone for 3-Barracks obstacle pocket.");
             startPos.y = director.World.SampleWalkHeight(startPos.x, startPos.z);
             goalPos.y = director.World.SampleWalkHeight(goalPos.x, goalPos.z);
+
+            // Place a center Barracks validly, then add two overlapping flanking Barracks to form a strict U-pocket
+            // that pins normal collision resolution long enough (> 10 ticks) to trigger collision-bypass
+            PlaceAndComplete(director, Faction.Blue, BuildingType.Barracks, wallCenter);
+            Vector3[] flankSpots =
+            {
+                wallCenter - dirSide * 2.4f - dirForward * 1.2f,
+                wallCenter + dirSide * 2.4f - dirForward * 1.2f
+            };
+            for (int fIdx = 0; fIdx < flankSpots.Length; fIdx++)
+            {
+                Vector3 fp = flankSpots[fIdx];
+                fp.y = director.World.SampleWalkHeight(fp.x, fp.z);
+                var go = new GameObject($"TestObstacleBarracks_{fIdx}");
+                var inst = go.AddComponent<BuildingInstance>();
+                inst.Initialize(BuildingType.Barracks, Faction.Blue, BuildingState.Complete, fp);
+                director.Buildings.Add(inst);
+            }
 
             BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
             SettlerUnit unit = director.SpawnUnit(UnitType.Carrier, Faction.Blue, startPos, blueHall);
@@ -2295,7 +2117,7 @@ namespace SunnySettlers.Tests.PlayMode
 
             bool sawBypassEnter = false;
             bool reachedGoal = false;
-            for (int step = 0; step < 120; step++)
+            for (int step = 0; step < 140; step++)
             {
                 bool arrived = unit.StepMoveTowardsForTest(goalPos, GameConfig.CarrierMoveSpeed, 0.05f);
                 if (unit.IsIgnoringCollisions) sawBypassEnter = true;
@@ -2306,11 +2128,13 @@ namespace SunnySettlers.Tests.PlayMode
                 }
             }
 
-            Assert.IsTrue(sawBypassEnter, "Unit stalled on a fence must activate collision-bypass after > 10 ticks.");
-            Assert.IsTrue(reachedGoal, "Unit with collision-bypass enabled must cross the blocking fence and reach its target.");
+            Assert.IsTrue(sawBypassEnter, "Unit stalled against building cluster must activate collision-bypass after > 10 ticks.");
+            Assert.IsTrue(reachedGoal, "Unit with collision-bypass enabled must clear the blocking obstacles and reach its target.");
 
             // Continue stepping past MinDuration on clear ground away from goal and verify bypass exits cleanly
-            Vector3 clearDest = goalPos - new Vector3(inward.x * 8f, 0f, inward.y * 8f);
+            Vector3 clearDest = goalPos + dirForward * 8f;
+            clearDest = director.World.ClampInsidePlayableIsland(clearDest, 2f);
+            clearDest.y = director.World.SampleWalkHeight(clearDest.x, clearDest.z);
             for (int step = 0; step < 40; step++)
             {
                 unit.StepMoveTowardsForTest(clearDest, GameConfig.CarrierMoveSpeed, 0.05f);

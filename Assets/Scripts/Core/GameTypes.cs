@@ -29,11 +29,12 @@ namespace SunnySettlers.Core
         DefenseTower = 5,
         Farm = 6,
         FishermanHut = 7,
-        PathfinderLodge = 8
+        PathfinderLodge = 8,
+        MilitiaGarrison = 9
     }
 
     /// <summary>
-    /// 8 distinct autonomous unit types.
+    /// 9 distinct autonomous & garrison unit types.
     /// </summary>
     public enum UnitType
     {
@@ -44,7 +45,8 @@ namespace SunnySettlers.Core
         Soldier = 4,
         Farmer = 5,
         Fisherman = 6,
-        Pathfinder = 7
+        Pathfinder = 7,
+        Militia = 8
     }
 
     public enum GathererRole

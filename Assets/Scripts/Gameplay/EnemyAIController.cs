@@ -171,7 +171,7 @@ namespace SunnySettlers.Gameplay
             // While 1 blueprint is already underway, only place urgent home defense or critical missing starter core
             bool allowOnlyCritical = pendingSites >= 1;
 
-            bool canFenceThreatenedZone = CanBuildAnyDefenseFence(econ, opponentThreatensHome, out bool hasUnfencedHomeUnderThreat);
+            bool canProtectThreatenedZone = CanBuildAnyMilitiaReserve(econ, opponentThreatensHome, out bool hasUnprotectedHomeUnderThreat);
 
             var decisionInput = new DomesticDecisionInput
             {
@@ -200,8 +200,8 @@ namespace SunnySettlers.Gameplay
                 HasUrgentHomeSecurityNeutral = hasUrgentHomeSecurityNeutral,
                 AllowNonSecurityExpansion = LastPacing.AllowNonSecurityExpansion,
                 HasSafeHomeBuffer = hasSafeHomeBuffer,
-                CanFenceThreatenedZone = canFenceThreatenedZone,
-                HasUnfencedHomeUnderThreat = hasUnfencedHomeUnderThreat
+                CanProtectThreatenedZone = canProtectThreatenedZone,
+                HasUnprotectedHomeUnderThreat = hasUnprotectedHomeUnderThreat
             };
 
             _actionScratch.Clear();
@@ -211,7 +211,7 @@ namespace SunnySettlers.Gameplay
             AddCandidateAction(AIActionKind.BuildStoneQuarry, decisionInput, allowOnlyCritical && quarries >= 1);
             AddCandidateAction(AIActionKind.BuildFoodHouse, decisionInput, allowOnlyCritical && totalFoodHouses >= 1);
             AddCandidateAction(AIActionKind.BuildBarracks, decisionInput, allowOnlyCritical && barracks >= 1);
-            AddCandidateAction(AIActionKind.BuildZoneFence, decisionInput, allowOnlyCritical && !hasUnfencedHomeUnderThreat);
+            AddCandidateAction(AIActionKind.BuildMilitiaGarrison, decisionInput, allowOnlyCritical && !hasUnprotectedHomeUnderThreat);
 
             // Insertion sort (small fixed list, zero GC)
             for (int i = 1; i < _actionScratch.Count; i++)
@@ -260,8 +260,8 @@ namespace SunnySettlers.Gameplay
                     return TryBuildBestFoodHouse();
                 case AIActionKind.BuildBarracks:
                     return CanBuildMoreOf(BuildingType.Barracks) && TryBuildInBestOwnedZone(BuildingType.Barracks);
-                case AIActionKind.BuildZoneFence:
-                    return TryBuildBestZoneFence();
+                case AIActionKind.BuildMilitiaGarrison:
+                    return TryBuildBestMilitiaReserve();
                 case AIActionKind.ClaimNeutralZone:
                     if (TryClaimAdjacentNeutralZone(urgentHomeSecurityOnly: hasUrgentHomeSecurityNeutral && LastPacing.AllowNonSecurityExpansion == false))
                     {
@@ -815,11 +815,11 @@ namespace SunnySettlers.Gameplay
 
             if (!found) return false;
 
-            // Breach enemy Zone Fence first before attempting to place a Watchtower
-            if (_director.Fences != null && _director.Fences.HasFence(bestZone))
+            // Defeat enemy Citizen Militia Reserve first before attempting to place a Watchtower
+            if (_director.Territory.FindCompletedMilitiaGarrisonInZone(bestZone, OpponentFaction, _director.Buildings) != null)
             {
-                if (_director.HasActiveFenceSiegeInZone(bestZone)) return false;
-                return _director.TryStartFenceSiege(ControlledFaction, bestZone, out _);
+                if (_director.HasActiveMilitiaSiegeInZone(bestZone)) return false;
+                return _director.TryStartMilitiaSiege(ControlledFaction, bestZone, out _);
             }
 
             Vector3 targetCenter = _director.Territory.GetZoneCenter(bestZone);
@@ -839,10 +839,13 @@ namespace SunnySettlers.Gameplay
             return false;
         }
 
-        private bool CanBuildAnyDefenseFence(FactionEconomy econ, bool opponentThreatensHome, out bool unfencedHomeUnderThreat)
+        private bool CanBuildAnyMilitiaReserve(FactionEconomy econ, bool opponentThreatensHome, out bool unprotectedHomeUnderThreat)
         {
-            unfencedHomeUnderThreat = false;
-            if (_director.Fences == null || _director.Territory == null || econ == null) return false;
+            unprotectedHomeUnderThreat = false;
+            if (_director.Territory == null || econ == null) return false;
+            BuildingSpec spec = GameConfig.GetSpec(BuildingType.MilitiaGarrison);
+            if (!econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost)) return false;
+            if (!CanBuildMoreOf(BuildingType.MilitiaGarrison)) return false;
 
             bool any = false;
             for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
@@ -853,22 +856,23 @@ namespace SunnySettlers.Gameplay
                     if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
                     bool threatened = (z == HomeCoord && opponentThreatensHome) || _director.Territory.IsZoneAdjacentToFaction(z, OpponentFaction);
                     if (!threatened) continue;
-                    if (_director.HasActiveFenceSiegeInZone(z)) continue;
-                    if (!_director.Fences.CanBuildFence(z, ControlledFaction, _director.ActiveAssaults, out _)) continue;
-                    int cost = _director.Fences.GetZoneFenceWoodCost(z);
-                    if (!econ.CanAfford(cost, 0, 0)) continue;
+                    if (_director.HasActiveMilitiaSiegeInZone(z)) continue;
+                    if (_director.Territory.HasAnyMilitiaGarrisonInZone(z, _director.Buildings)) continue;
+                    if (_director.Fences != null && _director.Fences.GetCooldownRemaining(z) > 0.05f) continue;
                     any = true;
-                    if (z == HomeCoord) unfencedHomeUnderThreat = true;
+                    if (z == HomeCoord) unprotectedHomeUnderThreat = true;
                 }
             }
             return any;
         }
 
-        private bool TryBuildBestZoneFence()
+        private bool TryBuildBestMilitiaReserve()
         {
-            if (_director.Fences == null || _director.Territory == null) return false;
+            if (_director.Territory == null) return false;
             FactionEconomy econ = _director.GetEconomy(ControlledFaction);
-            if (econ == null) return false;
+            BuildingSpec spec = GameConfig.GetSpec(BuildingType.MilitiaGarrison);
+            if (econ == null || !econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost)) return false;
+            if (!CanBuildMoreOf(BuildingType.MilitiaGarrison)) return false;
 
             InspectHomeSecurity(out _, out _, out bool opponentThreatensHome);
             Vector2Int bestZone = default;
@@ -881,15 +885,14 @@ namespace SunnySettlers.Gameplay
                 {
                     var z = new Vector2Int(gx, gz);
                     if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    if (_director.HasActiveFenceSiegeInZone(z)) continue;
-                    if (!_director.Fences.CanBuildFence(z, ControlledFaction, _director.ActiveAssaults, out _)) continue;
-                    int cost = _director.Fences.GetZoneFenceWoodCost(z);
-                    if (!econ.CanAfford(cost, 0, 0)) continue;
+                    if (_director.HasActiveMilitiaSiegeInZone(z)) continue;
+                    if (_director.Territory.HasAnyMilitiaGarrisonInZone(z, _director.Buildings)) continue;
+                    if (_director.Fences != null && _director.Fences.GetCooldownRemaining(z) > 0.05f) continue;
 
                     bool adjEnemy = _director.Territory.IsZoneAdjacentToFaction(z, OpponentFaction);
                     if (!adjEnemy && !(z == HomeCoord && opponentThreatensHome)) continue;
 
-                    float s = (z == HomeCoord ? 100f : 50f) + (adjEnemy ? 35f : 0f) - cost * 0.5f;
+                    float s = (z == HomeCoord ? 100f : 50f) + (adjEnemy ? 35f : 0f);
                     if (!found || s > bestScore)
                     {
                         bestScore = s;
@@ -899,7 +902,30 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            return found && _director.TryBuildZoneFence(ControlledFaction, bestZone, out _);
+            if (!found) return false;
+
+            float footprint = spec.FootprintRadius;
+            Vector3 center = _director.Territory.GetZoneCenter(bestZone);
+            for (int attempt = 0; attempt < 24; attempt++)
+            {
+                float margin = attempt < 16 ? footprint + 2.0f : footprint + 0.6f;
+                float spread = attempt < 16 ? 9.5f : 11.5f;
+                Vector3 candidate = center + new Vector3(
+                    (float)(_rng.NextDouble() * 2.0 - 1.0) * spread,
+                    0f,
+                    (float)(_rng.NextDouble() * 2.0 - 1.0) * spread);
+                if (_director.World != null && _director.World.Topology != null)
+                {
+                    candidate = _director.World.Topology.ClampInsideZone(candidate, bestZone, margin);
+                    if (!_director.World.IsInsidePlayableIsland(candidate, margin + 1.0f)) continue;
+                    candidate.y = _director.World.SampleHeight(candidate.x, candidate.z);
+                }
+                if (_director.TryPlaceBuilding(ControlledFaction, BuildingType.MilitiaGarrison, candidate, out _))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

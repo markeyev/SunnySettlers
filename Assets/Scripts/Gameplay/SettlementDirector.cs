@@ -31,7 +31,7 @@ namespace SunnySettlers.Gameplay
         public readonly List<BuildingInstance> Buildings = new List<BuildingInstance>();
         public readonly List<SettlerUnit> Units = new List<SettlerUnit>();
         public readonly List<AssaultOperation> ActiveAssaults = new List<AssaultOperation>();
-        public readonly List<ZoneFenceSiegeOperation> ActiveFenceSieges = new List<ZoneFenceSiegeOperation>();
+        public readonly List<MilitiaSiegeOperation> ActiveMilitiaSieges = new List<MilitiaSiegeOperation>();
 
         public int PlayerBuildingsBuilt { get; private set; }
         public int PlayerBattlesWon { get; private set; }
@@ -48,7 +48,7 @@ namespace SunnySettlers.Gameplay
         private Transform _unitsRoot;
         private int _nextBuildingNetId = 1;
         private int _nextUnitNetId = 1;
-        private int _nextFenceSiegeId = 1;
+        private int _nextMilitiaSiegeId = 1;
         private float _replenishTimer;
         private float _alertCheckTimer;
         private float _fogVisTimer;
@@ -169,11 +169,11 @@ namespace SunnySettlers.Gameplay
             }
             Units.Clear();
             ActiveAssaults.Clear();
-            ActiveFenceSieges.Clear();
+            ActiveMilitiaSieges.Clear();
 
             _nextBuildingNetId = 1;
             _nextUnitNetId = 1;
-            _nextFenceSiegeId = 1;
+            _nextMilitiaSiegeId = 1;
             _buildingObstaclesFrame = -1;
             _buildingObstaclesCount = -1;
             _buildingObstaclesDirty = true;
@@ -467,78 +467,49 @@ namespace SunnySettlers.Gameplay
             return _buildingObstaclesScratch;
         }
 
-        public bool HasActiveFenceSiegeInZone(Vector2Int zone)
+        public bool HasActiveMilitiaSiegeInZone(Vector2Int zone)
         {
-            for (int i = 0; i < ActiveFenceSieges.Count; i++)
+            for (int i = 0; i < ActiveMilitiaSieges.Count; i++)
             {
-                ZoneFenceSiegeOperation s = ActiveFenceSieges[i];
+                MilitiaSiegeOperation s = ActiveMilitiaSieges[i];
                 if (s != null && !s.IsFinished && s.TargetZone == zone) return true;
             }
             return false;
         }
 
-        public bool TryBuildZoneFence(Faction faction, Vector2Int zone, out string feedback)
+        public bool TryStartMilitiaSiege(Faction faction, Vector2Int zone, out string feedback)
         {
-            if (Fences == null || Territory == null)
-            {
-                feedback = "Fence system unavailable!";
-                return false;
-            }
-            if (HasActiveFenceSiegeInZone(zone))
-            {
-                feedback = $"Cannot fence Zone ({zone.x},{zone.y}) during an active siege!";
-                return false;
-            }
-            if (!Fences.TryBuildFence(zone, faction, GetEconomy(faction), ActiveAssaults, Units, out feedback))
-            {
-                return false;
-            }
-            if (faction == LocalFaction)
-            {
-                OnStatusToast?.Invoke(feedback, false);
-            }
-            return true;
-        }
-
-        public bool TryStartFenceSiege(Faction faction, Vector2Int zone, out string feedback)
-        {
-            if (Fences == null || Territory == null || !Territory.IsValidCoordPublic(zone))
+            if (Territory == null || !Territory.IsValidCoordPublic(zone))
             {
                 feedback = "Invalid target zone!";
                 return false;
             }
 
-            ZoneFenceData fence = Fences.GetFenceData(zone);
-            if (fence == null || !fence.HasFence || fence.CurrentHp <= 0f)
+            Faction defender = FactionUtility.GetEnemy(faction);
+            BuildingInstance garrison = Territory.FindCompletedMilitiaGarrisonInZone(zone, defender, Buildings);
+            if (garrison == null || garrison.IsDestroyed || garrison.CurrentHp <= 0f)
             {
-                feedback = $"Zone ({zone.x},{zone.y}) has no active fence!";
-                return false;
-            }
-
-            Faction defender = fence.Owner;
-            if (defender == faction || defender == Faction.None)
-            {
-                feedback = "Cannot besiege your own fence!";
+                feedback = $"Zone ({zone.x},{zone.y}) has no active Citizen Militia Reserve!";
                 return false;
             }
 
             if (!Territory.IsZoneAdjacentToFaction(zone, faction))
             {
-                feedback = $"Zone ({zone.x},{zone.y}) must border your territory to siege!";
+                feedback = $"Zone ({zone.x},{zone.y}) must border your territory to attack!";
                 return false;
             }
 
             GetAvailableSoldiers(faction, _soldierScratch);
             if (_soldierScratch.Count == 0)
             {
-                feedback = "Need at least 1 idle Soldier to breach the enemy fence!";
+                feedback = "Need at least 1 idle Soldier to defeat the Citizen Militia Reserve!";
                 return false;
             }
 
-            ZoneFenceSiegeOperation existing = null;
-            for (int i = 0; i < ActiveFenceSieges.Count; i++)
+            MilitiaSiegeOperation existing = null;
+            for (int i = 0; i < ActiveMilitiaSieges.Count; i++)
             {
-                ZoneFenceSiegeOperation s = ActiveFenceSieges[i];
+                MilitiaSiegeOperation s = ActiveMilitiaSieges[i];
                 if (s != null && !s.IsFinished && s.Attacker == faction && s.TargetZone == zone)
                 {
                     existing = s;
@@ -555,35 +526,36 @@ namespace SunnySettlers.Gameplay
             {
                 for (int i = 0; i < sendCount; i++)
                 {
-                    _soldierScratch[i].AssignToFenceSiege(existing);
+                    _soldierScratch[i].AssignToMilitiaSiege(existing);
                     existing.Attackers.Add(_soldierScratch[i]);
                 }
-                feedback = $"Sent +{sendCount} Soldiers to breach Zone ({zone.x},{zone.y}) fence!";
+                feedback = $"Sent +{sendCount} Soldiers to attack Militia Reserve in Zone ({zone.x},{zone.y})!";
                 if (faction == LocalFaction) OnStatusToast?.Invoke(feedback, false);
                 return true;
             }
 
-            Vector3 fromHint = _soldierScratch[0].transform.position;
-            Vector3 standOff = Fences.GetNearestPerimeterAttackPoint(zone, fromHint, out _);
-            var siege = new ZoneFenceSiegeOperation(_nextFenceSiegeId++, faction, defender, zone, standOff);
+            var siege = new MilitiaSiegeOperation(_nextMilitiaSiegeId++, faction, defender, zone, garrison);
             for (int i = 0; i < sendCount; i++)
             {
-                _soldierScratch[i].AssignToFenceSiege(siege);
+                _soldierScratch[i].AssignToMilitiaSiege(siege);
                 siege.Attackers.Add(_soldierScratch[i]);
             }
 
-            ActiveFenceSieges.Add(siege);
-            Fences.SetZoneUnderSiege(zone, true);
-            ToyAudioManager.Instance?.PlayWarHorn(standOff);
+            ActiveMilitiaSieges.Add(siege);
+            garrison.IsUnderMilitiaSiege = true;
+            garrison.MilitiaSiegeThreatPos = _soldierScratch[0].transform.position;
+            Fences?.SetZoneUnderSiege(zone, true);
+            Fences?.StartCooldown(zone);
+            ToyAudioManager.Instance?.PlayWarHorn(garrison.transform.position);
 
             if (faction == LocalFaction)
             {
-                feedback = $"Soldiers marching to breach Zone ({zone.x},{zone.y}) Fence! ({sendCount} Soldiers)";
+                feedback = $"Soldiers marching to defeat Militia Reserve in Zone ({zone.x},{zone.y})! ({sendCount} Soldiers)";
                 OnStatusToast?.Invoke(feedback, false);
             }
             else
             {
-                feedback = $"ALERT: {FactionUtility.GetDisplayName(faction)} army ({sendCount} Soldiers) attacking your Fence in Zone ({zone.x},{zone.y})!";
+                feedback = $"ALERT: {FactionUtility.GetDisplayName(faction)} army ({sendCount} Soldiers) attacking your Militia Reserve in Zone ({zone.x},{zone.y})!";
                 OnStatusToast?.Invoke(feedback, true);
             }
             return true;
@@ -792,6 +764,53 @@ namespace SunnySettlers.Gameplay
             }
         }
 
+        private int TrySalvageEnemyTowerStone(Faction victor, BuildingInstance enemyTower)
+        {
+            if (enemyTower == null || enemyTower.Type != BuildingType.DefenseTower || enemyTower.Owner == victor || enemyTower.StoneSalvaged)
+                return 0;
+
+            int salvaged = enemyTower.State == BuildingState.Complete
+                ? Mathf.Max(enemyTower.Spec.StoneCost, enemyTower.DeliveredStone)
+                : enemyTower.DeliveredStone;
+            if (salvaged <= 0) return 0;
+
+            enemyTower.StoneSalvaged = true;
+            for (int i = 0; i < ActiveAssaults.Count; i++)
+            {
+                if (ActiveAssaults[i].EnemyControllingTower == enemyTower)
+                {
+                    ActiveAssaults[i].EnemyTowerStoneSalvaged = true;
+                }
+            }
+            AwardSalvagedStone(victor, salvaged, enemyTower.transform.position);
+            return salvaged;
+        }
+
+        private int TrySalvageAssaultEnemyTowerStone(AssaultOperation op)
+        {
+            if (op == null || op.EnemyTowerStoneSalvaged) return 0;
+            if (op.EnemyControllingTower != null)
+            {
+                int liveSalvaged = TrySalvageEnemyTowerStone(op.Attacker, op.EnemyControllingTower);
+                op.EnemyTowerStoneSalvaged = true;
+                return liveSalvaged;
+            }
+
+            // If Unity already destroyed EnemyControllingTower GameObject at end of the killing frame, use cached stone amount
+            int cachedSalvaged = op.EnemyTowerSalvageStone;
+            if (cachedSalvaged <= 0) return 0;
+            op.EnemyTowerStoneSalvaged = true;
+            AwardSalvagedStone(op.Attacker, cachedSalvaged, op.EnemyTowerLastPosition);
+            return cachedSalvaged;
+        }
+
+        private void AwardSalvagedStone(Faction victor, int salvaged, Vector3 pos)
+        {
+            GetEconomy(victor).AddResource(ResourceType.Stone, salvaged);
+            FloatingFeedback.SpawnText(pos + Vector3.up * 2.9f, $"+{salvaged} Stone Salvaged!", Palette.AccentGold, 1.05f);
+            if (victor == LocalFaction) ToyAudioManager.Instance?.PlayRefundChime(pos);
+        }
+
         private void CheckTerritoryCaptureAfterTower(BuildingInstance newTower)
         {
             if (_matchEnded) return;
@@ -815,6 +834,10 @@ namespace SunnySettlers.Gameplay
                 }
                 else
                 {
+                    if (other.Type == BuildingType.DefenseTower)
+                    {
+                        TrySalvageEnemyTowerStone(newTower.Owner, other);
+                    }
                     FloatingFeedback.SpawnText(other.transform.position + Vector3.up * 2f, "Captured!", Palette.GetFactionColor(newTower.Owner, true), 1f);
                     ReleaseSpecialistUnitsForBuilding(other);
                     other.DestroyBuilding(true);
@@ -932,48 +955,83 @@ namespace SunnySettlers.Gameplay
             RebuildUnitSpatialGrid();
             Fences?.TickCooldownsAndState(dt);
 
-            // Evaluate active Zone Fence sieges
-            for (int i = ActiveFenceSieges.Count - 1; i >= 0; i--)
+            // Evaluate active Citizen Militia Reserve sieges
+            for (int i = ActiveMilitiaSieges.Count - 1; i >= 0; i--)
             {
-                ZoneFenceSiegeOperation siege = ActiveFenceSieges[i];
+                MilitiaSiegeOperation siege = ActiveMilitiaSieges[i];
                 if (siege == null || siege.IsFinished)
                 {
-                    ActiveFenceSieges.RemoveAt(i);
+                    ActiveMilitiaSieges.RemoveAt(i);
                     continue;
                 }
 
                 siege.ElapsedSeconds += dt;
                 siege.MarkDeadAttackers();
 
-                bool fenceStillUp = Fences != null && Fences.HasFence(siege.TargetZone);
-                ZoneFenceData fData = Fences?.GetFenceData(siege.TargetZone);
-                bool sameDefender = fData != null && fData.Owner == siege.Defender;
+                BuildingInstance garrison = siege.TargetGarrison;
+                bool garrisonAlive = garrison != null && !garrison.IsDestroyed && garrison.CurrentHp > 0f && garrison.Owner == siege.Defender;
 
-                if (!fenceStillUp || !sameDefender)
+                if (!garrisonAlive)
                 {
                     siege.IsFinished = true;
                     for (int a = 0; a < siege.Attackers.Count; a++)
                     {
-                        if (siege.Attackers[a] != null) siege.Attackers[a].ClearFenceSiege();
+                        if (siege.Attackers[a] != null) siege.Attackers[a].ClearMilitiaSiege();
                     }
-                    ActiveFenceSieges.RemoveAt(i);
+                    ActiveMilitiaSieges.RemoveAt(i);
+                    Fences?.StartCooldown(siege.TargetZone);
+                    Fences?.SetZoneUnderSiege(siege.TargetZone, HasActiveMilitiaSiegeInZone(siege.TargetZone));
                     if (siege.Attacker == LocalFaction)
                     {
-                        OnStatusToast?.Invoke($"Fence in Zone ({siege.TargetZone.x},{siege.TargetZone.y}) breached! Ready for [7] Watchtower!", false);
+                        OnStatusToast?.Invoke($"Citizen Militia defeated in Zone ({siege.TargetZone.x},{siege.TargetZone.y})! Ready for [7] Watchtower!", false);
                     }
                     else if (siege.Defender == LocalFaction)
                     {
-                        OnStatusToast?.Invoke($"ALERT: Our fence in Zone ({siege.TargetZone.x},{siege.TargetZone.y}) was destroyed! (60s rebuild cooldown)", true);
+                        OnStatusToast?.Invoke($"ALERT: Citizen Militia in Zone ({siege.TargetZone.x},{siege.TargetZone.y}) defeated! (60s rebuild cooldown)", true);
                     }
                 }
                 else if (!siege.HasLivingAttackers())
                 {
                     siege.IsFinished = true;
-                    ActiveFenceSieges.RemoveAt(i);
-                    Fences?.SetZoneUnderSiege(siege.TargetZone, HasActiveFenceSiegeInZone(siege.TargetZone));
+                    garrison.IsUnderMilitiaSiege = false;
+                    ActiveMilitiaSieges.RemoveAt(i);
+                    Fences?.SetZoneUnderSiege(siege.TargetZone, HasActiveMilitiaSiegeInZone(siege.TargetZone));
                     if (siege.Defender == LocalFaction)
                     {
-                        OnStatusToast?.Invoke($"Repelled fence attack in Zone ({siege.TargetZone.x},{siege.TargetZone.y})!", false);
+                        OnStatusToast?.Invoke($"Repelled attack on Militia Reserve in Zone ({siege.TargetZone.x},{siege.TargetZone.y})!", false);
+                    }
+                }
+                else
+                {
+                    garrison.IsUnderMilitiaSiege = true;
+                    siege.MilitiaCounterTimer += dt;
+                    if (siege.MilitiaCounterTimer >= GameConfig.MilitiaCounterInterval)
+                    {
+                        siege.MilitiaCounterTimer = 0f;
+                        SettlerUnit closestAttacker = null;
+                        float closestDist = garrison.Spec.FootprintRadius + 2.8f;
+                        for (int a = 0; a < siege.Attackers.Count; a++)
+                        {
+                            SettlerUnit atk = siege.Attackers[a];
+                            if (atk == null || !atk.IsAlive) continue;
+                            float d = PlanarDist(atk.transform.position, garrison.transform.position);
+                            if (d <= closestDist)
+                            {
+                                closestDist = d;
+                                closestAttacker = atk;
+                            }
+                        }
+
+                        if (closestAttacker != null)
+                        {
+                            garrison.MilitiaSiegeThreatPos = closestAttacker.transform.position;
+                            float aliveFraction = Mathf.Clamp(garrison.CurrentHp / Mathf.Max(1f, garrison.MaxHp), 0.25f, 1f);
+                            float counterDmg = GameConfig.MilitiaCounterDamage * aliveFraction;
+                            closestAttacker.TakeDamage(counterDmg, garrison.transform.position);
+                            FloatingFeedback.SpawnBurst(
+                                Vector3.Lerp(garrison.transform.position, closestAttacker.transform.position, 0.55f) + Vector3.up * 0.85f,
+                                Palette.AccentGold, 4, 2.2f, 0.09f);
+                        }
                     }
                 }
             }
@@ -998,10 +1056,12 @@ namespace SunnySettlers.Gameplay
                 if (enemyTowerFell)
                 {
                     needBorderRefresh = true;
+                    int salvagedStone = TrySalvageAssaultEnemyTowerStone(op);
                     if (op.Attacker == LocalFaction)
                     {
                         PlayerBattlesWon++;
-                        OnStatusToast?.Invoke($"Enemy tower destroyed! Builders raising our tower in Zone ({op.TargetZone.x},{op.TargetZone.y})!", false);
+                        string stoneMsg = salvagedStone > 0 ? $" (+{salvagedStone} Stone salvaged!)" : "";
+                        OnStatusToast?.Invoke($"Enemy tower destroyed{stoneMsg} Builders raising our tower in Zone ({op.TargetZone.x},{op.TargetZone.y})!", false);
                     }
                 }
 
@@ -1588,8 +1648,8 @@ namespace SunnySettlers.Gameplay
                 SettlerUnit u = _spatialQueryScratch[i];
                 if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
                 bool inZone = Territory.WorldToZone(u.transform.position) == towerZone;
-                bool besiegingOurFence = u.AssignedFenceSiege != null && !u.AssignedFenceSiege.IsFinished && u.AssignedFenceSiege.TargetZone == towerZone;
-                if (!inZone && !besiegingOurFence) continue;
+                bool besiegingOurMilitia = u.AssignedMilitiaSiege != null && !u.AssignedMilitiaSiege.IsFinished && u.AssignedMilitiaSiege.TargetZone == towerZone;
+                if (!inZone && !besiegingOurMilitia) continue;
                 float d = PlanarDist(towerPos, u.transform.position);
                 if (d < bestDist)
                 {
@@ -1658,7 +1718,7 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < Units.Count; i++)
             {
                 SettlerUnit u = Units[i];
-                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null && u.AssignedFenceSiege == null)
+                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null && u.AssignedMilitiaSiege == null)
                 {
                     count++;
                 }
@@ -1672,7 +1732,7 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < Units.Count; i++)
             {
                 SettlerUnit u = Units[i];
-                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null && u.AssignedFenceSiege == null)
+                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier && u.AssignedAssault == null && u.AssignedMilitiaSiege == null)
                 {
                     results.Add(u);
                 }

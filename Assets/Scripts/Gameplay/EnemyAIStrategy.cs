@@ -20,7 +20,7 @@ namespace SunnySettlers.Gameplay
         BuildBarracks = 5,
         ClaimNeutralZone = 6,
         LaunchAssault = 7,
-        BuildZoneFence = 8
+        BuildMilitiaGarrison = 8
     }
 
     public readonly struct AIPacingProfile
@@ -99,8 +99,8 @@ namespace SunnySettlers.Gameplay
         public bool HasUrgentHomeSecurityNeutral;
         public bool AllowNonSecurityExpansion;
         public bool HasSafeHomeBuffer;
-        public bool CanFenceThreatenedZone;
-        public bool HasUnfencedHomeUnderThreat;
+        public bool CanProtectThreatenedZone;
+        public bool HasUnprotectedHomeUnderThreat;
     }
 
     /// <summary>
@@ -342,10 +342,10 @@ namespace SunnySettlers.Gameplay
                     return s + jitter;
                 }
 
-                case AIActionKind.BuildZoneFence:
+                case AIActionKind.BuildMilitiaGarrison:
                 {
-                    if (!d.CanFenceThreatenedZone) return -1000f;
-                    if (d.HasUnfencedHomeUnderThreat)
+                    if (!d.CanProtectThreatenedZone) return -1000f;
+                    if (d.HasUnprotectedHomeUnderThreat)
                     {
                         float s = 88f;
                         if (personality == AIPersonality.StoneFortifier) s += 8f;
