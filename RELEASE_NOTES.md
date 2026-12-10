@@ -1,5 +1,20 @@
 # Sunny Settlers — Release Notes
 
+## v0.30.0 (2026-12-10)
+### Client (`v0.30.0`)
+- **Reworked "Floating Glass & Crest" HUD (`GameShellUI`, `ToyIconGenerator`, `Palette`)**:
+  - Replaced the wide top and bottom wooden bars with translucent dark-slate glass pills trimmed in warm gold hairlines, leaving ~90% of the island diorama unobstructed.
+  - Added top-left Resource & Population pill (`Wood`, `Stone`, `Food` micro fill bars with gold cap highlights, custom Army shield icon with live green/red `Army Fed` indicator dot, and Villager icon), a sleek top-center Territory Crest tug-of-war pill (`Red Army` sub-pill below), and top-right circular controls (`1x`/`2x` Speed, Pause/Menu, Desktop/WebGL Fullscreen).
+- **Compact 2-Tab Builder Menu & Hover Popover**:
+  - Organized the build bar into **ECONOMY** (`[1]` Lumber, `[2]` Quarry, `[3]` Hunter, `[4]` Farm, `[5]` Fisher) and **MILITARY & DEFENSE** (`[6]` Barracks, `[7]` Tower, `[8]` Scout, `[9]` Palisade Fence), plus a separated red **Demolish (`[X]`)** axe button.
+  - Hotkeys `1–9` remain active from either tab and automatically switch tabs cleanly.
+  - Removed cramped inline subtitle clutter from build tiles and added a floating dark-glass hover popover showing cost, built cap, and explicit lock reasons (missing Wood/Stone or zone cap reached), plus visual red cost highlights when unaffordable.
+  - Restyled the WebGL Fullscreen button (`Assets/WebGLTemplates/ItchResponsive/index.html`) as a matching circular dark-glass icon button in the top-right corner and tightened `VersionBadge` placement.
+
+### Server (`v0.30.0`) — Hosted Only (No GitHub Release Binary)
+- **Live Dedicated Server & Coordinator (`SunnySettlers v0.30.0`, `ServerCoordinator v0.30.0`)**:
+  - Updated live dedicated server and coordinator on `https://sunnysettlers.markeyev.ru` (`35.238.83.2`) to `serverVersion: "0.30.0"`, `minClientVersion: "0.30.0"`.
+
 ## v0.29.3 (2026-12-10)
 ### Client (`v0.29.3`)
 - **Stuck-Unit Fixes (verified by a 17-minute two-AI stress simulation: 0 stalled units, down from 7+)**:

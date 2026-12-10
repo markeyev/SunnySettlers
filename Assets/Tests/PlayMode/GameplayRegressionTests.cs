@@ -1944,7 +1944,8 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsTrue(fence.HasFence);
             Assert.GreaterOrEqual(fence.ExteriorOffsetRingXZ.Count, 3);
             Assert.GreaterOrEqual(fence.Gates.Count, 1, "Home zone fence should have at least 1 dry neighbor gate.");
-            Assert.LessOrEqual(fence.Gates.Count, 4, "Home zone fence should never have excessive gates along one side.");
+            int maxDryNeighbors = director.World.Topology.GetNeighbors(homeZone).Count;
+            Assert.LessOrEqual(fence.Gates.Count, maxDryNeighbors, "Home zone fence should have at most 1 gate per dry neighbor zone.");
 
             var seenNeighbors = new HashSet<Vector2Int>();
             for (int i = 0; i < fence.Gates.Count; i++)
@@ -2017,6 +2018,53 @@ namespace SunnySettlers.Tests.PlayMode
             {
                 Time.timeScale = prevScale;
             }
+        }
+
+        [UnityTest]
+        public IEnumerator FloatingGlassHud_TabsAutoSwitchAndClearVersionBadge()
+        {
+            yield return BootMainGameCoroutine();
+
+            var shell = SunnySettlers.UI.GameShellUI.Instance;
+            var placement = Object.FindAnyObjectByType<BuildPlacementController>();
+            Assert.IsNotNull(shell);
+            Assert.IsNotNull(placement);
+            Assert.IsNull(GameObject.Find("ArmyGrowthStatus"));
+
+            Assert.IsNotNull(GameObject.Find("TopResourceBar"));
+            Assert.IsNotNull(GameObject.Find("TerritoryCrest"));
+            var buildDock = GameObject.Find("BuildDock");
+            Assert.IsNotNull(buildDock);
+            Assert.IsNotNull(GameObject.Find("Tab_Economy"));
+            Assert.IsNotNull(GameObject.Find("Tab_Military"));
+            Assert.IsNotNull(GameObject.Find("Card_Fence"));
+            Assert.IsNotNull(GameObject.Find("Card_Remove"));
+            Assert.IsNotNull(shell.VersionLabel);
+
+            Assert.AreEqual(0, shell.ActiveBuildTab, "HUD should start on the Economy tab.");
+
+            placement.SelectBuilding(BuildingType.Barracks);
+            yield return null;
+            Assert.AreEqual(1, shell.ActiveBuildTab, "Selecting Barracks should auto-switch to Military & Defense tab.");
+
+            placement.SelectBuilding(BuildingType.Woodcutter);
+            yield return null;
+            Assert.AreEqual(0, shell.ActiveBuildTab, "Selecting Woodcutter should auto-switch to Economy tab.");
+
+            placement.ToggleFenceMode();
+            yield return null;
+            Assert.AreEqual(1, shell.ActiveBuildTab, "Toggling Fence mode should auto-switch to Military & Defense tab.");
+            placement.SelectBuilding(null);
+
+            var dockRect = buildDock.GetComponent<RectTransform>();
+            var verRect = shell.VersionLabel.GetComponent<RectTransform>();
+            shell.VersionLabel.ForceMeshUpdate();
+            var dockCorners = new Vector3[4];
+            var verCorners = new Vector3[4];
+            dockRect.GetWorldCorners(dockCorners);
+            verRect.GetWorldCorners(verCorners);
+            float verRenderedLeftX = verCorners[2].x - shell.VersionLabel.renderedWidth * verRect.lossyScale.x;
+            Assert.Greater(verRenderedLeftX, dockCorners[2].x, "BuildDock and rendered VersionBadge text must not overlap.");
         }
     }
 }

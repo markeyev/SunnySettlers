@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.3
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.3
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.30.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.30.0
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.30.0` — Ready to Paste)
+
+### Sunny Settlers v0.30.0 — "Floating Glass & Crest" HUD & 2-Tab Builder Rework
+- **Floating Glass & Crest HUD**: Replaced the bulky wooden top/bottom bars with sleek dark-slate translucent glass pills and circular top-right controls (`2x`, Pause, Fullscreen), keeping ~90% of the island clear. Added storage fill bars under Wood/Stone/Food and a live green/red **Army Fed** status indicator.
+- **Compact 2-Tab Builder Drawer & Hover Popovers**: Grouped buildings into **ECONOMY** (`1–5`) and **MILITARY & DEFENSE** (`6–9`), separated the red **Demolish (`X`)** axe button, added automatic hotkey tab switching, highlighted missing resources directly on tiles, and introduced a clean hover tooltip showing full costs, roles, and lock reasons.
+- **Online PvP Sync Updated**: Dedicated server and matchmaking coordinator updated to **`v0.30.0`** at `https://sunnysettlers.markeyev.ru`.
 
 ## Devlog / Release Notes (`v0.29.3` — Ready to Paste)
 

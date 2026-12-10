@@ -30,6 +30,72 @@ namespace SunnySettlers.UI
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
         }
 
+        public static Sprite CreateRoundedOutlineSprite(int size = 64, int radius = 14, int thickness = 2)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] px = new Color[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Max(0f, Mathf.Max(radius - x, x - (size - 1 - radius)));
+                    float dy = Mathf.Max(0f, Mathf.Max(radius - y, y - (size - 1 - radius)));
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float outerAlpha = Mathf.Clamp01(radius + 0.5f - d);
+                    float innerAlpha = Mathf.Clamp01(d - (radius - thickness) + 0.5f);
+                    float a = outerAlpha * innerAlpha;
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
+        }
+
+        public static Sprite CreateCircleSprite(int size = 64)
+        {
+            Texture2D tex = NewCanvas(size);
+            float center = (size - 1) * 0.5f;
+            float r = center - 1.5f;
+            Color[] px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - center) * (x - center) + (y - center) * (y - center));
+                    float a = Mathf.Clamp01(r + 0.75f - d);
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreateCircleOutlineSprite(int size = 64, int thickness = 2)
+        {
+            Texture2D tex = NewCanvas(size);
+            float center = (size - 1) * 0.5f;
+            float outerR = center - 1f;
+            float innerR = outerR - thickness;
+            Color[] px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - center) * (x - center) + (y - center) * (y - center));
+                    float outerA = Mathf.Clamp01(outerR + 0.6f - d);
+                    float innerA = Mathf.Clamp01(d - innerR + 0.6f);
+                    px[y * size + x] = new Color(1f, 1f, 1f, outerA * innerA);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
         public static Sprite CreateResourceIcon(ResourceType type)
         {
             const int s = 64;
@@ -131,14 +197,105 @@ namespace SunnySettlers.UI
         {
             const int s = 64;
             Texture2D tex = NewCanvas(s);
-            // Crossrails + 4 wooden palisade stakes + central archway bar
-            DrawRect(tex, 6, 20, 52, 6, Palette.TimberLight);
-            DrawRect(tex, 6, 36, 52, 6, Palette.TimberLight);
-            DrawRect(tex, 10, 12, 8, 36, Palette.TimberDark);
-            DrawRect(tex, 22, 12, 8, 42, Palette.TimberDark);
-            DrawRect(tex, 34, 12, 8, 42, Palette.TimberDark);
-            DrawRect(tex, 46, 12, 8, 36, Palette.TimberDark);
-            DrawRect(tex, 22, 46, 20, 6, Palette.AccentGold);
+            // Horizontal binding crossbar + 5 packed dark-bark round logs with lighter sharpened tips
+            DrawRect(tex, 6, 26, 52, 6, Palette.OakBeamDark);
+            int[] xs = { 8, 18, 28, 38, 48 };
+            int[] hs = { 28, 32, 34, 31, 29 };
+            for (int i = 0; i < xs.Length; i++)
+            {
+                int x = xs[i];
+                int h = hs[i];
+                DrawRect(tex, x, 10, 8, h, (i & 1) == 0 ? Palette.TimberDark : Palette.BarkDeep);
+                DrawTriangleRoof(tex, x, 10 + h, x + 7, 10 + h + 10, Palette.TimberLight);
+            }
+            DrawRect(tex, 6, 27, 52, 4, Palette.OakWeathered);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreateArmyShieldIcon()
+        {
+            const int s = 64;
+            Texture2D tex = NewCanvas(s);
+            // Medieval heater shield: bright steel rim, heraldic blue body & pale silver chevron
+            DrawRect(tex, 14, 24, 36, 28, Palette.SteelBright);
+            for (int y = 8; y < 24; y++)
+            {
+                int halfW = Mathf.RoundToInt(Mathf.Lerp(2f, 18f, (y - 8f) / 16f));
+                DrawRect(tex, 32 - halfW, y, halfW * 2, 1, Palette.SteelBright);
+            }
+            DrawRect(tex, 18, 26, 28, 22, Palette.HeraldicBlue);
+            for (int y = 12; y < 26; y++)
+            {
+                int halfW = Mathf.RoundToInt(Mathf.Lerp(1f, 14f, (y - 12f) / 14f));
+                DrawRect(tex, 32 - halfW, y, halfW * 2, 1, Palette.HeraldicBlue);
+            }
+            DrawRect(tex, 29, 16, 6, 30, Palette.PlasterCream);
+            DrawRect(tex, 21, 33, 22, 5, Palette.PlasterCream);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreateFolkIcon()
+        {
+            const int s = 64;
+            Texture2D tex = NewCanvas(s);
+            // Stylized villager head & shoulders
+            DrawCircle(tex, 32, 44, 10, Palette.SkinWarm);
+            DrawCircle(tex, 32, 47, 10, Palette.HeraldicBlueLight);
+            DrawCircle(tex, 32, 43, 8, Palette.SkinWarm);
+            DrawCircle(tex, 32, 18, 16, Palette.HeraldicBlue);
+            DrawRect(tex, 14, 10, 36, 14, Palette.HeraldicBlue);
+            DrawRect(tex, 26, 24, 12, 6, Palette.LinenUnbleached);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreateDemolishAxeIcon()
+        {
+            const int s = 64;
+            Texture2D tex = NewCanvas(s);
+            // Diagonal wooden handle + crisp crimson axe head
+            for (int i = 0; i < 38; i++)
+            {
+                DrawCircle(tex, 14 + i, 12 + i, 3, Palette.TimberLight);
+            }
+            DrawRect(tex, 34, 34, 18, 14, Palette.TeamRed);
+            DrawCircle(tex, 49, 41, 8, Palette.TeamRedLight);
+            DrawCircle(tex, 44, 41, 5, Palette.TeamRed);
+            DrawCircle(tex, 45, 45, 4, Palette.SteelBright);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreatePauseIcon()
+        {
+            const int s = 64;
+            Texture2D tex = NewCanvas(s);
+            DrawRect(tex, 19, 14, 9, 36, Color.white);
+            DrawRect(tex, 36, 14, 9, 36, Color.white);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreateFullscreenIcon()
+        {
+            const int s = 64;
+            Texture2D tex = NewCanvas(s);
+            const int t = 5;
+            const int arm = 14;
+            // Top-left bracket
+            DrawRect(tex, 12, 64 - 12 - t, arm, t, Color.white);
+            DrawRect(tex, 12, 64 - 12 - arm, t, arm, Color.white);
+            // Top-right bracket
+            DrawRect(tex, 64 - 12 - arm, 64 - 12 - t, arm, t, Color.white);
+            DrawRect(tex, 64 - 12 - t, 64 - 12 - arm, t, arm, Color.white);
+            // Bottom-left bracket
+            DrawRect(tex, 12, 12, arm, t, Color.white);
+            DrawRect(tex, 12, 12, t, arm, Color.white);
+            // Bottom-right bracket
+            DrawRect(tex, 64 - 12 - arm, 12, arm, t, Color.white);
+            DrawRect(tex, 64 - 12 - t, 12, t, arm, Color.white);
             tex.Apply();
             return ToSprite(tex);
         }
