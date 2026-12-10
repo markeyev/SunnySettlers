@@ -7,6 +7,7 @@ using SunnySettlers.Gameplay;
 using SunnySettlers.UI;
 using SunnySettlers.World;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -2065,6 +2066,166 @@ namespace SunnySettlers.Tests.PlayMode
             verRect.GetWorldCorners(verCorners);
             float verRenderedLeftX = verCorners[2].x - shell.VersionLabel.renderedWidth * verRect.lossyScale.x;
             Assert.Greater(verRenderedLeftX, dockCorners[2].x, "BuildDock and rendered VersionBadge text must not overlap.");
+        }
+
+        [Explicit("Captures visual review PNGs of the Title Screen, Option B HUD (Economy & Military tabs), and Pause Menu.")]
+        [UnityTest]
+        public IEnumerator CaptureUiVisualReviewScreenshots()
+        {
+            const string outDir = @"C:\Users\user\.gemini\antigravity\brain\d4bdefdb-28e1-45cc-968b-0dfe17239e9c";
+            SceneManager.LoadScene("MainGame");
+            yield return null;
+
+            float deadline = Time.realtimeSinceStartup + 15f;
+            GameManager gm = null;
+            SettlementDirector director = null;
+            GameShellUI shell = null;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                gm = GameManager.Instance;
+                director = Object.FindAnyObjectByType<SettlementDirector>();
+                shell = GameShellUI.Instance;
+                if (gm != null && director != null && director.World != null && director.Buildings.Count >= 2 && shell != null)
+                    break;
+                yield return null;
+            }
+
+            Assert.IsNotNull(gm, "GameManager missing.");
+            Assert.IsNotNull(director, "SettlementDirector missing.");
+            Assert.IsNotNull(shell, "GameShellUI missing.");
+
+            shell.ApplyStateImmediate(GameState.Title);
+            float settleTitleEnd = Time.realtimeSinceStartup + 1.0f;
+            while (Time.realtimeSinceStartup < settleTitleEnd)
+                yield return null;
+
+            yield return CaptureFrameWithUiCoroutine(System.IO.Path.Combine(outDir, "ui_review_01_main_menu.png"));
+
+            gm.ConfigureMatch(MatchMode.SinglePlayerVsAI, Faction.Blue);
+            gm.StartNewGame();
+            float settlePlayEnd = Time.realtimeSinceStartup + 0.8f;
+            while (Time.realtimeSinceStartup < settlePlayEnd)
+                yield return null;
+
+            shell.SetBuildTabForTest(0);
+            shell.SetHoveredCardForTest("b:Farm");
+            yield return null;
+            yield return null;
+            yield return CaptureFrameWithUiCoroutine(System.IO.Path.Combine(outDir, "ui_review_02_hud_economy_hover.png"));
+
+            shell.SetBuildTabForTest(1);
+            shell.SetHoveredCardForTest("fence");
+            yield return null;
+            yield return null;
+            yield return CaptureFrameWithUiCoroutine(System.IO.Path.Combine(outDir, "ui_review_03_hud_military_hover.png"));
+
+            shell.SetHoveredCardForTest(null);
+            gm.TogglePause();
+            yield return null;
+            yield return null;
+            yield return CaptureFrameWithUiCoroutine(System.IO.Path.Combine(outDir, "ui_review_04_pause_menu.png"));
+
+            gm.TogglePause();
+        }
+
+        private static IEnumerator CaptureFrameWithUiCoroutine(string fullPath, int width = 1280, int height = 720)
+        {
+            Camera mainCam = Camera.main;
+            Assert.IsNotNull(mainCam, "Expected Camera.main for visual capture.");
+
+            Canvas canvas = GameShellUI.Instance != null ? GameShellUI.Instance.GetComponent<Canvas>() : null;
+            Assert.IsNotNull(canvas, "Expected GameShellUI Canvas for visual capture.");
+
+            RenderMode prevRenderMode = canvas.renderMode;
+            Camera prevWorldCamera = canvas.worldCamera;
+            float prevPlaneDistance = canvas.planeDistance;
+            RenderTexture prevTarget = mainCam.targetTexture;
+            RenderTexture prevActive = RenderTexture.active;
+
+            var captureUiCamObj = new GameObject("TempUiCaptureCamera");
+            captureUiCamObj.transform.SetPositionAndRotation(new Vector3(0f, -5000f, 0f), Quaternion.identity);
+            var uiCam = captureUiCamObj.AddComponent<Camera>();
+            uiCam.orthographic = true;
+            uiCam.nearClipPlane = 0.1f;
+            uiCam.farClipPlane = 20f;
+            uiCam.aspect = (float)width / height;
+            uiCam.clearFlags = CameraClearFlags.SolidColor;
+            uiCam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            uiCam.cullingMask = ~0;
+
+            var uiData = uiCam.GetUniversalAdditionalCameraData();
+            uiData.renderType = CameraRenderType.Base;
+            uiData.renderPostProcessing = false;
+
+            var worldRt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            worldRt.Create();
+            var uiRt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            uiRt.Create();
+
+            mainCam.targetTexture = worldRt;
+            uiCam.targetTexture = uiRt;
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = uiCam;
+            canvas.planeDistance = 5f;
+            Canvas.ForceUpdateCanvases();
+
+            try
+            {
+                yield return null;
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                uiCam.Render();
+
+                RenderTexture.active = worldRt;
+                var worldTex = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
+                worldTex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                worldTex.Apply();
+
+                RenderTexture.active = uiRt;
+                var uiTex = new Texture2D(width, height, TextureFormat.RGBA32, false, false);
+                uiTex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                uiTex.Apply();
+
+                Color[] wPixels = worldTex.GetPixels();
+                Color[] uPixels = uiTex.GetPixels();
+                for (int i = 0; i < wPixels.Length; i++)
+                {
+                    Color w = wPixels[i];
+                    Color u = uPixels[i];
+                    float invA = 1f - Mathf.Clamp01(u.a);
+                    wPixels[i] = new Color(
+                        Mathf.Clamp01(u.r + w.r * invA),
+                        Mathf.Clamp01(u.g + w.g * invA),
+                        Mathf.Clamp01(u.b + w.b * invA),
+                        1f);
+                }
+                worldTex.SetPixels(wPixels);
+                worldTex.Apply();
+
+                byte[] png = worldTex.EncodeToPNG();
+                Object.DestroyImmediate(worldTex);
+                Object.DestroyImmediate(uiTex);
+
+                string dir = System.IO.Path.GetDirectoryName(fullPath);
+                if (!string.IsNullOrEmpty(dir))
+                    System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllBytes(fullPath, png);
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                mainCam.targetTexture = prevTarget;
+                uiCam.targetTexture = null;
+                canvas.renderMode = prevRenderMode;
+                canvas.worldCamera = prevWorldCamera;
+                canvas.planeDistance = prevPlaneDistance;
+                Canvas.ForceUpdateCanvases();
+                Object.DestroyImmediate(captureUiCamObj);
+                worldRt.Release();
+                uiRt.Release();
+                Object.DestroyImmediate(worldRt);
+                Object.DestroyImmediate(uiRt);
+            }
         }
     }
 }

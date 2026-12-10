@@ -8,6 +8,193 @@ namespace SunnySettlers.UI
     /// </summary>
     public static class ToyIconGenerator
     {
+        private static readonly System.Collections.Generic.Dictionary<string, Sprite> CachedResourceSprites = new System.Collections.Generic.Dictionary<string, Sprite>();
+
+        public static Sprite LoadSpriteOrFallback(string resourceName, System.Func<Sprite> fallback)
+        {
+            if (CachedResourceSprites.TryGetValue(resourceName, out Sprite cached) && cached != null)
+            {
+                return cached;
+            }
+            Sprite loaded = Resources.Load<Sprite>($"UI/Icons/{resourceName}");
+            if (loaded != null)
+            {
+                CachedResourceSprites[resourceName] = loaded;
+                return loaded;
+            }
+            return fallback != null ? fallback() : null;
+        }
+
+        public static Sprite CreateTitleCrestSprite() => LoadSpriteOrFallback("title_crest", CreateArmyShieldIcon);
+
+        public static Sprite CreateShadedGlassPanelSprite(
+            int size,
+            int radius,
+            int shadowPad,
+            Color topFill,
+            Color bottomFill,
+            Color borderCol,
+            Color topSheen)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            Color[] px = new Color[size * size];
+
+            int innerMin = shadowPad;
+            int innerMax = size - 1 - shadowPad;
+            float borderThick = 1.6f;
+
+            for (int y = 0; y < size; y++)
+            {
+                float v = Mathf.Clamp01((float)(y - innerMin) / Mathf.Max(1, innerMax - innerMin));
+                Color fillCol = Color.Lerp(bottomFill, topFill, v);
+
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Max(0f, Mathf.Max(innerMin + radius - x, x - (innerMax - radius)));
+                    float dy = Mathf.Max(0f, Mathf.Max(innerMin + radius - y, y - (innerMax - radius)));
+                    float distFromRect = Mathf.Sqrt(dx * dx + dy * dy) - radius;
+
+                    // Offset shadow center slightly upward in UV space (downward on screen)
+                    float sdx = Mathf.Max(0f, Mathf.Max(innerMin + radius - x, x - (innerMax - radius)));
+                    float sdy = Mathf.Max(0f, Mathf.Max(innerMin + radius - (y + 2f), (y + 2f) - (innerMax - radius)));
+                    float shadowDist = Mathf.Sqrt(sdx * sdx + sdy * sdy) - radius;
+
+                    Color outCol = new Color(0f, 0f, 0f, 0f);
+
+                    if (shadowDist > 0f && shadowDist < shadowPad)
+                    {
+                        float t = 1f - shadowDist / shadowPad;
+                        outCol = new Color(0.02f, 0.04f, 0.07f, 0.52f * t * t);
+                    }
+
+                    float insideCov = Mathf.Clamp01(0.75f - distFromRect);
+                    if (insideCov > 0.001f)
+                    {
+                        Color interior = fillCol;
+                        // Subtle top inner glass specular sheen
+                        if (distFromRect < -1.5f && v > 0.86f)
+                        {
+                            float sheenT = Mathf.InverseLerp(0.86f, 0.99f, v);
+                            interior = Color.Lerp(interior, topSheen, sheenT * topSheen.a);
+                        }
+
+                        float borderCov = Mathf.Clamp01(1f - Mathf.Abs(distFromRect + 0.7f) / borderThick);
+                        Color panelCol = Color.Lerp(interior, new Color(borderCol.r, borderCol.g, borderCol.b, Mathf.Max(interior.a, borderCol.a)), borderCov * borderCol.a);
+
+                        float outA = insideCov * panelCol.a + outCol.a * (1f - insideCov * panelCol.a);
+                        if (outA > 0.001f)
+                        {
+                            float fgW = insideCov * panelCol.a;
+                            float bgW = outCol.a * (1f - fgW);
+                            outCol = new Color(
+                                (panelCol.r * fgW + outCol.r * bgW) / outA,
+                                (panelCol.g * fgW + outCol.g * bgW) / outA,
+                                (panelCol.b * fgW + outCol.b * bgW) / outA,
+                                outA);
+                        }
+                    }
+
+                    px[y * size + x] = outCol;
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            int b = shadowPad + radius;
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
+        }
+
+        public static Sprite CreateShadedGlassCircleSprite(
+            int size,
+            int shadowPad,
+            Color topFill,
+            Color bottomFill,
+            Color borderCol)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] px = new Color[size * size];
+
+            float center = (size - 1) * 0.5f;
+            float r = center - shadowPad;
+            float borderThick = 1.8f;
+
+            for (int y = 0; y < size; y++)
+            {
+                float v = Mathf.Clamp01((float)(y - shadowPad) / Mathf.Max(1f, size - shadowPad * 2f));
+                Color fillCol = Color.Lerp(bottomFill, topFill, v);
+
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - center) * (x - center) + (y - center) * (y - center)) - r;
+                    float sd = Mathf.Sqrt((x - center) * (x - center) + (y + 2f - center) * (y + 2f - center)) - r;
+
+                    Color outCol = new Color(0f, 0f, 0f, 0f);
+                    if (sd > 0f && sd < shadowPad)
+                    {
+                        float t = 1f - sd / shadowPad;
+                        outCol = new Color(0.02f, 0.04f, 0.07f, 0.55f * t * t);
+                    }
+
+                    float insideCov = Mathf.Clamp01(0.75f - d);
+                    if (insideCov > 0.001f)
+                    {
+                        Color interior = fillCol;
+                        if (d < -1.5f && v > 0.80f)
+                        {
+                            interior = Color.Lerp(interior, new Color(0.78f, 0.88f, 1f, 0.22f), Mathf.InverseLerp(0.80f, 1f, v) * 0.22f);
+                        }
+                        float borderCov = Mathf.Clamp01(1f - Mathf.Abs(d + 0.7f) / borderThick);
+                        Color circCol = Color.Lerp(interior, new Color(borderCol.r, borderCol.g, borderCol.b, Mathf.Max(interior.a, borderCol.a)), borderCov * borderCol.a);
+                        float outA = insideCov * circCol.a + outCol.a * (1f - insideCov * circCol.a);
+                        if (outA > 0.001f)
+                        {
+                            float fgW = insideCov * circCol.a;
+                            float bgW = outCol.a * (1f - fgW);
+                            outCol = new Color(
+                                (circCol.r * fgW + outCol.r * bgW) / outA,
+                                (circCol.g * fgW + outCol.g * bgW) / outA,
+                                (circCol.b * fgW + outCol.b * bgW) / outA,
+                                outA);
+                        }
+                    }
+
+                    px[y * size + x] = outCol;
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            return ToSprite(tex);
+        }
+
+        public static Sprite CreateTooltipCaretSprite(int w, int h, Color fillCol, Color borderCol)
+        {
+            Texture2D tex = NewCanvas(w);
+            for (int y = 0; y < h; y++)
+            {
+                float t = (float)y / Mathf.Max(1, h - 1);
+                float halfSpan = Mathf.Lerp(0.5f, w * 0.44f, t);
+                float mid = (w - 1) * 0.5f;
+                for (int x = 0; x < w; x++)
+                {
+                    float dx = Mathf.Abs(x - mid);
+                    if (dx <= halfSpan + 0.5f)
+                    {
+                        bool isEdge = (y < h - 1) && (dx >= halfSpan - 1.4f);
+                        float cov = Mathf.Clamp01(halfSpan + 0.5f - dx);
+                        Color c = isEdge ? borderCol : fillCol;
+                        c.a *= cov;
+                        tex.SetPixel(x, y + (w - h) / 2, c);
+                    }
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, (w - h) / 2f, w, h), new Vector2(0.5f, 0.5f), 100f);
+        }
+
         public static Sprite CreateRoundedRectSprite(int size = 64, int radius = 14)
         {
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -98,6 +285,12 @@ namespace SunnySettlers.UI
 
         public static Sprite CreateResourceIcon(ResourceType type)
         {
+            string resName = type == ResourceType.Wood ? "wood" : (type == ResourceType.Stone ? "stone" : "food");
+            return LoadSpriteOrFallback(resName, () => CreateResourceIconProcedural(type));
+        }
+
+        private static Sprite CreateResourceIconProcedural(ResourceType type)
+        {
             const int s = 64;
             Texture2D tex = NewCanvas(s);
             if (type == ResourceType.Wood)
@@ -125,6 +318,25 @@ namespace SunnySettlers.UI
         }
 
         public static Sprite CreateBuildingIcon(BuildingType type)
+        {
+            string resName = type switch
+            {
+                BuildingType.Woodcutter => "woodcutter",
+                BuildingType.StoneQuarry => "quarry",
+                BuildingType.HunterLodge => "hunter",
+                BuildingType.Farm => "farm",
+                BuildingType.FishermanHut => "fisher",
+                BuildingType.Barracks => "barracks",
+                BuildingType.DefenseTower => "tower",
+                BuildingType.PathfinderLodge => "scout",
+                _ => null
+            };
+            return !string.IsNullOrEmpty(resName)
+                ? LoadSpriteOrFallback(resName, () => CreateBuildingIconProcedural(type))
+                : CreateBuildingIconProcedural(type);
+        }
+
+        private static Sprite CreateBuildingIconProcedural(BuildingType type)
         {
             const int s = 64;
             Texture2D tex = NewCanvas(s);
@@ -193,7 +405,9 @@ namespace SunnySettlers.UI
             return ToSprite(tex);
         }
 
-        public static Sprite CreateFenceIcon()
+        public static Sprite CreateFenceIcon() => LoadSpriteOrFallback("fence", CreateFenceIconProcedural);
+
+        private static Sprite CreateFenceIconProcedural()
         {
             const int s = 64;
             Texture2D tex = NewCanvas(s);
@@ -213,7 +427,9 @@ namespace SunnySettlers.UI
             return ToSprite(tex);
         }
 
-        public static Sprite CreateArmyShieldIcon()
+        public static Sprite CreateArmyShieldIcon() => LoadSpriteOrFallback("army_shield", CreateArmyShieldIconProcedural);
+
+        private static Sprite CreateArmyShieldIconProcedural()
         {
             const int s = 64;
             Texture2D tex = NewCanvas(s);
@@ -236,7 +452,9 @@ namespace SunnySettlers.UI
             return ToSprite(tex);
         }
 
-        public static Sprite CreateFolkIcon()
+        public static Sprite CreateFolkIcon() => LoadSpriteOrFallback("folk", CreateFolkIconProcedural);
+
+        private static Sprite CreateFolkIconProcedural()
         {
             const int s = 64;
             Texture2D tex = NewCanvas(s);
@@ -251,7 +469,9 @@ namespace SunnySettlers.UI
             return ToSprite(tex);
         }
 
-        public static Sprite CreateDemolishAxeIcon()
+        public static Sprite CreateDemolishAxeIcon() => LoadSpriteOrFallback("demolish_axe", CreateDemolishAxeIconProcedural);
+
+        private static Sprite CreateDemolishAxeIconProcedural()
         {
             const int s = 64;
             Texture2D tex = NewCanvas(s);

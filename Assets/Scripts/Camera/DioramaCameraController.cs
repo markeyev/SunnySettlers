@@ -106,13 +106,15 @@ namespace SunnySettlers.CameraRig
 
             if (state == GameState.Title)
             {
-                _titleOrbitYaw += 4.8f * dt;
+                _titleOrbitYaw += 4.2f * dt;
                 Vector3 hallPos = _viewerFaction == Faction.Red
                     ? (_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos)
                     : (_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
-                Vector3 titleFocus = hallPos + new Vector3(1.5f, 1.4f, 1.5f);
-                Quaternion rot = Quaternion.Euler(30f, _titleOrbitYaw, 0f);
-                Vector3 pos = titleFocus - rot * Vector3.forward * 20f;
+                // Frame the sunlit village and island valley from an open scenic vantage point
+                Vector3 valleyBias = _viewerFaction == Faction.Red ? new Vector3(-3.5f, 1.5f, -3.5f) : new Vector3(3.5f, 1.5f, 3.5f);
+                Vector3 titleFocus = hallPos + valleyBias;
+                Quaternion rot = Quaternion.Euler(31f, _titleOrbitYaw, 0f);
+                Vector3 pos = titleFocus - rot * Vector3.forward * 32f;
                 transform.position = Vector3.Lerp(transform.position, pos, dt * 4f);
                 transform.LookAt(titleFocus);
                 return;

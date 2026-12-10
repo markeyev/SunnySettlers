@@ -21,11 +21,21 @@ namespace SunnySettlers.UI
 
         private Canvas _canvas;
         private Sprite _panelSprite;
-        private Sprite _panelOutlineSprite;
-        private Sprite _pillSprite;
-        private Sprite _pillOutlineSprite;
-        private Sprite _circleSprite;
-        private Sprite _circleOutlineSprite;
+        private Sprite _glassPanelSprite;
+        private Sprite _glassPillSprite;
+        private Sprite _glassSubPillSprite;
+        private Sprite _glassTileNormalSprite;
+        private Sprite _glassTileActiveSprite;
+        private Sprite _glassTileDisabledSprite;
+        private Sprite _glassTabActiveSprite;
+        private Sprite _glassTabInactiveSprite;
+        private Sprite _glassHeroGoldSprite;
+        private Sprite _glassAccentBlueSprite;
+        private Sprite _glassDemolishNormalSprite;
+        private Sprite _glassDemolishActiveSprite;
+        private Sprite _glassCircleNormalSprite;
+        private Sprite _glassCircleActiveSprite;
+        private Sprite _tooltipCaretSprite;
         private GameObject _titlePanel;
         private GameObject _hudPanel;
         private GameObject _pausePanel;
@@ -71,15 +81,13 @@ namespace SunnySettlers.UI
         private Image _redTerritoryFill;
         private Button _speedBtn;
         private Image _speedBtnBg;
-        private Image _speedBtnBorder;
         private TextMeshProUGUI _speedBtnLabel;
         private TextMeshProUGUI _placementBannerText;
         private GameObject _placementBannerObj;
-        private Image _placementBannerBorder;
         private TextMeshProUGUI _netStallBannerText;
         private GameObject _netStallBannerObj;
         private TextMeshProUGUI _toastText;
-        private Image _toastBorderImg;
+        private Image _toastBgImg;
         private CanvasGroup _toastGroup;
         private float _toastTimer;
 
@@ -100,14 +108,14 @@ namespace SunnySettlers.UI
         private RectTransform _hoverTooltipRect;
         private TextMeshProUGUI _hoverTitleText;
         private TextMeshProUGUI _hoverDetailText;
-        private Image _hoverBorderImg;
+        private Image _hoverBgImg;
 
         private GameObject _cardHoverObj;
         private RectTransform _cardHoverRect;
+        private RectTransform _cardHoverCaretRect;
         private TextMeshProUGUI _cardHoverTitle;
         private TextMeshProUGUI _cardHoverCost;
         private TextMeshProUGUI _cardHoverDesc;
-        private Image _cardHoverBorder;
         private string _hoveredCardKey;
         private string _lastHoverCardStateKey;
 
@@ -118,13 +126,10 @@ namespace SunnySettlers.UI
         private RectTransform _milTabRowRect;
         private Image _econTabBg;
         private Image _milTabBg;
-        private Image _econTabBorder;
-        private Image _milTabBorder;
         private TextMeshProUGUI _econTabLabel;
         private TextMeshProUGUI _milTabLabel;
 
         private readonly Dictionary<BuildingType, Image> _cardBackgrounds = new Dictionary<BuildingType, Image>();
-        private readonly Dictionary<BuildingType, Image> _cardBorders = new Dictionary<BuildingType, Image>();
         private readonly Dictionary<BuildingType, TextMeshProUGUI> _cardCapLabels = new Dictionary<BuildingType, TextMeshProUGUI>();
         private readonly Dictionary<BuildingType, TextMeshProUGUI> _cardWoodLabels = new Dictionary<BuildingType, TextMeshProUGUI>();
         private readonly Dictionary<BuildingType, TextMeshProUGUI> _cardStoneLabels = new Dictionary<BuildingType, TextMeshProUGUI>();
@@ -134,10 +139,8 @@ namespace SunnySettlers.UI
         private readonly bool[] _lastCardWoodOk = new bool[16];
         private readonly bool[] _lastCardStoneOk = new bool[16];
         private Image _fenceCardBg;
-        private Image _fenceCardBorder;
         private TextMeshProUGUI _fenceTitleText;
         private Image _removeCardBg;
-        private Image _removeCardBorder;
         private TextMeshProUGUI _removeTitleText;
 
         private BuildingType? _lastAutoTabSelectedType;
@@ -147,6 +150,7 @@ namespace SunnySettlers.UI
 
         public int ActiveBuildTab => _activeBuildTab;
         public void SetBuildTabForTest(int tabIndex) => SelectBuildTab(tabIndex);
+        public void SetHoveredCardForTest(string cardKey) => _hoveredCardKey = cardKey;
 
         private SettlementDirector _director;
         private BuildPlacementController _placement;
@@ -196,11 +200,27 @@ namespace SunnySettlers.UI
             _director = director;
             _placement = placement;
             _panelSprite = ToyIconGenerator.CreateRoundedRectSprite(64, 14);
-            _panelOutlineSprite = ToyIconGenerator.CreateRoundedOutlineSprite(64, 14, 2);
-            _pillSprite = ToyIconGenerator.CreateRoundedRectSprite(64, 28);
-            _pillOutlineSprite = ToyIconGenerator.CreateRoundedOutlineSprite(64, 28, 2);
-            _circleSprite = ToyIconGenerator.CreateCircleSprite(64);
-            _circleOutlineSprite = ToyIconGenerator.CreateCircleOutlineSprite(64, 2);
+
+            Color sheenLight = new Color(0.75f, 0.86f, 1f, 0.16f);
+            Color goldBorder = new Color(0.88f, 0.78f, 0.52f, 0.62f);
+            Color brightGoldBorder = new Color(1.00f, 0.85f, 0.36f, 0.98f);
+            Color mutedBorder = new Color(0.56f, 0.65f, 0.76f, 0.34f);
+
+            _glassPanelSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 18, 8, new Color(0.11f, 0.16f, 0.23f, 0.95f), new Color(0.06f, 0.10f, 0.16f, 0.96f), goldBorder, sheenLight);
+            _glassPillSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 24, 8, new Color(0.11f, 0.16f, 0.23f, 0.94f), new Color(0.06f, 0.10f, 0.16f, 0.95f), goldBorder, sheenLight);
+            _glassSubPillSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 16, 6, new Color(0.09f, 0.13f, 0.19f, 0.92f), new Color(0.05f, 0.08f, 0.13f, 0.94f), mutedBorder, sheenLight);
+            _glassTileNormalSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 14, 6, new Color(0.15f, 0.21f, 0.29f, 0.96f), new Color(0.09f, 0.14f, 0.21f, 0.96f), new Color(0.84f, 0.74f, 0.50f, 0.48f), sheenLight);
+            _glassTileActiveSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 14, 6, new Color(0.28f, 0.23f, 0.12f, 0.98f), new Color(0.16f, 0.13f, 0.07f, 0.98f), brightGoldBorder, new Color(1f, 0.92f, 0.58f, 0.26f));
+            _glassTileDisabledSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 14, 6, new Color(0.09f, 0.13f, 0.18f, 0.88f), new Color(0.06f, 0.09f, 0.13f, 0.88f), mutedBorder, new Color(0.6f, 0.7f, 0.8f, 0.06f));
+            _glassTabActiveSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 18, 6, new Color(0.97f, 0.87f, 0.52f, 0.98f), new Color(0.82f, 0.64f, 0.24f, 0.98f), new Color(1f, 0.95f, 0.72f, 0.95f), new Color(1f, 1f, 1f, 0.24f));
+            _glassTabInactiveSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 18, 6, new Color(0.11f, 0.16f, 0.23f, 0.94f), new Color(0.07f, 0.10f, 0.16f, 0.94f), mutedBorder, sheenLight);
+            _glassHeroGoldSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 18, 8, new Color(0.98f, 0.84f, 0.42f, 0.99f), new Color(0.82f, 0.60f, 0.18f, 0.99f), new Color(1f, 0.94f, 0.68f, 0.95f), new Color(1f, 1f, 1f, 0.28f));
+            _glassAccentBlueSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 16, 6, new Color(0.14f, 0.26f, 0.44f, 0.96f), new Color(0.08f, 0.16f, 0.30f, 0.97f), new Color(0.45f, 0.72f, 1f, 0.82f), sheenLight);
+            _glassDemolishNormalSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 14, 6, new Color(0.32f, 0.12f, 0.15f, 0.96f), new Color(0.19f, 0.07f, 0.09f, 0.96f), new Color(0.95f, 0.36f, 0.36f, 0.82f), new Color(1f, 0.7f, 0.7f, 0.14f));
+            _glassDemolishActiveSprite = ToyIconGenerator.CreateShadedGlassPanelSprite(128, 14, 6, new Color(0.52f, 0.16f, 0.19f, 0.98f), new Color(0.32f, 0.09f, 0.11f, 0.98f), new Color(1f, 0.50f, 0.50f, 0.98f), new Color(1f, 0.8f, 0.8f, 0.20f));
+            _glassCircleNormalSprite = ToyIconGenerator.CreateShadedGlassCircleSprite(96, 8, new Color(0.12f, 0.18f, 0.26f, 0.95f), new Color(0.06f, 0.10f, 0.16f, 0.96f), goldBorder);
+            _glassCircleActiveSprite = ToyIconGenerator.CreateShadedGlassCircleSprite(96, 8, new Color(0.24f, 0.22f, 0.14f, 0.98f), new Color(0.12f, 0.11f, 0.07f, 0.98f), brightGoldBorder);
+            _tooltipCaretSprite = ToyIconGenerator.CreateTooltipCaretSprite(24, 14, new Color(0.06f, 0.10f, 0.16f, 0.96f), goldBorder);
 
             if (_director != null)
             {
@@ -256,6 +276,7 @@ namespace SunnySettlers.UI
                 _howToPlayPanel.SetActive(false);
             }
             _hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
+            _director?.Fog?.SetFogVisualsVisible(state != GameState.Title);
 
             bool liveRankedMenu = state == GameState.Playing && GameManager.Instance != null && GameManager.Instance.IsLocalLiveMenuOpen;
             _pausePanel.SetActive(state == GameState.Paused || liveRankedMenu);
@@ -376,92 +397,122 @@ namespace SunnySettlers.UI
         {
             _titlePanel = CreateContainer("TitleScreen", transform, new Vector2(0f, 0f), new Vector2(1f, 1f));
 
-            // Top-center title card framing the sunlit village below cleanly
-            var titleCard = CreatePanel("TitleBanner", _titlePanel.transform, new Vector2(0.5f, 0.77f), new Vector2(0.5f, 0.77f), new Vector2(680f, 148f), Vector2.zero, new Color(Palette.UiWoodPanel.r, Palette.UiWoodPanel.g, Palette.UiWoodPanel.b, 0.90f));
-            titleCard.GetComponent<Image>().raycastTarget = false;
-            AddStyledBorder(titleCard, Palette.AccentGold);
+            // Top-Center Floating Glass Banner crowned by painted Royal Crest emblem
+            var titleBanner = CreateShadedPanel("TitleBanner", _titlePanel.transform, new Vector2(0.5f, 0.78f), new Vector2(0.5f, 0.78f), new Vector2(580f, 128f), new Vector2(0f, -18f), _glassPanelSprite);
+            titleBanner.GetComponent<Image>().raycastTarget = false;
 
-            var titleTmp = CreateText(titleCard.transform, "GameTitle", "SUNNY SETTLERS", 54, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 20f), new Vector2(640f, 76f));
-            titleTmp.outlineWidth = 0.24f;
-            titleTmp.outlineColor = Palette.UiTextDark;
+            var crestObj = new GameObject("TitleCrest");
+            crestObj.transform.SetParent(_titlePanel.transform, false);
+            crestObj.layer = gameObject.layer;
+            var crestRect = crestObj.AddComponent<RectTransform>();
+            crestRect.anchorMin = new Vector2(0.5f, 0.78f);
+            crestRect.anchorMax = new Vector2(0.5f, 0.78f);
+            crestRect.anchoredPosition = new Vector2(0f, 64f);
+            crestRect.sizeDelta = new Vector2(96f, 96f);
+            var crestImg = crestObj.AddComponent<Image>();
+            crestImg.sprite = ToyIconGenerator.CreateTitleCrestSprite();
+            crestImg.preserveAspect = true;
+            crestImg.raycastTarget = false;
+
+            var titleTmp = CreateText(titleBanner.transform, "GameTitle", "SUNNY SETTLERS", 44, new Color(0.99f, 0.87f, 0.44f, 1f), TextAlignmentOptions.Center, new Vector2(0f, 4f), new Vector2(540f, 56f));
+            titleTmp.characterSpacing = 3.0f;
+            titleTmp.outlineWidth = 0.22f;
+            titleTmp.outlineColor = new Color(0.04f, 0.07f, 0.11f, 0.95f);
+
+            var ruleGo = new GameObject("TitleRule");
+            ruleGo.transform.SetParent(titleBanner.transform, false);
+            ruleGo.layer = gameObject.layer;
+            var rRect = ruleGo.AddComponent<RectTransform>();
+            rRect.anchoredPosition = new Vector2(0f, -22f);
+            rRect.sizeDelta = new Vector2(240f, 1.5f);
+            var rImg = ruleGo.AddComponent<Image>();
+            rImg.color = new Color(0.95f, 0.80f, 0.36f, 0.55f);
+            rImg.raycastTarget = false;
 
             string subtitleStr = IsWebGlRuntime()
-                ? "TOY-DIORAMA KINGDOM SKIRMISH · BROWSER SOLO EDITION"
+                ? "TOY-DIORAMA KINGDOM SKIRMISH · BROWSER EDITION"
                 : "HANDCRAFTED TOY-DIORAMA KINGDOM SKIRMISH";
-            CreateText(titleCard.transform, "Subtitle", subtitleStr, 16, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -36f), new Vector2(640f, 32f));
+            var subTmp = CreateText(titleBanner.transform, "Subtitle", subtitleStr, 12, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -38f), new Vector2(540f, 24f));
+            subTmp.characterSpacing = 1.6f;
 
-            var playBtn = CreateButton(_titlePanel.transform, "PlayButton", "PLAY VS AI", new Vector2(0.5f, 0.30f), new Vector2(280f, 54f), Palette.ValidMint, Palette.UiTextLight, 22, () =>
+            // Bottom-Center Translucent Glass Command Deck
+            float deckH = IsWebGlRuntime() ? 204f : 228f;
+            var deck = CreateShadedPanel("TitleCommandDeck", _titlePanel.transform, new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f), new Vector2(400f, deckH), Vector2.zero, _glassPanelSprite);
+
+            var playBtn = CreateGlassButton(deck.transform, "PlayButton", "PLAY VS AI", new Vector2(0.5f, 0.5f), new Vector2(346f, 58f), _glassHeroGoldSprite, new Color(0.11f, 0.08f, 0.03f, 1f), 20, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ConfigureMatch(MatchMode.SinglePlayerVsAI, Faction.Blue);
                 GameManager.Instance?.StartNewGame();
             });
+            playBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, IsWebGlRuntime() ? 52f : 62f);
             _titlePromptText = playBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             if (IsWebGlRuntime())
             {
-                var howBtn = CreateButton(_titlePanel.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.20f), new Vector2(220f, 44f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
-                {
-                    ToyAudioManager.Instance?.PlayUiClick();
-                    if (_howToPlayPanel != null) _howToPlayPanel.SetActive(true);
-                });
-                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-124f, 0f);
-
-                var lbBtn = CreateButton(_titlePanel.transform, "LeaderboardWebBtn", "RANKED LEADERBOARD", new Vector2(0.5f, 0.20f), new Vector2(236f, 44f), Palette.AccentGold, Palette.UiTextDark, 15, () =>
+                var lbBtn = CreateGlassButton(deck.transform, "LeaderboardWebBtn", "RANKED LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(346f, 48f), _glassTileNormalSprite, new Color(0.98f, 0.85f, 0.42f, 1f), 14, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     OpenPvPLobby(tabIndex: 1);
                 });
-                lbBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(124f, 0f);
+                lbBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -2f);
 
-                CreateButton(_titlePanel.transform, "DesktopOnlineBtn", "ONLINE 1v1 (DESKTOP)", new Vector2(0.5f, 0.10f), new Vector2(270f, 40f), Palette.TeamBlue, Palette.UiTextLight, 14, () =>
-                {
-                    ToyAudioManager.Instance?.PlayUiClick();
-                    if (_desktopPromoPanel != null) _desktopPromoPanel.SetActive(true);
-                });
-            }
-            else
-            {
-                var publicBtn = CreateButton(_titlePanel.transform, "PublicPvpButton", "RANKED / PUBLIC 1v1", new Vector2(0.5f, 0.20f), new Vector2(246f, 46f), Palette.TeamBlue, Palette.UiTextLight, 16, () =>
-                {
-                    ToyAudioManager.Instance?.PlayUiClick();
-                    OpenPvPLobby(tabIndex: 0);
-                });
-                publicBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-132f, 0f);
-
-                var privateBtn = CreateButton(_titlePanel.transform, "PrivatePvpButton", "PRIVATE ROOM", new Vector2(0.5f, 0.20f), new Vector2(224f, 46f), Palette.AccentGold, Palette.UiTextDark, 16, () =>
-                {
-                    ToyAudioManager.Instance?.PlayUiClick();
-                    OpenPvPLobby(tabIndex: 2);
-                });
-                privateBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(124f, 0f);
-
-                var howBtn = CreateButton(_titlePanel.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.09f), new Vector2(204f, 40f), Palette.UiParchment, Palette.UiTextDark, 14, () =>
+                var howBtn = CreateGlassButton(deck.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(168f, 44f), _glassSubPillSprite, Palette.UiTextLight, 13, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     if (_howToPlayPanel != null) _howToPlayPanel.SetActive(true);
                 });
-                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-116f, 0f);
+                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-88f, -54f);
 
-                var quitBtn = CreateButton(_titlePanel.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.09f), new Vector2(204f, 40f), Palette.UiWoodPanel, Palette.UiParchment, 14, () =>
+                var desktopBtn = CreateGlassButton(deck.transform, "DesktopOnlineBtn", "ONLINE 1v1", new Vector2(0.5f, 0.5f), new Vector2(168f, 44f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    if (_desktopPromoPanel != null) _desktopPromoPanel.SetActive(true);
+                });
+                desktopBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(88f, -54f);
+            }
+            else
+            {
+                var publicBtn = CreateGlassButton(deck.transform, "PublicPvpButton", "RANKED / PUBLIC 1v1", new Vector2(0.5f, 0.5f), new Vector2(168f, 52f), _glassAccentBlueSprite, Palette.UiTextLight, 12, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    OpenPvPLobby(tabIndex: 0);
+                });
+                publicBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-88f, 0f);
+
+                var privateBtn = CreateGlassButton(deck.transform, "PrivatePvpButton", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(168f, 52f), _glassTileNormalSprite, new Color(0.98f, 0.85f, 0.42f, 1f), 13, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    OpenPvPLobby(tabIndex: 2);
+                });
+                privateBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(88f, 0f);
+
+                var howBtn = CreateGlassButton(deck.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(168f, 46f), _glassSubPillSprite, Palette.UiTextLight, 13, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    if (_howToPlayPanel != null) _howToPlayPanel.SetActive(true);
+                });
+                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-88f, -58f);
+
+                var quitBtn = CreateGlassButton(deck.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.5f), new Vector2(168f, 46f), _glassSubPillSprite, Palette.UiGlassTextMuted, 12, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     GameManager.Instance?.QuitGame();
                 });
-                quitBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(116f, 0f);
+                quitBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(88f, -58f);
             }
         }
 
         private void BuildPvPLobbyOverlay()
         {
-            _pvpLobbyPanel = CreatePanel("PvPLobbyOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.76f));
-            var card = CreatePanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(640f, 470f), Vector2.zero, Palette.UiWoodPanel);
-            AddStyledBorder(card, Palette.AccentGold);
+            _pvpLobbyPanel = CreatePanel("PvPLobbyOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.72f));
+            var card = CreateShadedPanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(660f, 490f), Vector2.zero, _glassPanelSprite);
 
-            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "ONLINE 1v1 MULTIPLAYER", 26, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 196f), new Vector2(580f, 40f));
+            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "ONLINE 1v1 MULTIPLAYER", 24, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 200f), new Vector2(580f, 40f));
+            _pvpHeadingText.characterSpacing = 1.6f;
 
-            // Top Tab Row
-            var mmTabGo = CreateButton(card.transform, "TabMatchmakingBtn", "MATCHMAKING", new Vector2(0.5f, 0.5f), new Vector2(184f, 36f), Palette.AccentGold, Palette.UiTextDark, 14, () =>
+            // Top Glass Pill Tabs
+            var mmTabGo = CreateGlassButton(card.transform, "TabMatchmakingBtn", "MATCHMAKING", new Vector2(0.5f, 0.5f), new Vector2(188f, 40f), _glassTabActiveSprite, Palette.UiTextDark, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 SelectPvPLobbyTab(0);
@@ -469,7 +520,7 @@ namespace SunnySettlers.UI
             mmTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(-194f, 152f);
             _tabMmBtn = mmTabGo.GetComponent<Button>();
 
-            var lbTabGo = CreateButton(card.transform, "TabLeaderboardBtn", "LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(184f, 36f), Palette.TimberLight, Palette.UiTextDark, 14, () =>
+            var lbTabGo = CreateGlassButton(card.transform, "TabLeaderboardBtn", "LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(188f, 40f), _glassTabInactiveSprite, Palette.UiGlassTextMuted, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 SelectPvPLobbyTab(1);
@@ -477,7 +528,7 @@ namespace SunnySettlers.UI
             lbTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 152f);
             _tabLbBtn = lbTabGo.GetComponent<Button>();
 
-            var privTabGo = CreateButton(card.transform, "TabPrivateBtn", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(184f, 36f), Palette.TimberLight, Palette.UiTextDark, 14, () =>
+            var privTabGo = CreateGlassButton(card.transform, "TabPrivateBtn", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(188f, 40f), _glassTabInactiveSprite, Palette.UiGlassTextMuted, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 SelectPvPLobbyTab(2);
@@ -487,13 +538,13 @@ namespace SunnySettlers.UI
 
             // Tab 0: Public & Ranked Matchmaking
             _mmSection = CreateContainer("MatchmakingSection", card.transform, Vector2.zero, Vector2.one);
-            CreateText(_mmSection.transform, "NameLbl", "PLAYER", 12, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(-215f, 110f), new Vector2(130f, 20f));
-            _mmNameInput = CreateInputField(_mmSection.transform, "MmNameInput", new Vector2(-190f, 82f), new Vector2(180f, 38f), "SETTLER", 16, 18, TMP_InputField.CharacterValidation.None);
+            CreateText(_mmSection.transform, "NameLbl", "PLAYER", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(-215f, 110f), new Vector2(130f, 20f));
+            _mmNameInput = CreateInputField(_mmSection.transform, "MmNameInput", new Vector2(-190f, 82f), new Vector2(184f, 42f), "SETTLER", 15, 18, TMP_InputField.CharacterValidation.None);
 
-            CreateText(_mmSection.transform, "ServerLbl", "COORDINATOR URL", 12, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(44f, 110f), new Vector2(240f, 20f));
-            _mmServerUrlInput = CreateInputField(_mmSection.transform, "MmServerInput", new Vector2(46f, 82f), new Vector2(264f, 38f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 13, 120, TMP_InputField.CharacterValidation.None);
+            CreateText(_mmSection.transform, "ServerLbl", "COORDINATOR URL", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(44f, 110f), new Vector2(240f, 20f));
+            _mmServerUrlInput = CreateInputField(_mmSection.transform, "MmServerInput", new Vector2(46f, 82f), new Vector2(268f, 42f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 12, 120, TMP_InputField.CharacterValidation.None);
 
-            var refreshProfileBtn = CreateButton(_mmSection.transform, "RefreshProfileBtn", "SYNC", new Vector2(0.5f, 0.5f), new Vector2(96f, 38f), Palette.UiParchment, Palette.UiTextDark, 13, () =>
+            var refreshProfileBtn = CreateGlassButton(_mmSection.transform, "RefreshProfileBtn", "SYNC", new Vector2(0.5f, 0.5f), new Vector2(102f, 42f), _glassTileNormalSprite, Palette.UiTextLight, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 SaveMatchmakingSettingsFromUI();
@@ -501,25 +552,25 @@ namespace SunnySettlers.UI
             });
             refreshProfileBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(236f, 82f);
 
-            var profileBanner = CreatePanel("ProfileBanner", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560f, 44f), new Vector2(0f, 28f), Palette.ShadowSlate);
-            AddStyledBorder(profileBanner, Palette.UiWoodBorder);
-            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "ELO 1000 · BRONZE   |   0W - 0L (Ranked)", 16, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(540f, 36f));
+            var profileBanner = CreateShadedPanel("ProfileBanner", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(568f, 48f), new Vector2(0f, 28f), _glassSubPillSprite);
+            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "ELO 1000 · BRONZE   |   0W - 0L (Ranked)", 15, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(540f, 36f));
+            _mmProfileText.characterSpacing = 0.8f;
 
-            _mmFindRankedBtn = CreateButton(_mmSection.transform, "FindRankedBtn", "FIND RANKED (ELO)", new Vector2(0.5f, 0.5f), new Vector2(268f, 52f), Palette.AccentGold, Palette.UiTextDark, 16, () =>
+            _mmFindRankedBtn = CreateGlassButton(_mmSection.transform, "FindRankedBtn", "FIND RANKED (ELO)", new Vector2(0.5f, 0.5f), new Vector2(272f, 56f), _glassHeroGoldSprite, Palette.UiTextDark, 15, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 StartMatchmakingSearch(MatchQueueType.Ranked);
             });
             _mmFindRankedBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-144f, -32f);
 
-            _mmFindCasualBtn = CreateButton(_mmSection.transform, "FindCasualBtn", "FIND PUBLIC MATCH", new Vector2(0.5f, 0.5f), new Vector2(268f, 52f), Palette.TeamBlue, Palette.UiTextLight, 16, () =>
+            _mmFindCasualBtn = CreateGlassButton(_mmSection.transform, "FindCasualBtn", "FIND PUBLIC MATCH", new Vector2(0.5f, 0.5f), new Vector2(272f, 56f), _glassAccentBlueSprite, Palette.UiTextLight, 15, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 StartMatchmakingSearch(MatchQueueType.Casual);
             });
             _mmFindCasualBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(144f, -32f);
 
-            _mmCancelBtn = CreateButton(_mmSection.transform, "CancelSearchBtn", "CANCEL SEARCH", new Vector2(0.5f, 0.5f), new Vector2(240f, 46f), Palette.AlertCoral, Palette.UiTextLight, 15, () =>
+            _mmCancelBtn = CreateGlassButton(_mmSection.transform, "CancelSearchBtn", "CANCEL SEARCH", new Vector2(0.5f, 0.5f), new Vector2(246f, 50f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 MatchmakingClient.Instance?.CancelQueue();
@@ -528,41 +579,41 @@ namespace SunnySettlers.UI
             _mmCancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -32f);
             _mmCancelBtn.SetActive(false);
 
-            _mmServerStatusText = CreateText(_mmSection.transform, "MmServerStatusTxt", "Checking dedicated server status...", 12, new Color(Palette.UiParchment.r, Palette.UiParchment.g, Palette.UiParchment.b, 0.85f), TextAlignmentOptions.Center, new Vector2(0f, -77f), new Vector2(560f, 22f));
+            _mmServerStatusText = CreateText(_mmSection.transform, "MmServerStatusTxt", "Checking dedicated server status...", 12, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -77f), new Vector2(560f, 22f));
+            _mmServerStatusText.characterSpacing = 0.4f;
 
             // Tab 1: Ranked Leaderboard
             _leaderboardSection = CreateContainer("LeaderboardSection", card.transform, Vector2.zero, Vector2.one);
-            var lbBox = CreatePanel("LeaderboardBox", _leaderboardSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560f, 204f), new Vector2(0f, 16f), Palette.ShadowSlate);
-            AddStyledBorder(lbBox, Palette.UiWoodBorder);
-            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH to load top Ranked kingdoms.", 14, Palette.UiParchment, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(532f, 184f));
+            var lbBox = CreateShadedPanel("LeaderboardBox", _leaderboardSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(572f, 212f), new Vector2(0f, 16f), _glassSubPillSprite);
+            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH to load top Ranked kingdoms.", 14, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(532f, 184f));
+            _leaderboardBodyText.characterSpacing = 0.4f;
 
-            var lbRefreshBtn = CreateButton(_leaderboardSection.transform, "LbRefreshBtn", "REFRESH STANDINGS", new Vector2(0.5f, 0.5f), new Vector2(220f, 36f), Palette.UiParchment, Palette.UiTextDark, 14, () =>
+            var lbRefreshBtn = CreateGlassButton(_leaderboardSection.transform, "LbRefreshBtn", "REFRESH STANDINGS", new Vector2(0.5f, 0.5f), new Vector2(228f, 42f), _glassTileNormalSprite, Palette.AccentGold, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 RefreshLeaderboard();
             });
-            lbRefreshBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -108f);
+            lbRefreshBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -110f);
 
             // Tab 2: Private Room (Relay Host / Join by Code)
             _privateSection = CreateContainer("PrivateRoomSection", card.transform, Vector2.zero, Vector2.one);
-            var hostBtn = CreateButton(_privateSection.transform, "PrivateCreateBtn", "CREATE ROOM CODE", new Vector2(0.5f, 0.5f), new Vector2(204f, 48f), Palette.TeamBlue, Palette.UiTextLight, 14, () =>
+            var hostBtn = CreateGlassButton(_privateSection.transform, "PrivateCreateBtn", "CREATE ROOM CODE", new Vector2(0.5f, 0.5f), new Vector2(208f, 50f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 if (_pvpCodeText != null) _pvpCodeText.text = "CREATING...";
                 if (_pvpStatusText != null)
                 {
-                    _pvpStatusText.color = Palette.UiParchment;
+                    _pvpStatusText.color = Palette.UiTextLight;
                     _pvpStatusText.text = "Signing in and allocating Relay room...";
                 }
                 PvPSessionManager.Instance?.StartHostRelayFromUI();
             });
             hostBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-180f, 70f);
 
-            var codeBg = CreatePanel("CodeBox", _privateSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(206f, 48f), new Vector2(36f, 70f), Palette.ShadowSlate);
-            AddStyledBorder(codeBg, Palette.UiWoodBorder);
+            var codeBg = CreateShadedPanel("CodeBox", _privateSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), new Vector2(36f, 70f), _glassSubPillSprite);
             _pvpCodeText = CreateText(codeBg.transform, "RoomCode", "---", 22, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(190f, 40f));
 
-            var copyBtn = CreateButton(_privateSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(96f, 48f), Palette.UiParchment, Palette.UiTextDark, 15, () =>
+            var copyBtn = CreateGlassButton(_privateSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(102f, 50f), _glassTileNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 string code = PvPSessionManager.Instance != null ? PvPSessionManager.Instance.CurrentJoinCode : "";
@@ -574,9 +625,9 @@ namespace SunnySettlers.UI
             });
             copyBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(196f, 70f);
 
-            _pvpJoinInput = CreateInputField(_privateSection.transform, "JoinCodeInput", new Vector2(-72f, -4f), new Vector2(280f, 48f), "ENTER ROOM CODE", 20, 10, TMP_InputField.CharacterValidation.Alphanumeric);
+            _pvpJoinInput = CreateInputField(_privateSection.transform, "JoinCodeInput", new Vector2(-72f, -4f), new Vector2(284f, 50f), "ENTER ROOM CODE", 18, 10, TMP_InputField.CharacterValidation.Alphanumeric);
 
-            var joinGoBtn = CreateButton(_privateSection.transform, "ConfirmJoinBtn", "JOIN CODE", new Vector2(0.5f, 0.5f), new Vector2(140f, 48f), Palette.ValidMint, Palette.UiTextLight, 16, () =>
+            var joinGoBtn = CreateGlassButton(_privateSection.transform, "ConfirmJoinBtn", "JOIN CODE", new Vector2(0.5f, 0.5f), new Vector2(146f, 50f), _glassHeroGoldSprite, Palette.UiTextDark, 15, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 if (_pvpJoinInput != null)
@@ -586,9 +637,10 @@ namespace SunnySettlers.UI
             });
             joinGoBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(154f, -4f);
 
-            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Ready.", 14, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -120f), new Vector2(580f, 48f));
+            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Ready.", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -124f), new Vector2(580f, 44f));
+            _pvpStatusText.characterSpacing = 0.4f;
 
-            var cancelBtn = CreateButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(220f, 42f), Palette.RoofTerracotta, Palette.UiTextLight, 15, () =>
+            var cancelBtn = CreateGlassButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(228f, 46f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 MatchmakingClient.Instance?.CancelQueueSilently();
@@ -610,18 +662,19 @@ namespace SunnySettlers.UI
             int charLimit,
             TMP_InputField.CharacterValidation validation)
         {
-            var inputBg = CreatePanel(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), size, pos, Palette.UiParchment);
-            AddStyledBorder(inputBg, Palette.UiTextDark);
+            var inputBg = CreateShadedPanel(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), size, pos, _glassSubPillSprite);
 
             var textArea = CreateContainer("TextArea", inputBg.transform, Vector2.zero, Vector2.one);
             var taRect = textArea.GetComponent<RectTransform>();
-            taRect.offsetMin = new Vector2(10f, 4f);
-            taRect.offsetMax = new Vector2(-10f, -4f);
+            taRect.offsetMin = new Vector2(12f, 6f);
+            taRect.offsetMax = new Vector2(-12f, -6f);
             textArea.AddComponent<RectMask2D>();
 
-            Vector2 textSize = size - new Vector2(20f, 8f);
-            var placeholder = CreateText(textArea.transform, "Placeholder", placeholderStr, Mathf.Max(11, fontSize - 2), new Color(0.45f, 0.40f, 0.34f, 0.85f), TextAlignmentOptions.Center, Vector2.zero, textSize);
-            var inputText = CreateText(textArea.transform, "Text", "", fontSize, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, textSize);
+            Vector2 textSize = size - new Vector2(24f, 12f);
+            var placeholder = CreateText(textArea.transform, "Placeholder", placeholderStr, Mathf.Max(11, fontSize - 2), Palette.UiGlassTextMuted, TextAlignmentOptions.Center, Vector2.zero, textSize);
+            placeholder.characterSpacing = 0.5f;
+            var inputText = CreateText(textArea.transform, "Text", "", fontSize, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, textSize);
+            inputText.characterSpacing = 0.5f;
 
             var field = inputBg.AddComponent<TMP_InputField>();
             field.textViewport = taRect;
@@ -711,11 +764,17 @@ namespace SunnySettlers.UI
             }
         }
 
-        private static void UpdateTabButtonVisual(Button btn, bool active)
+        private void UpdateTabButtonVisual(Button btn, bool active)
         {
             if (btn == null) return;
             var img = btn.GetComponent<Image>();
-            if (img != null) img.color = active ? Palette.AccentGold : Palette.TimberLight;
+            if (img != null)
+            {
+                img.sprite = active ? _glassTabActiveSprite : _glassTabInactiveSprite;
+                img.color = Color.white;
+            }
+            var lbl = btn.GetComponentInChildren<TextMeshProUGUI>();
+            if (lbl != null) lbl.color = active ? Palette.UiTextDark : Palette.UiGlassTextMuted;
         }
 
         private void SaveMatchmakingSettingsFromUI()
@@ -942,17 +1001,14 @@ namespace SunnySettlers.UI
             public void OnPointerExit(PointerEventData eventData) => OnExit?.Invoke();
         }
 
-        private GameObject CreateGlassPanel(
+        private GameObject CreateShadedPanel(
             string name,
             Transform parent,
             Vector2 minA,
             Vector2 maxA,
             Vector2 size,
             Vector2 pos,
-            Color bgCol,
-            Color borderCol,
-            bool isPill,
-            out Image borderImg)
+            Sprite sprite)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -962,36 +1018,21 @@ namespace SunnySettlers.UI
             rect.anchorMax = maxA;
             rect.sizeDelta = size;
             rect.anchoredPosition = pos;
-            var bg = go.AddComponent<Image>();
-            bg.sprite = isPill ? _pillSprite : _panelSprite;
-            bg.type = Image.Type.Sliced;
-            bg.color = bgCol;
-
-            var borderObj = new GameObject("Border");
-            borderObj.transform.SetParent(go.transform, false);
-            borderObj.layer = gameObject.layer;
-            var bRect = borderObj.AddComponent<RectTransform>();
-            bRect.anchorMin = Vector2.zero;
-            bRect.anchorMax = Vector2.one;
-            bRect.sizeDelta = Vector2.zero;
-            bRect.anchoredPosition = Vector2.zero;
-            borderImg = borderObj.AddComponent<Image>();
-            borderImg.sprite = isPill ? _pillOutlineSprite : _panelOutlineSprite;
-            borderImg.type = Image.Type.Sliced;
-            borderImg.color = borderCol;
-            borderImg.raycastTarget = false;
+            var img = go.AddComponent<Image>();
+            img.sprite = sprite;
+            img.type = Image.Type.Sliced;
+            img.color = Color.white;
             return go;
         }
 
-        private GameObject CreateCircleGlassButton(
+        private GameObject CreateShadedCircleButton(
             string name,
             Transform parent,
             Vector2 minA,
             Vector2 maxA,
             Vector2 pos,
-            float diameter,
+            float size,
             out Image bgImg,
-            out Image borderImg,
             UnityEngine.Events.UnityAction onClick)
         {
             var go = new GameObject(name);
@@ -1000,28 +1041,34 @@ namespace SunnySettlers.UI
             var rect = go.AddComponent<RectTransform>();
             rect.anchorMin = minA;
             rect.anchorMax = maxA;
-            rect.sizeDelta = new Vector2(diameter, diameter);
+            rect.sizeDelta = new Vector2(size, size);
             rect.anchoredPosition = pos;
-
             bgImg = go.AddComponent<Image>();
-            bgImg.sprite = _circleSprite;
-            bgImg.color = Palette.UiGlassBg;
-
-            var bGo = new GameObject("Border");
-            bGo.transform.SetParent(go.transform, false);
-            bGo.layer = gameObject.layer;
-            var bRect = bGo.AddComponent<RectTransform>();
-            bRect.anchorMin = Vector2.zero;
-            bRect.anchorMax = Vector2.one;
-            bRect.sizeDelta = Vector2.zero;
-            borderImg = bGo.AddComponent<Image>();
-            borderImg.sprite = _circleOutlineSprite;
-            borderImg.color = Palette.UiGlassBorder;
-            borderImg.raycastTarget = false;
-
+            bgImg.sprite = _glassCircleNormalSprite;
+            bgImg.color = Color.white;
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = bgImg;
             btn.onClick.AddListener(onClick);
+            return go;
+        }
+
+        private GameObject CreateGlassButton(
+            Transform parent,
+            string name,
+            string label,
+            Vector2 anchor,
+            Vector2 size,
+            Sprite bgSprite,
+            Color txtCol,
+            int fontSize,
+            UnityEngine.Events.UnityAction onClick)
+        {
+            var go = CreateShadedPanel(name, parent, anchor, anchor, size, Vector2.zero, bgSprite);
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = go.GetComponent<Image>();
+            btn.onClick.AddListener(onClick);
+            var txt = CreateText(go.transform, "Label", label, fontSize, txtCol, TextAlignmentOptions.Center, Vector2.zero, size - new Vector2(18f, 10f));
+            txt.characterSpacing = 1.0f;
             return go;
         }
 
@@ -1029,55 +1076,55 @@ namespace SunnySettlers.UI
         {
             _hudPanel = CreateContainer("PlayingHUD", transform, Vector2.zero, Vector2.one);
 
-            // 1. Top-Left Minimal Resource & Population Pill
-            var topBar = CreateGlassPanel("TopResourceBar", _hudPanel.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(404f, 46f), new Vector2(214f, -32f), Palette.UiGlassBg, Palette.UiGlassBorder, true, out _);
+            // 1. Top-Left Minimal Shaded Glass Resource & Population Pill
+            var topBar = CreateShadedPanel("TopResourceBar", _hudPanel.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(448f, 60f), new Vector2(236f, -34f), _glassPillSprite);
             topBar.GetComponent<Image>().raycastTarget = false;
 
-            CreateGlassResourceChip(topBar.transform, "WoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Wood), -154f, Palette.TimberLight, out _woodText, out _woodFillBar);
-            CreateGlassResourceChip(topBar.transform, "StoneChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Stone), -76f, Palette.StoneLight, out _stoneText, out _stoneFillBar);
+            CreateGlassResourceChip(topBar.transform, "WoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Wood), -162f, Palette.TimberLight, out _woodText, out _woodFillBar);
+            CreateGlassResourceChip(topBar.transform, "StoneChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Stone), -80f, Palette.StoneLight, out _stoneText, out _stoneFillBar);
             CreateGlassResourceChip(topBar.transform, "FoodChip", ToyIconGenerator.CreateResourceIcon(ResourceType.Food), 2f, Palette.WheatGold, out _foodText, out _foodFillBar);
 
             var topDiv = new GameObject("Divider");
             topDiv.transform.SetParent(topBar.transform, false);
             topDiv.layer = gameObject.layer;
             var divRect = topDiv.AddComponent<RectTransform>();
-            divRect.anchoredPosition = new Vector2(52f, 0f);
+            divRect.anchoredPosition = new Vector2(54f, 0f);
             divRect.sizeDelta = new Vector2(1.5f, 24f);
             var divImg = topDiv.AddComponent<Image>();
             divImg.color = Palette.UiGlassBorderMuted;
             divImg.raycastTarget = false;
 
             // Army shield + value + Fed indicator dot
-            CreateHudMiniIcon(topBar.transform, "ArmyIcon", ToyIconGenerator.CreateArmyShieldIcon(), new Vector2(74f, 0f), 20f);
-            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "2/8", 13, Palette.GetFactionColor(LocalFaction, true), TextAlignmentOptions.Left, new Vector2(107f, 0f), new Vector2(42f, 24f));
+            CreateHudMiniIcon(topBar.transform, "ArmyIcon", ToyIconGenerator.CreateArmyShieldIcon(), new Vector2(78f, 0f), 22f);
+            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "2/8", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(114f, 0f), new Vector2(44f, 24f));
             _soldiersText.characterSpacing = 0.5f;
 
             var fedGo = new GameObject("ArmyFedDot");
             fedGo.transform.SetParent(topBar.transform, false);
             fedGo.layer = gameObject.layer;
             var fedRect = fedGo.AddComponent<RectTransform>();
-            fedRect.anchoredPosition = new Vector2(130f, 0f);
+            fedRect.anchoredPosition = new Vector2(138f, 0f);
             fedRect.sizeDelta = new Vector2(8f, 8f);
             _armyFedDot = fedGo.AddComponent<Image>();
-            _armyFedDot.sprite = _circleSprite;
+            _armyFedDot.sprite = ToyIconGenerator.CreateCircleSprite(32);
             _armyFedDot.color = Palette.ValidMint;
             _armyFedDot.raycastTarget = false;
 
             // Villagers / Folk
-            CreateHudMiniIcon(topBar.transform, "FolkIcon", ToyIconGenerator.CreateFolkIcon(), new Vector2(154f, 0f), 19f);
-            _villagersText = CreateText(topBar.transform, "VillagersCount", "5", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(180f, 0f), new Vector2(30f, 24f));
+            CreateHudMiniIcon(topBar.transform, "FolkIcon", ToyIconGenerator.CreateFolkIcon(), new Vector2(164f, 0f), 22f);
+            _villagersText = CreateText(topBar.transform, "VillagersCount", "5", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(191f, 0f), new Vector2(30f, 24f));
             _villagersText.characterSpacing = 0.5f;
 
             // 2. Top-Center Minimal Territory Crest Pill
-            var crest = CreateGlassPanel("TerritoryCrest", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(244f, 40f), new Vector2(0f, -28f), Palette.UiGlassBg, Palette.UiGlassBorder, true, out _);
+            var crest = CreateShadedPanel("TerritoryCrest", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(268f, 54f), new Vector2(0f, -31f), _glassPillSprite);
             crest.GetComponent<Image>().raycastTarget = false;
 
-            _blueZoneCountText = CreateText(crest.transform, "BlueZoneCount", "1", 17, Palette.TeamBlueLight, TextAlignmentOptions.Center, new Vector2(-94f, 0f), new Vector2(36f, 28f));
+            _blueZoneCountText = CreateText(crest.transform, "BlueZoneCount", "1", 18, Palette.TeamBlueLight, TextAlignmentOptions.Center, new Vector2(-96f, 0f), new Vector2(36f, 28f));
             _blueZoneCountText.characterSpacing = 0f;
-            _redZoneCountText = CreateText(crest.transform, "RedZoneCount", "1", 17, Palette.TeamRedLight, TextAlignmentOptions.Center, new Vector2(94f, 0f), new Vector2(36f, 28f));
+            _redZoneCountText = CreateText(crest.transform, "RedZoneCount", "1", 18, Palette.TeamRedLight, TextAlignmentOptions.Center, new Vector2(96f, 0f), new Vector2(36f, 28f));
             _redZoneCountText.characterSpacing = 0f;
 
-            var terrBg = CreatePanel("TerritoryBarBg", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(140f, 10f), Vector2.zero, Palette.ShadowSlate);
+            var terrBg = CreatePanel("TerritoryBarBg", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(146f, 10f), Vector2.zero, new Color(0.10f, 0.14f, 0.20f, 0.95f));
             terrBg.GetComponent<Image>().raycastTarget = false;
             var blueFillObj = CreatePanel("BlueTerrFill", terrBg.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Palette.TeamBlue);
             _blueTerritoryFill = blueFillObj.GetComponent<Image>();
@@ -1102,13 +1149,13 @@ namespace SunnySettlers.UI
             ctImg.color = Palette.UiTextLight;
             ctImg.raycastTarget = false;
 
-            var enemySub = CreateGlassPanel("EnemyArmyPill", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(128f, 22f), new Vector2(0f, -31f), Palette.UiGlassSubBg, Palette.UiGlassBorderMuted, true, out _);
+            var enemySub = CreateShadedPanel("EnemyArmyPill", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(138f, 30f), new Vector2(0f, -33f), _glassSubPillSprite);
             enemySub.GetComponent<Image>().raycastTarget = false;
             _territoryText = CreateText(enemySub.transform, "TerritoryLabel", "Red Army: 2", 11, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(120f, 20f));
             _territoryText.characterSpacing = 0.5f;
 
-            // 3. Top-Right Circular Icon Controls
-            var speedGo = CreateCircleGlassButton("SpeedButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-126f, -32f), 40f, out _speedBtnBg, out _speedBtnBorder, () =>
+            // 3. Top-Right Circular Shaded Glass Controls
+            var speedGo = CreateShadedCircleButton("SpeedButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-138f, -34f), 54f, out _speedBtnBg, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ToggleSpeed();
@@ -1117,7 +1164,7 @@ namespace SunnySettlers.UI
             _speedBtnLabel = CreateText(speedGo.transform, "Label", "1x", 14, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(36f, 28f));
             _speedBtnLabel.characterSpacing = 0f;
 
-            var pauseGo = CreateCircleGlassButton("PauseButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-78f, -32f), 40f, out _, out _, () =>
+            var pauseGo = CreateShadedCircleButton("PauseButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-86f, -34f), 54f, out _, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.TogglePause();
@@ -1126,7 +1173,7 @@ namespace SunnySettlers.UI
             pauseIconGo.transform.SetParent(pauseGo.transform, false);
             pauseIconGo.layer = gameObject.layer;
             var piRect = pauseIconGo.AddComponent<RectTransform>();
-            piRect.sizeDelta = new Vector2(18f, 18f);
+            piRect.sizeDelta = new Vector2(17f, 17f);
             _pauseBtnIcon = pauseIconGo.AddComponent<Image>();
             _pauseBtnIcon.sprite = ToyIconGenerator.CreatePauseIcon();
             _pauseBtnIcon.color = Palette.UiTextLight;
@@ -1137,32 +1184,32 @@ namespace SunnySettlers.UI
 
             if (!IsWebGlRuntime())
             {
-                var fsGo = CreateCircleGlassButton("FullscreenButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -32f), 40f, out _, out _, () =>
+                var fsGo = CreateShadedCircleButton("FullscreenButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-34f, -34f), 54f, out _, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     Screen.fullScreen = !Screen.fullScreen;
                 });
-                CreateHudMiniIcon(fsGo.transform, "Icon", ToyIconGenerator.CreateFullscreenIcon(), Vector2.zero, 18f);
+                CreateHudMiniIcon(fsGo.transform, "Icon", ToyIconGenerator.CreateFullscreenIcon(), Vector2.zero, 21f);
             }
 
             // Contextual Placement Banner (floats cleanly above build tabs)
-            _placementBannerObj = CreateGlassPanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(560f, 34f), new Vector2(0f, 148f), Palette.UiGlassBg, Palette.UiGlassBorder, true, out _placementBannerBorder);
+            _placementBannerObj = CreateShadedPanel("PlacementBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(580f, 44f), new Vector2(0f, 170f), _glassPillSprite);
             _placementBannerObj.GetComponent<Image>().raycastTarget = false;
-            _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 13, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(536f, 28f));
+            _placementBannerText = CreateText(_placementBannerObj.transform, "BannerTxt", "", 13, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(540f, 26f));
             _placementBannerText.characterSpacing = 0.5f;
             _placementBannerObj.SetActive(false);
 
-            // Subtle non-blocking connection interruption notice when online client misses server snapshots
-            _netStallBannerObj = CreateGlassPanel("NetStallBanner", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(460f, 32f), new Vector2(0f, -86f), Palette.UiGlassBg, Palette.AlertCoral, true, out _);
+            // Subtle non-blocking connection interruption notice
+            _netStallBannerObj = CreateShadedPanel("NetStallBanner", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(470f, 42f), new Vector2(0f, -88f), _glassDemolishNormalSprite);
             _netStallBannerObj.GetComponent<Image>().raycastTarget = false;
-            _netStallBannerText = CreateText(_netStallBannerObj.transform, "NetStallTxt", "Connection interrupted - waiting for server...", 12, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(440f, 26f));
+            _netStallBannerText = CreateText(_netStallBannerObj.transform, "NetStallTxt", "Connection interrupted - waiting for server...", 12, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(440f, 24f));
             _netStallBannerText.characterSpacing = 0.4f;
             _netStallBannerObj.SetActive(false);
 
             // 4. Compact Bottom-Center 2-Tab Build Drawer
-            var econTab = CreateGlassPanel("Tab_Economy", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(124f, 28f), new Vector2(-78f, 114f), Palette.UiGlassTabActive, Palette.UiGlassBorderBright, true, out _econTabBorder);
+            var econTab = CreateShadedPanel("Tab_Economy", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(138f, 38f), new Vector2(-82f, 118f), _glassTabActiveSprite);
             _econTabBg = econTab.GetComponent<Image>();
-            _econTabLabel = CreateText(econTab.transform, "Label", "ECONOMY", 11, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, new Vector2(116f, 22f));
+            _econTabLabel = CreateText(econTab.transform, "Label", "ECONOMY", 11, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, new Vector2(118f, 22f));
             _econTabLabel.characterSpacing = 0.8f;
             econTab.AddComponent<Button>().onClick.AddListener(() =>
             {
@@ -1170,9 +1217,9 @@ namespace SunnySettlers.UI
                 SelectBuildTab(0);
             });
 
-            var milTab = CreateGlassPanel("Tab_Military", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(182f, 28f), new Vector2(82f, 114f), Palette.UiGlassTabInactive, Palette.UiGlassBorderMuted, true, out _milTabBorder);
+            var milTab = CreateShadedPanel("Tab_Military", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(202f, 38f), new Vector2(88f, 118f), _glassTabInactiveSprite);
             _milTabBg = milTab.GetComponent<Image>();
-            _milTabLabel = CreateText(milTab.transform, "Label", "MILITARY & DEFENSE", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, Vector2.zero, new Vector2(174f, 22f));
+            _milTabLabel = CreateText(milTab.transform, "Label", "MILITARY & DEFENSE", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, Vector2.zero, new Vector2(180f, 22f));
             _milTabLabel.characterSpacing = 0.8f;
             milTab.AddComponent<Button>().onClick.AddListener(() =>
             {
@@ -1180,7 +1227,7 @@ namespace SunnySettlers.UI
                 SelectBuildTab(1);
             });
 
-            _buildDockObj = CreateGlassPanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(546f, 86f), new Vector2(0f, 56f), Palette.UiGlassBg, Palette.UiGlassBorder, false, out _);
+            _buildDockObj = CreateShadedPanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(600f, 106f), new Vector2(0f, 56f), _glassPanelSprite);
 
             var econRow = CreateContainer("EconomyTabRow", _buildDockObj.transform, Vector2.zero, Vector2.one);
             _econTabRowRect = econRow.GetComponent<RectTransform>();
@@ -1202,57 +1249,69 @@ namespace SunnySettlers.UI
                 bool isMil = IsMilitaryBuilding(bType);
                 if (isMil)
                 {
-                    float x = -173f + milSlot * 82f;
+                    float x = -182f + milSlot * 86f;
                     milSlot++;
                     CreateGlassBuildingCard(milRow.transform, bType, spec, x, woodMini, stoneMini);
                 }
                 else
                 {
-                    float x = -214f + econSlot * 82f;
+                    float x = -224f + econSlot * 86f;
                     econSlot++;
                     CreateGlassBuildingCard(econRow.transform, bType, spec, x, woodMini, stoneMini);
                 }
             }
-            CreateFenceCard(milRow.transform, -173f + milSlot * 82f, woodMini);
+            CreateFenceCard(milRow.transform, -182f + milSlot * 86f, woodMini);
 
             var dockDiv = new GameObject("DockDivider");
             dockDiv.transform.SetParent(_buildDockObj.transform, false);
             dockDiv.layer = gameObject.layer;
             var ddRect = dockDiv.AddComponent<RectTransform>();
-            ddRect.anchoredPosition = new Vector2(166f, 0f);
-            ddRect.sizeDelta = new Vector2(1.5f, 56f);
+            ddRect.anchoredPosition = new Vector2(170f, 0f);
+            ddRect.sizeDelta = new Vector2(1.5f, 58f);
             var ddImg = dockDiv.AddComponent<Image>();
             ddImg.color = Palette.UiGlassBorderMuted;
             ddImg.raycastTarget = false;
 
-            CreateRemoveCard(_buildDockObj.transform, 216f);
+            CreateRemoveCard(_buildDockObj.transform, 226f);
             SelectBuildTab(0);
 
-            // Floating Card Hover Popover (appears cleanly above hovered tile)
-            _cardHoverObj = CreateGlassPanel("CardHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(276f, 74f), new Vector2(0f, 172f), Palette.UiGlassBg, Palette.UiGlassBorderBright, false, out _cardHoverBorder);
+            // Floating Card Hover Popover + Speech-Bubble Caret (anchors cleanly above tabs over hovered tile)
+            _cardHoverObj = CreateShadedPanel("CardHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(328f, 92f), new Vector2(0f, 198f), _glassPanelSprite);
             _cardHoverObj.GetComponent<Image>().raycastTarget = false;
             _cardHoverRect = _cardHoverObj.GetComponent<RectTransform>();
-            _cardHoverTitle = CreateText(_cardHoverObj.transform, "CardHoverTitle", "", 13, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(0f, 20f), new Vector2(250f, 22f));
+            _cardHoverTitle = CreateText(_cardHoverObj.transform, "CardHoverTitle", "", 13, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(0f, 21f), new Vector2(290f, 22f));
             _cardHoverTitle.characterSpacing = 0.8f;
-            _cardHoverCost = CreateText(_cardHoverObj.transform, "CardHoverCost", "", 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(0f, 0f), new Vector2(250f, 20f));
+            _cardHoverCost = CreateText(_cardHoverObj.transform, "CardHoverCost", "", 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(0f, 0f), new Vector2(290f, 20f));
             _cardHoverCost.characterSpacing = 0.3f;
-            _cardHoverDesc = CreateText(_cardHoverObj.transform, "CardHoverDesc", "", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(0f, -19f), new Vector2(250f, 20f));
+            _cardHoverDesc = CreateText(_cardHoverObj.transform, "CardHoverDesc", "", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(0f, -20f), new Vector2(290f, 20f));
             _cardHoverDesc.characterSpacing = 0.2f;
+
+            var caretGo = new GameObject("Caret");
+            caretGo.transform.SetParent(_cardHoverObj.transform, false);
+            caretGo.layer = gameObject.layer;
+            _cardHoverCaretRect = caretGo.AddComponent<RectTransform>();
+            _cardHoverCaretRect.anchoredPosition = new Vector2(0f, -49f);
+            _cardHoverCaretRect.sizeDelta = new Vector2(22f, 13f);
+            var caretImg = caretGo.AddComponent<Image>();
+            caretImg.sprite = _tooltipCaretSprite;
+            caretImg.raycastTarget = false;
             _cardHoverObj.SetActive(false);
 
-            // Sleek Right-Side Event Toast Feed (below top-right circular buttons)
-            var toastObj = CreateGlassPanel("EventToast", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(356f, 44f), new Vector2(-194f, -84f), Palette.UiGlassBg, Palette.UiGlassBorderBright, true, out _toastBorderImg);
+            // Sleek Right-Side Event Toast Feed
+            var toastObj = CreateShadedPanel("EventToast", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(368f, 54f), new Vector2(-198f, -88f), _glassPillSprite);
             toastObj.GetComponent<Image>().raycastTarget = false;
+            _toastBgImg = toastObj.GetComponent<Image>();
             _toastGroup = toastObj.AddComponent<CanvasGroup>();
             _toastGroup.alpha = 0f;
             _toastGroup.blocksRaycasts = false;
             _toastGroup.interactable = false;
-            _toastText = CreateText(toastObj.transform, "ToastTxt", "", 12, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(332f, 36f));
+            _toastText = CreateText(toastObj.transform, "ToastTxt", "", 12, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(334f, 34f));
             _toastText.characterSpacing = 0.4f;
 
             // Cursor-following World Hover Inspector Tooltip
-            _hoverTooltipObj = CreateGlassPanel("WorldHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(368f, 58f), Vector2.zero, Palette.UiGlassBg, Palette.UiGlassBorderBright, false, out _hoverBorderImg);
+            _hoverTooltipObj = CreateShadedPanel("WorldHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(378f, 70f), Vector2.zero, _glassPanelSprite);
             _hoverTooltipObj.GetComponent<Image>().raycastTarget = false;
+            _hoverBgImg = _hoverTooltipObj.GetComponent<Image>();
             _hoverTooltipRect = _hoverTooltipObj.GetComponent<RectTransform>();
             _hoverTitleText = CreateText(_hoverTooltipObj.transform, "HoverTitle", "", 13, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(0f, 12f), new Vector2(342f, 22f));
             _hoverTitleText.characterSpacing = 0.6f;
@@ -1285,12 +1344,10 @@ namespace SunnySettlers.UI
             }
             if (_milTabRowRect != null) _milTabRowRect.localScale = econ ? Vector3.zero : Vector3.one;
 
-            if (_econTabBg != null) _econTabBg.color = econ ? Palette.UiGlassTabActive : Palette.UiGlassTabInactive;
-            if (_econTabBorder != null) _econTabBorder.color = econ ? Palette.UiGlassBorderBright : Palette.UiGlassBorderMuted;
+            if (_econTabBg != null) _econTabBg.sprite = econ ? _glassTabActiveSprite : _glassTabInactiveSprite;
             if (_econTabLabel != null) _econTabLabel.color = econ ? Palette.UiTextDark : Palette.UiGlassTextMuted;
 
-            if (_milTabBg != null) _milTabBg.color = econ ? Palette.UiGlassTabInactive : Palette.UiGlassTabActive;
-            if (_milTabBorder != null) _milTabBorder.color = econ ? Palette.UiGlassBorderMuted : Palette.UiGlassBorderBright;
+            if (_milTabBg != null) _milTabBg.sprite = econ ? _glassTabInactiveSprite : _glassTabActiveSprite;
             if (_milTabLabel != null) _milTabLabel.color = econ ? Palette.UiGlassTextMuted : Palette.UiTextDark;
 
             _hoveredCardKey = null;
@@ -1307,6 +1364,7 @@ namespace SunnySettlers.UI
             r.sizeDelta = new Vector2(size, size);
             var img = iconObj.AddComponent<Image>();
             img.sprite = icon;
+            img.preserveAspect = true;
             img.color = Palette.PureWhitePreserve;
             img.raycastTarget = false;
         }
@@ -1325,21 +1383,23 @@ namespace SunnySettlers.UI
             holder.layer = gameObject.layer;
             var hRect = holder.AddComponent<RectTransform>();
             hRect.anchoredPosition = new Vector2(xPos, 0f);
-            hRect.sizeDelta = new Vector2(74f, 38f);
+            hRect.sizeDelta = new Vector2(78f, 38f);
 
-            CreateHudMiniIcon(holder.transform, "Icon", icon, new Vector2(-23f, 3f), 22f);
+            CreateHudMiniIcon(holder.transform, "Icon", icon, new Vector2(-24f, 3f), 25f);
 
-            valueText = CreateText(holder.transform, "Val", "0/25", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(14f, 4f), new Vector2(46f, 22f));
+            valueText = CreateText(holder.transform, "Val", "0/25", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(15f, 4f), new Vector2(48f, 22f));
             valueText.characterSpacing = 0f;
 
             var track = new GameObject("FillTrack");
             track.transform.SetParent(holder.transform, false);
             track.layer = gameObject.layer;
             var tRect = track.AddComponent<RectTransform>();
-            tRect.anchoredPosition = new Vector2(0f, -13f);
-            tRect.sizeDelta = new Vector2(62f, 3f);
+            tRect.anchoredPosition = new Vector2(1f, -13f);
+            tRect.sizeDelta = new Vector2(62f, 3.5f);
             var tImg = track.AddComponent<Image>();
-            tImg.color = new Color(0.20f, 0.25f, 0.33f, 0.9f);
+            tImg.sprite = _panelSprite;
+            tImg.type = Image.Type.Sliced;
+            tImg.color = new Color(0.20f, 0.25f, 0.34f, 0.92f);
             tImg.raycastTarget = false;
 
             var fill = new GameObject("Fill");
@@ -1360,13 +1420,13 @@ namespace SunnySettlers.UI
 
         private void CreateGlassBuildingCard(Transform parent, BuildingType bType, BuildingSpec spec, float xOffset, Sprite woodMini, Sprite stoneMini)
         {
-            var cardObj = CreateGlassPanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(74f, 72f), new Vector2(xOffset, 0f), Palette.UiGlassTileBg, Palette.UiGlassBorder, false, out Image borderImg);
-            _cardBackgrounds[bType] = cardObj.GetComponent<Image>();
-            _cardBorders[bType] = borderImg;
+            var cardObj = CreateShadedPanel($"Card_{bType}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(88f, 84f), new Vector2(xOffset, 0f), _glassTileNormalSprite);
+            Image bg = cardObj.GetComponent<Image>();
+            _cardBackgrounds[bType] = bg;
             _cardXOffsets[bType] = xOffset;
 
             var btn = cardObj.AddComponent<Button>();
-            btn.targetGraphic = _cardBackgrounds[bType];
+            btn.targetGraphic = bg;
             btn.onClick.AddListener(() =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
@@ -1382,13 +1442,11 @@ namespace SunnySettlers.UI
             hover.OnEnter = () => _hoveredCardKey = key;
             hover.OnExit = () => { if (_hoveredCardKey == key) _hoveredCardKey = null; };
 
-            // Top-left hotkey pill
-            var hkPill = CreateGlassPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(18f, 16f), new Vector2(-24f, 24f), Palette.UiGlassSubBg, Palette.UiGlassBorderMuted, false, out _);
+            var hkPill = CreateShadedPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(24f, 22f), new Vector2(-24f, 24f), _glassSubPillSprite);
             hkPill.GetComponent<Image>().raycastTarget = false;
             var hkTxt = CreateText(hkPill.transform, "Txt", spec.Hotkey.ToString(), 10, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(16f, 16f));
             hkTxt.characterSpacing = 0f;
 
-            // Top-right cap label
             var capTmp = CreateText(cardObj.transform, "Cap", "0/1", 10, Palette.UiGlassTextMuted, TextAlignmentOptions.Right, new Vector2(16f, 24f), new Vector2(32f, 16f));
             capTmp.characterSpacing = 0f;
             _cardCapLabels[bType] = capTmp;
@@ -1401,26 +1459,24 @@ namespace SunnySettlers.UI
                 _lastCardStoneOk[cardIdx] = true;
             }
 
-            // Center icon
-            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateBuildingIcon(bType), new Vector2(0f, 3f), 38f);
+            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateBuildingIcon(bType), new Vector2(0f, 3f), 42f);
 
-            // Bottom visual cost row (mini resource icons + numbers)
             if (spec.StoneCost > 0)
             {
-                CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-24f, -25f), 11f);
+                CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-24f, -25f), 12f);
                 var wTmp = CreateText(cardObj.transform, "WoodCost", spec.WoodCost.ToString(), 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(-9f, -25f), new Vector2(16f, 16f));
                 wTmp.characterSpacing = 0f;
                 _cardWoodLabels[bType] = wTmp;
 
-                CreateHudMiniIcon(cardObj.transform, "StoneIcon", stoneMini, new Vector2(9f, -25f), 11f);
+                CreateHudMiniIcon(cardObj.transform, "StoneIcon", stoneMini, new Vector2(9f, -25f), 12f);
                 var sTmp = CreateText(cardObj.transform, "StoneCost", spec.StoneCost.ToString(), 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(24f, -25f), new Vector2(16f, 16f));
                 sTmp.characterSpacing = 0f;
                 _cardStoneLabels[bType] = sTmp;
             }
             else
             {
-                CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-9f, -25f), 12f);
-                var wTmp = CreateText(cardObj.transform, "WoodCost", spec.WoodCost.ToString(), 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(7f, -25f), new Vector2(18f, 16f));
+                CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-9f, -25f), 13f);
+                var wTmp = CreateText(cardObj.transform, "WoodCost", spec.WoodCost.ToString(), 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(8f, -25f), new Vector2(18f, 16f));
                 wTmp.characterSpacing = 0f;
                 _cardWoodLabels[bType] = wTmp;
             }
@@ -1428,7 +1484,7 @@ namespace SunnySettlers.UI
 
         private void CreateFenceCard(Transform parent, float xOffset, Sprite woodMini)
         {
-            var cardObj = CreateGlassPanel("Card_Fence", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(74f, 72f), new Vector2(xOffset, 0f), Palette.UiGlassTileBg, Palette.UiGlassBorder, false, out _fenceCardBorder);
+            var cardObj = CreateShadedPanel("Card_Fence", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(88f, 84f), new Vector2(xOffset, 0f), _glassTileNormalSprite);
             _fenceCardBg = cardObj.GetComponent<Image>();
 
             var btn = cardObj.AddComponent<Button>();
@@ -1443,20 +1499,20 @@ namespace SunnySettlers.UI
             hover.OnEnter = () => _hoveredCardKey = "fence";
             hover.OnExit = () => { if (_hoveredCardKey == "fence") _hoveredCardKey = null; };
 
-            var hkPill = CreateGlassPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(18f, 16f), new Vector2(-24f, 24f), Palette.UiGlassSubBg, Palette.UiGlassBorderMuted, false, out _);
+            var hkPill = CreateShadedPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(24f, 22f), new Vector2(-24f, 24f), _glassSubPillSprite);
             hkPill.GetComponent<Image>().raycastTarget = false;
             _fenceTitleText = CreateText(hkPill.transform, "Title", "9", 10, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(16f, 16f));
             _fenceTitleText.characterSpacing = 0f;
 
-            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateFenceIcon(), new Vector2(0f, 3f), 38f);
-            CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-17f, -25f), 11f);
-            var costTmp = CreateText(cardObj.transform, "Cost", "8-18", 10, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(9f, -25f), new Vector2(36f, 16f));
+            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateFenceIcon(), new Vector2(0f, 3f), 42f);
+            CreateHudMiniIcon(cardObj.transform, "WoodIcon", woodMini, new Vector2(-17f, -25f), 12f);
+            var costTmp = CreateText(cardObj.transform, "Cost", "8-18", 10, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(10f, -25f), new Vector2(36f, 16f));
             costTmp.characterSpacing = 0f;
         }
 
         private void CreateRemoveCard(Transform parent, float xOffset)
         {
-            var cardObj = CreateGlassPanel("Card_Remove", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(74f, 72f), new Vector2(xOffset, 0f), Palette.UiGlassDemolishBg, Palette.UiGlassDemolishBorder, false, out _removeCardBorder);
+            var cardObj = CreateShadedPanel("Card_Remove", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(88f, 84f), new Vector2(xOffset, 0f), _glassDemolishNormalSprite);
             _removeCardBg = cardObj.GetComponent<Image>();
 
             var btn = cardObj.AddComponent<Button>();
@@ -1471,24 +1527,23 @@ namespace SunnySettlers.UI
             hover.OnEnter = () => _hoveredCardKey = "remove";
             hover.OnExit = () => { if (_hoveredCardKey == "remove") _hoveredCardKey = null; };
 
-            var hkPill = CreateGlassPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(18f, 16f), new Vector2(-24f, 24f), new Color(0.20f, 0.06f, 0.08f, 0.9f), Palette.UiGlassDemolishBorder, false, out _);
+            var hkPill = CreateShadedPanel("Hotkey", cardObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(24f, 22f), new Vector2(-24f, 24f), _glassDemolishNormalSprite);
             hkPill.GetComponent<Image>().raycastTarget = false;
             _removeTitleText = CreateText(hkPill.transform, "Title", "X", 10, Palette.TeamRedLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(16f, 16f));
             _removeTitleText.characterSpacing = 0f;
 
-            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateDemolishAxeIcon(), new Vector2(0f, -2f), 36f);
+            CreateHudMiniIcon(cardObj.transform, "Icon", ToyIconGenerator.CreateDemolishAxeIcon(), new Vector2(0f, -3f), 40f);
         }
 
         private void BuildHowToPlayOverlay()
         {
-            _howToPlayPanel = CreatePanel("HowToPlayOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.78f));
-            var card = CreatePanel("HowToPlayCard", _howToPlayPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(660f, 470f), Vector2.zero, Palette.UiWoodPanel);
-            AddStyledBorder(card, Palette.AccentGold);
+            _howToPlayPanel = CreatePanel("HowToPlayOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.76f));
+            var card = CreateShadedPanel("HowToPlayCard", _howToPlayPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(676f, 486f), Vector2.zero, _glassPanelSprite);
 
-            CreateText(card.transform, "HtpTitle", "HOW TO PLAY", 28, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 196f), new Vector2(580f, 42f));
+            var htpTitle = CreateText(card.transform, "HtpTitle", "HOW TO PLAY", 26, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 198f), new Vector2(580f, 42f));
+            htpTitle.characterSpacing = 1.6f;
 
-            var bodyBox = CreatePanel("HtpBodyBox", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(600f, 306f), new Vector2(0f, 8f), Palette.ShadowSlate);
-            AddStyledBorder(bodyBox, Palette.UiWoodBorder);
+            var bodyBox = CreateShadedPanel("HtpBodyBox", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(608f, 312f), new Vector2(0f, 8f), _glassSubPillSprite);
 
             string rules =
                 "GOAL: Expand territory with Watchtowers and siege the enemy Castle!\n\n" +
@@ -1501,9 +1556,10 @@ namespace SunnySettlers.UI
                 "• [X] Remove refunds 50% Wood / 100% Stone on Houses & Towers\n\n" +
                 "CONTROLS: WASD/Arrows pan camera · Scroll zoom · Right-click cancel";
 
-            CreateText(bodyBox.transform, "HtpBodyTxt", rules, 14, Palette.UiParchment, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(564f, 276f));
+            var bodyTmp = CreateText(bodyBox.transform, "HtpBodyTxt", rules, 14, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(564f, 276f));
+            bodyTmp.characterSpacing = 0.4f;
 
-            CreateButton(card.transform, "HtpCloseBtn", "GOT IT", new Vector2(0.5f, 0.5f), new Vector2(200f, 44f), Palette.ValidMint, Palette.UiTextLight, 16, () =>
+            CreateGlassButton(card.transform, "HtpCloseBtn", "GOT IT", new Vector2(0.5f, 0.5f), new Vector2(212f, 50f), _glassHeroGoldSprite, Palette.UiTextDark, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 _howToPlayPanel.SetActive(false);
@@ -1514,14 +1570,15 @@ namespace SunnySettlers.UI
 
         private void BuildDesktopPromoOverlay()
         {
-            _desktopPromoPanel = CreatePanel("DesktopPromoOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.78f));
-            var card = CreatePanel("DesktopPromoCard", _desktopPromoPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560f, 300f), Vector2.zero, Palette.UiWoodPanel);
-            AddStyledBorder(card, Palette.AccentGold);
+            _desktopPromoPanel = CreatePanel("DesktopPromoOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.76f));
+            var card = CreateShadedPanel("DesktopPromoCard", _desktopPromoPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(576f, 316f), Vector2.zero, _glassPanelSprite);
 
-            CreateText(card.transform, "PromoTitle", "ONLINE 1v1 ON DESKTOP", 24, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 100f), new Vector2(500f, 38f));
-            CreateText(card.transform, "PromoBody", "The browser version plays Solo vs AI and shows the live Ranked Leaderboard.\n\nDownload the free Windows or macOS build below on itch.io to play Ranked 1v1 Matchmaking, Public Matches, and Private Friend Rooms!", 15, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(500f, 128f));
+            var promoTitle = CreateText(card.transform, "PromoTitle", "ONLINE 1v1 ON DESKTOP", 22, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 100f), new Vector2(500f, 38f));
+            promoTitle.characterSpacing = 1.4f;
+            var promoBody = CreateText(card.transform, "PromoBody", "The browser version plays Solo vs AI and shows the live Ranked Leaderboard.\n\nDownload the free Windows or macOS build below on itch.io to play Ranked 1v1 Matchmaking, Public Matches, and Private Friend Rooms!", 14, Palette.UiTextLight, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(500f, 128f));
+            promoBody.characterSpacing = 0.4f;
 
-            CreateButton(card.transform, "PromoCloseBtn", "CLOSE", new Vector2(0.5f, 0.5f), new Vector2(180f, 42f), Palette.UiParchment, Palette.UiTextDark, 15, () =>
+            CreateGlassButton(card.transform, "PromoCloseBtn", "CLOSE", new Vector2(0.5f, 0.5f), new Vector2(188f, 46f), _glassTileNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 _desktopPromoPanel.SetActive(false);
@@ -1532,13 +1589,13 @@ namespace SunnySettlers.UI
 
         private void BuildPauseOverlay()
         {
-            _pausePanel = CreatePanel("PauseOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.72f));
-            var card = CreatePanel("PauseCard", _pausePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(440f, 520f), Vector2.zero, Palette.UiWoodPanel);
-            AddStyledBorder(card, Palette.AccentGold);
+            _pausePanel = CreatePanel("PauseOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.72f));
+            var card = CreateShadedPanel("PauseCard", _pausePanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(456f, 476f), new Vector2(0f, 22f), _glassPanelSprite);
 
-            _pauseHeadingText = CreateText(card.transform, "PauseHeading", "GAME PAUSED", 32, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 216f), new Vector2(390f, 48f));
+            _pauseHeadingText = CreateText(card.transform, "PauseHeading", "GAME PAUSED", 26, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 194f), new Vector2(390f, 42f));
+            _pauseHeadingText.characterSpacing = 1.8f;
 
-            CreateSliderRow(card.transform, "MUSIC VOLUME", 152f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f, val =>
+            CreateSliderRow(card.transform, "MUSIC VOLUME", 140f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f, val =>
             {
                 if (ToyAudioManager.Instance != null)
                 {
@@ -1547,7 +1604,7 @@ namespace SunnySettlers.UI
                 }
             });
 
-            CreateSliderRow(card.transform, "SFX VOLUME", 98f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.SfxVolume : 0.85f, val =>
+            CreateSliderRow(card.transform, "SFX VOLUME", 92f, ToyAudioManager.Instance != null ? ToyAudioManager.Instance.SfxVolume : 0.85f, val =>
             {
                 if (ToyAudioManager.Instance != null)
                 {
@@ -1563,7 +1620,7 @@ namespace SunnySettlers.UI
                 RefreshPauseSettingsLabels();
             });
 
-            _qualityBtnLabel = CreateCycleRow(card.transform, "QUALITY", -8f, () =>
+            _qualityBtnLabel = CreateCycleRow(card.transform, "QUALITY", -2f, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.CycleQualityPreset();
@@ -1572,34 +1629,34 @@ namespace SunnySettlers.UI
 
             RefreshPauseSettingsLabels();
 
-            _resumeBtnObj = CreateButton(card.transform, "ResumeBtn", "RESUME", new Vector2(0.5f, 0.5f), new Vector2(260f, 44f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            _resumeBtnObj = CreateGlassButton(card.transform, "ResumeBtn", "RESUME", new Vector2(0.5f, 0.5f), new Vector2(272f, 46f), _glassHeroGoldSprite, Palette.UiTextDark, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.TogglePause();
             });
-            _resumeBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -68f);
+            _resumeBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -58f);
             _resumeBtnLabel = _resumeBtnObj.GetComponentInChildren<TextMeshProUGUI>();
 
-            var htpPauseBtn = CreateButton(card.transform, "HowToPlayPauseBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(260f, 42f), Palette.UiParchment, Palette.UiTextDark, 16, () =>
+            var htpPauseBtn = CreateGlassButton(card.transform, "HowToPlayPauseBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(272f, 42f), _glassTileNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 if (_howToPlayPanel != null) _howToPlayPanel.SetActive(true);
             });
-            htpPauseBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -118f);
+            htpPauseBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -106f);
 
-            _restartBtnObj = CreateButton(card.transform, "RestartBtn", "RESTART MATCH", new Vector2(0.5f, 0.5f), new Vector2(260f, 42f), Palette.TimberLight, Palette.UiTextDark, 16, () =>
+            _restartBtnObj = CreateGlassButton(card.transform, "RestartBtn", "RESTART MATCH", new Vector2(0.5f, 0.5f), new Vector2(272f, 42f), _glassTileNormalSprite, Palette.AccentGold, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.RestartMatch();
             });
-            _restartBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -168f);
+            _restartBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -152f);
 
-            var titleBtn = CreateButton(card.transform, "TitleBtn", "MAIN TITLE", new Vector2(0.5f, 0.5f), new Vector2(260f, 42f), Palette.RoofTerracotta, Palette.UiTextLight, 16, () =>
+            var titleBtn = CreateGlassButton(card.transform, "TitleBtn", "MAIN TITLE", new Vector2(0.5f, 0.5f), new Vector2(272f, 42f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ReturnToTitle();
             });
-            titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -218f);
+            titleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -198f);
             _titleBtnLabel = titleBtn.GetComponentInChildren<TextMeshProUGUI>();
         }
 
@@ -1620,30 +1677,31 @@ namespace SunnySettlers.UI
 
         private TextMeshProUGUI CreateCycleRow(Transform parent, string label, float yPos, UnityEngine.Events.UnityAction onClick)
         {
-            CreateText(parent, $"{label}_Lbl", label, 15, Palette.UiParchment, TextAlignmentOptions.Left, new Vector2(-105f, yPos), new Vector2(170f, 30f));
-            var btn = CreateButton(parent, $"{label}_Btn", "--", new Vector2(0.5f, 0.5f), new Vector2(180f, 34f), Palette.UiParchment, Palette.UiTextDark, 15, onClick);
+            var lbl = CreateText(parent, $"{label}_Lbl", label, 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(-105f, yPos), new Vector2(170f, 30f));
+            lbl.characterSpacing = 0.8f;
+            var btn = CreateGlassButton(parent, $"{label}_Btn", "--", new Vector2(0.5f, 0.5f), new Vector2(188f, 38f), _glassTileNormalSprite, Palette.UiTextLight, 13, onClick);
             btn.GetComponent<RectTransform>().anchoredPosition = new Vector2(85f, yPos);
             return btn.GetComponentInChildren<TextMeshProUGUI>();
         }
 
         private void BuildEndOverlay()
         {
-            _endPanel = CreatePanel("EndOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(Palette.ShadowSlate.r, Palette.ShadowSlate.g, Palette.ShadowSlate.b, 0.76f));
-            var card = CreatePanel("EndCard", _endPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(520f, 340f), Vector2.zero, Palette.UiWoodPanel);
-            AddStyledBorder(card, Palette.AccentGold);
+            _endPanel = CreatePanel("EndOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.76f));
+            var card = CreateShadedPanel("EndCard", _endPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(540f, 356f), Vector2.zero, _glassPanelSprite);
             _endCardRect = card.GetComponent<RectTransform>();
 
-            _endHeading = CreateText(card.transform, "EndHeading", "VICTORY!", 44, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 106f), new Vector2(460f, 64f));
-            _endSummary = CreateText(card.transform, "EndSummary", "", 18, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, 8f), new Vector2(468f, 128f));
+            _endHeading = CreateText(card.transform, "EndHeading", "VICTORY!", 40, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 106f), new Vector2(460f, 64f));
+            _endSummary = CreateText(card.transform, "EndSummary", "", 16, Palette.UiTextLight, TextAlignmentOptions.Center, new Vector2(0f, 8f), new Vector2(468f, 128f));
+            _endSummary.characterSpacing = 0.4f;
 
-            _againBtnObj = CreateButton(card.transform, "AgainBtn", "PLAY AGAIN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.ValidMint, Palette.UiTextLight, 18, () =>
+            _againBtnObj = CreateGlassButton(card.transform, "AgainBtn", "PLAY AGAIN", new Vector2(0.5f, 0.5f), new Vector2(216f, 54f), _glassHeroGoldSprite, Palette.UiTextDark, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.RestartMatch();
             });
             _againBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(-115f, -105f);
 
-            var menuBtn = CreateButton(card.transform, "MenuBtn", "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), Palette.UiParchment, Palette.UiTextDark, 18, () =>
+            var menuBtn = CreateGlassButton(card.transform, "MenuBtn", "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(216f, 54f), _glassTileNormalSprite, Palette.UiTextLight, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ReturnToTitle();
@@ -1771,7 +1829,7 @@ namespace SunnySettlers.UI
             if (_toastText == null || _toastGroup == null) return;
             _toastText.text = message;
             _toastText.color = isAlert ? Palette.TeamRedLight : Palette.UiTextLight;
-            if (_toastBorderImg != null) _toastBorderImg.color = isAlert ? Palette.AlertCoral : Palette.UiGlassBorderBright;
+            if (_toastBgImg != null) _toastBgImg.sprite = isAlert ? _glassDemolishNormalSprite : _glassPillSprite;
             _toastTimer = 4.2f;
             _toastGroup.alpha = 1f;
         }
@@ -1908,7 +1966,7 @@ namespace SunnySettlers.UI
                     _lastSpeedStr = speedStr;
                     _speedBtnLabel.text = speedStr;
                     _speedBtnLabel.color = isPvP ? Palette.UiGlassTextMuted : (fast ? Palette.AccentGold : Palette.UiTextLight);
-                    if (_speedBtnBorder != null) _speedBtnBorder.color = fast ? Palette.UiGlassBorderBright : Palette.UiGlassBorder;
+                    if (_speedBtnBg != null) _speedBtnBg.sprite = fast ? _glassCircleActiveSprite : _glassCircleNormalSprite;
                 }
             }
 
@@ -2008,15 +2066,10 @@ namespace SunnySettlers.UI
                 bool hovered = _hoveredCardKey == $"b:{bType}";
                 if (_cardBackgrounds.TryGetValue(bType, out Image bg) && bg != null)
                 {
-                    bg.color = selected
-                        ? Palette.UiGlassTileSelected
-                        : ((!afford || !underCap) ? Palette.UiGlassTileDisabled : (hovered ? Palette.UiGlassTileHover : Palette.UiGlassTileBg));
-                }
-                if (_cardBorders.TryGetValue(bType, out Image bdr) && bdr != null)
-                {
-                    bdr.color = (selected || hovered)
-                        ? Palette.UiGlassBorderBright
-                        : ((afford && underCap) ? Palette.UiGlassBorder : Palette.UiGlassBorderMuted);
+                    bg.sprite = (selected || hovered)
+                        ? _glassTileActiveSprite
+                        : ((!afford || !underCap) ? _glassTileDisabledSprite : _glassTileNormalSprite);
+                    bg.color = Color.white;
                 }
             }
 
@@ -2024,8 +2077,8 @@ namespace SunnySettlers.UI
             {
                 bool fSel = _placement.IsFenceMode;
                 bool fHov = _hoveredCardKey == "fence";
-                _fenceCardBg.color = fSel ? Palette.UiGlassTileSelected : (fHov ? Palette.UiGlassTileHover : Palette.UiGlassTileBg);
-                if (_fenceCardBorder != null) _fenceCardBorder.color = (fSel || fHov) ? Palette.UiGlassBorderBright : Palette.UiGlassBorder;
+                _fenceCardBg.sprite = (fSel || fHov) ? _glassTileActiveSprite : _glassTileNormalSprite;
+                _fenceCardBg.color = Color.white;
                 if (_fenceTitleText != null) _fenceTitleText.color = fSel ? Palette.AccentGold : Palette.UiTextLight;
             }
 
@@ -2033,8 +2086,8 @@ namespace SunnySettlers.UI
             {
                 bool rSel = _placement.IsDemolishMode;
                 bool rHov = _hoveredCardKey == "remove";
-                _removeCardBg.color = rSel ? Palette.RoofTerracottaRich : (rHov ? new Color(0.45f, 0.16f, 0.18f, 0.96f) : Palette.UiGlassDemolishBg);
-                if (_removeCardBorder != null) _removeCardBorder.color = (rSel || rHov) ? Palette.AlertCoral : Palette.UiGlassDemolishBorder;
+                _removeCardBg.sprite = (rSel || rHov) ? _glassDemolishActiveSprite : _glassDemolishNormalSprite;
+                _removeCardBg.color = Color.white;
                 if (_removeTitleText != null) _removeTitleText.color = rSel ? Palette.UiTextLight : Palette.TeamRedLight;
             }
 
@@ -2054,7 +2107,6 @@ namespace SunnySettlers.UI
                         : (_placement.HoverIsAssault ? Palette.AccentGold
                             : (_placement.HoverIsValid ? Palette.ValidMint : Palette.TeamRedLight));
                     _placementBannerText.color = statusCol;
-                    if (_placementBannerBorder != null) _placementBannerBorder.color = statusCol;
                 }
             }
 
@@ -2077,7 +2129,6 @@ namespace SunnySettlers.UI
                         _lastHoverDetail = _placement.InspectDetail;
                         _hoverDetailText.text = _lastHoverDetail;
                     }
-                    if (_hoverBorderImg != null) _hoverBorderImg.color = _placement.InspectAccent;
 
                     RectTransform hudRect = _hudPanel.GetComponent<RectTransform>();
                     Camera uiCam = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
@@ -2110,31 +2161,26 @@ namespace SunnySettlers.UI
             if (stateKey == _lastHoverCardStateKey) return;
             _lastHoverCardStateKey = stateKey;
 
+            float targetCardX = 0f;
             if (_hoveredCardKey == "fence")
             {
                 _cardHoverTitle.text = "WOODEN PALISADE [9]";
                 _cardHoverTitle.color = Palette.AccentGold;
                 _cardHoverCost.text = "Cost: 8–18 Wood (by zone perimeter)";
-                _cardHoverDesc.text = "Fortifies an owned zone with Viking stakes & rare gates";
+                _cardHoverDesc.text = "Fortifies zone with Viking stakes & rare gates";
                 _cardHoverDesc.color = Palette.UiGlassTextMuted;
-                _cardHoverBorder.color = Palette.UiGlassBorderBright;
-                _cardHoverRect.anchoredPosition = new Vector2(Mathf.Clamp(73f, -155f, 155f), 172f);
-                return;
+                targetCardX = 76f;
             }
-
-            if (_hoveredCardKey == "remove")
+            else if (_hoveredCardKey == "remove")
             {
                 _cardHoverTitle.text = "DEMOLISH BUILDING [X]";
                 _cardHoverTitle.color = Palette.TeamRedLight;
                 _cardHoverCost.text = "Refund: 50% Wood · 100% Stone";
                 _cardHoverDesc.text = "Click an owned house or tower to dismantle it";
                 _cardHoverDesc.color = Palette.UiGlassTextMuted;
-                _cardHoverBorder.color = Palette.AlertCoral;
-                _cardHoverRect.anchoredPosition = new Vector2(155f, 172f);
-                return;
+                targetCardX = 226f;
             }
-
-            if (_hoveredCardKey.StartsWith("b:") && System.Enum.TryParse(_hoveredCardKey.Substring(2), out BuildingType bType))
+            else if (_hoveredCardKey.StartsWith("b:") && System.Enum.TryParse(_hoveredCardKey.Substring(2), out BuildingType bType))
             {
                 BuildingSpec spec = GameConfig.GetSpec(bType);
                 int built = _director.CountBuildings(localFaction, bType);
@@ -2152,7 +2198,6 @@ namespace SunnySettlers.UI
                         ? "Maximum 1 Pathfinder's Lodge reached"
                         : "Zone cap reached — claim another zone for +1 cap";
                     _cardHoverDesc.color = Palette.TeamRedLight;
-                    _cardHoverBorder.color = Palette.AlertCoral;
                 }
                 else if (lackW > 0 || lackS > 0)
                 {
@@ -2160,17 +2205,21 @@ namespace SunnySettlers.UI
                         ? $"Need {lackW} more Wood & {lackS} more Stone"
                         : (lackW > 0 ? $"Need {lackW} more Wood" : $"Need {lackS} more Stone");
                     _cardHoverDesc.color = Palette.TeamRedLight;
-                    _cardHoverBorder.color = Palette.AlertCoral;
                 }
                 else
                 {
                     _cardHoverDesc.text = GetBuildingTooltipDesc(bType);
                     _cardHoverDesc.color = Palette.UiGlassTextMuted;
-                    _cardHoverBorder.color = Palette.UiGlassBorderBright;
                 }
 
-                float cardX = _cardXOffsets.TryGetValue(bType, out float cx) ? cx : 0f;
-                _cardHoverRect.anchoredPosition = new Vector2(Mathf.Clamp(cardX, -155f, 155f), 172f);
+                targetCardX = _cardXOffsets.TryGetValue(bType, out float cx) ? cx : 0f;
+            }
+
+            float popX = Mathf.Clamp(targetCardX, -155f, 155f);
+            _cardHoverRect.anchoredPosition = new Vector2(popX, 198f);
+            if (_cardHoverCaretRect != null)
+            {
+                _cardHoverCaretRect.anchoredPosition = new Vector2(Mathf.Clamp(targetCardX - popX, -126f, 126f), -49f);
             }
         }
 

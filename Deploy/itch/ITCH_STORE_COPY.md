@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.30.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.30.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.30.1
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.30.1
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.30.1` — Ready to Paste)
+
+### Sunny Settlers v0.30.1 — "Floating Glass & Crest" Visual & Main Menu Rework
+- **Frosted Navy Glass & Painted Icon Art**: Upgraded the HUD and builder dock to shaded frosted cool-navy glass pills with champagne-gold rims, drop shadows, painted resource & economy icons, studio-rendered 3D military/palisade/axe icons, and non-overlapping speech-bubble hover tooltips.
+- **Reworked Diorama Main Menu & Matching Modals**: Opened up the Title screen over a fog-free sunlit valley diorama crowned by a painted royal crest and dark-glass command deck, and restyled Pause, PvP Lobby, How-to-Play, End screens, and the WebGL Fullscreen button to match.
+- **Online PvP Server**: Dedicated server and matchmaking coordinator stay compatible at **`v0.30.0`** on `https://sunnysettlers.markeyev.ru`.
 
 ## Devlog / Release Notes (`v0.30.0` — Ready to Paste)
 

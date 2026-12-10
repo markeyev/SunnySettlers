@@ -119,6 +119,14 @@ namespace SunnySettlers.World
             }
         }
 
+        public void SetFogVisualsVisible(bool visible)
+        {
+            if (_fogVisualRoot != null && _fogVisualRoot.gameObject.activeSelf != visible)
+            {
+                _fogVisualRoot.gameObject.SetActive(visible);
+            }
+        }
+
         private void OnDestroy()
         {
             if (_sharedCloudMesh != null)

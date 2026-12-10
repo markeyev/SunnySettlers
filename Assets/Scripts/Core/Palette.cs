@@ -190,20 +190,20 @@ namespace SunnySettlers.Core
         public static readonly Color PureWhitePreserve = Hex("#FFFFFF");
 
         // Option B Floating Glass & Crest HUD
-        public static readonly Color UiGlassBg = new Color(0.08f, 0.12f, 0.17f, 0.85f);
-        public static readonly Color UiGlassSubBg = new Color(0.07f, 0.10f, 0.15f, 0.78f);
-        public static readonly Color UiGlassTileBg = new Color(0.13f, 0.18f, 0.25f, 0.92f);
-        public static readonly Color UiGlassTileHover = new Color(0.19f, 0.26f, 0.35f, 0.96f);
-        public static readonly Color UiGlassTileSelected = new Color(0.28f, 0.24f, 0.13f, 0.96f);
-        public static readonly Color UiGlassTileDisabled = new Color(0.08f, 0.11f, 0.15f, 0.72f);
-        public static readonly Color UiGlassBorder = new Color(0.86f, 0.76f, 0.54f, 0.46f);
-        public static readonly Color UiGlassBorderBright = new Color(0.98f, 0.83f, 0.36f, 0.96f);
-        public static readonly Color UiGlassBorderMuted = new Color(0.58f, 0.65f, 0.74f, 0.28f);
-        public static readonly Color UiGlassTabActive = new Color(0.94f, 0.83f, 0.46f, 0.96f);
-        public static readonly Color UiGlassTabInactive = new Color(0.10f, 0.14f, 0.20f, 0.86f);
-        public static readonly Color UiGlassDemolishBg = new Color(0.32f, 0.12f, 0.14f, 0.92f);
-        public static readonly Color UiGlassDemolishBorder = new Color(0.95f, 0.36f, 0.36f, 0.80f);
-        public static readonly Color UiGlassTextMuted = new Color(0.68f, 0.74f, 0.82f, 0.92f);
+        public static readonly Color UiGlassBg = new Color(0.10f, 0.15f, 0.22f, 0.94f);
+        public static readonly Color UiGlassSubBg = new Color(0.08f, 0.12f, 0.18f, 0.90f);
+        public static readonly Color UiGlassTileBg = new Color(0.14f, 0.21f, 0.29f, 0.95f);
+        public static readonly Color UiGlassTileHover = new Color(0.21f, 0.28f, 0.38f, 0.98f);
+        public static readonly Color UiGlassTileSelected = new Color(0.32f, 0.26f, 0.14f, 0.98f);
+        public static readonly Color UiGlassTileDisabled = new Color(0.09f, 0.13f, 0.18f, 0.86f);
+        public static readonly Color UiGlassBorder = new Color(0.88f, 0.78f, 0.54f, 0.54f);
+        public static readonly Color UiGlassBorderBright = new Color(1.00f, 0.85f, 0.36f, 0.98f);
+        public static readonly Color UiGlassBorderMuted = new Color(0.58f, 0.65f, 0.74f, 0.32f);
+        public static readonly Color UiGlassTabActive = new Color(0.95f, 0.84f, 0.44f, 0.98f);
+        public static readonly Color UiGlassTabInactive = new Color(0.11f, 0.16f, 0.23f, 0.92f);
+        public static readonly Color UiGlassDemolishBg = new Color(0.34f, 0.12f, 0.15f, 0.95f);
+        public static readonly Color UiGlassDemolishBorder = new Color(0.95f, 0.36f, 0.36f, 0.85f);
+        public static readonly Color UiGlassTextMuted = new Color(0.72f, 0.78f, 0.86f, 0.94f);
 
         // Fog of War & Pathfinder Scout Palette
         public static readonly Color FogCloudLight = Hex("#DCE6EE");

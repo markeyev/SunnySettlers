@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.30.1 (2026-12-10)
+### Client (`v0.30.1`)
+- **Option B "Floating Glass & Crest" High-Fidelity Visual Polish (`GameShellUI`, `ToyIconGenerator`, `Palette`, `UiIconStudioRenderer`)**:
+  - Upgraded UI containers from flat brownish panels to shaded 9-slice frosted cool-navy glass (`#1B283A` → `#0F1824`) with inner top specular sheen, warm gold/slate/crimson rims, soft drop shadows, and a downward speech-bubble caret on hover tooltips.
+  - Added custom painted transparent icons (`title_crest`, `wood`, `stone`, `food`, `army_shield`, `folk`, `woodcutter`, `quarry`, `hunter`, `farm`, `fisher`) and studio-rendered 3D diorama icons (`barracks`, `tower`, `scout`, `fence`, `demolish_axe`).
+  - Lifted card hover tooltips cleanly above the `ECONOMY` / `MILITARY & DEFENSE` tabs with single-line concise descriptions and enlarged resource/tile icons.
+- **Reworked Main Menu & Modal Overlays (`GameShellUI`, `FogOfWarSystem`, `DioramaCameraController`, `ItchResponsive/index.html`)**:
+  - Hid Fog-of-War walls on `GameState.Title` and framed the sunlit Town Hall, roads, deer, and river bridges under a painted heraldic crest, glass title banner, and brushed-gold `PLAY VS AI` command deck.
+  - Restyled Pause, PvP Lobby, How-to-Play, Desktop Promo, Victory/Defeat overlays, and the WebGL Fullscreen button to match the frosted glass theme with balanced margins.
+
+### Server (`v0.30.0` — Unchanged)
+- Live dedicated server and matchmaking coordinator remain at `v0.30.0` (`minClientVersion: "0.30.0"`) on `https://sunnysettlers.markeyev.ru` and remain compatible with `v0.30.1` clients.
+
 ## v0.30.0 (2026-12-10)
 ### Client (`v0.30.0`)
 - **Reworked "Floating Glass & Crest" HUD (`GameShellUI`, `ToyIconGenerator`, `Palette`)**:
