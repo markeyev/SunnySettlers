@@ -47,6 +47,7 @@ namespace SunnySettlers.World
         public Vector2 CentroidXZ;
         public readonly List<Vector2> InsetPolygonXZ = new List<Vector2>(16);
         public readonly List<Vector2> ExteriorOffsetRingXZ = new List<Vector2>(16);
+        public readonly List<Vector2> InteriorOffsetRingXZ = new List<Vector2>(16);
         public readonly List<FenceGate> Gates = new List<FenceGate>(8);
         public readonly List<FenceSegment> SolidSegments = new List<FenceSegment>(24);
         public readonly List<FenceSegment> AllSegments = new List<FenceSegment>(16);
@@ -564,6 +565,7 @@ namespace SunnySettlers.World
             data.CentroidXZ = centroid;
             data.InsetPolygonXZ.AddRange(poly);
             BuildExteriorOffsetRing(poly, centroid, 2.2f, data.ExteriorOffsetRingXZ);
+            BuildExteriorOffsetRing(poly, centroid, -1.6f, data.InteriorOffsetRingXZ);
 
             bool[] skipEdges = new bool[poly.Count];
             var gatedNeighbors = new HashSet<Vector2Int>();
@@ -1023,6 +1025,75 @@ namespace SunnySettlers.World
             return false;
         }
 
+        /// <summary>
+        /// Shortest walkable route around a fenced zone's outside: Dijkstra over the exterior offset ring vertices
+        /// (edges only where the straight line clears every solid fence segment). Returns the next waypoint to walk to.
+        /// </summary>
+        public static bool TryFindRingPathWaypoint(Vector2 from, Vector2 goal, ZoneFenceData fence, out Vector2 waypoint)
+        {
+            return TryFindRingPathWaypoint(from, goal, fence, fence.ExteriorOffsetRingXZ, out waypoint);
+        }
+
+        public static bool TryFindRingPathWaypoint(Vector2 from, Vector2 goal, ZoneFenceData fence, IReadOnlyList<Vector2> ring, out Vector2 waypoint)
+        {
+            waypoint = goal;
+            if (ring == null || ring.Count < 3) return false;
+
+            int n = ring.Count;
+            int total = n + 2;
+            int src = n;
+            int dst = n + 1;
+            var pts = new Vector2[total];
+            for (int i = 0; i < n; i++) pts[i] = ring[i];
+            pts[src] = from;
+            pts[dst] = goal;
+
+            var dist = new float[total];
+            var prev = new int[total];
+            var done = new bool[total];
+            for (int i = 0; i < total; i++) { dist[i] = float.MaxValue; prev[i] = -1; }
+            dist[src] = 0f;
+
+            for (int iter = 0; iter < total; iter++)
+            {
+                int cur = -1;
+                float best = float.MaxValue;
+                for (int i = 0; i < total; i++)
+                {
+                    if (!done[i] && dist[i] < best) { best = dist[i]; cur = i; }
+                }
+                if (cur < 0 || cur == dst) break;
+                done[cur] = true;
+
+                for (int j = 0; j < total; j++)
+                {
+                    if (done[j] || j == cur) continue;
+                    float d = Vector2.Distance(pts[cur], pts[j]);
+                    if (dist[cur] + d >= dist[j]) continue;
+                    if (HitsAnySegment(pts[cur], pts[j], fence.SolidSegments)) continue;
+                    dist[j] = dist[cur] + d;
+                    prev[j] = cur;
+                }
+            }
+
+            if (prev[dst] < 0) return false;
+
+            // Walk the path back to the first node after the start that is not already underfoot
+            var path = new List<int>(8);
+            for (int at = dst; at >= 0; at = prev[at]) path.Add(at);
+            path.Reverse();
+            for (int k = 1; k < path.Count; k++)
+            {
+                Vector2 pt = pts[path[k]];
+                if (path[k] == dst || Vector2.Distance(from, pt) > 0.9f)
+                {
+                    waypoint = pt;
+                    return path[k] != dst || path.Count > 2;
+                }
+            }
+            return false;
+        }
+
         private static bool TryFindExteriorRingCornerWaypoint(
             Vector2 uXZ,
             Vector2 gateEntryXZ,
@@ -1281,9 +1352,13 @@ namespace SunnySettlers.World
             }
             else if (HitsAnySegment(uXZ, gateEntry2, fenceToTraverse.SolidSegments))
             {
-                if (!exiting && TryFindExteriorRingCornerWaypoint(uXZ, gateEntry2, fenceToTraverse, out Vector2 ringWp))
+                if (!exiting && TryFindRingPathWaypoint(uXZ, gateEntry2, fenceToTraverse, out Vector2 ringWp))
                 {
                     waypoint = new Vector3(ringWp.x, gateEntry.y, ringWp.y);
+                }
+                else if (exiting && TryFindRingPathWaypoint(uXZ, gateEntry2, fenceToTraverse, fenceToTraverse.InteriorOffsetRingXZ, out Vector2 inWp))
+                {
+                    waypoint = new Vector3(inWp.x, gateEntry.y, inWp.y);
                 }
                 else if (exiting && Vector2.Distance(uXZ, fenceToTraverse.CentroidXZ) > 1.2f && !HitsAnySegment(uXZ, fenceToTraverse.CentroidXZ, fenceToTraverse.SolidSegments))
                 {

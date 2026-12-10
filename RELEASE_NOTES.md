@@ -1,5 +1,17 @@
 # Sunny Settlers — Release Notes
 
+## v0.29.3 (2026-12-10)
+### Client (`v0.29.3`)
+- **Stuck-Unit Fixes (verified by a 17-minute two-AI stress simulation: 0 stalled units, down from 7+)**:
+  - Units wedged between a building and the island edge/coast now detect a 4s stall and hop to the nearest free spot with a clear line toward their goal.
+  - Walking around a fenced zone now follows the shortest route around the palisade (visibility-graph path over the exterior ring) instead of pushing into the wall; units leaving a fenced zone use the same routing on the inside.
+  - Destinations that fall in river water are moved to the bank (fixes scouts stalling at bridge ends).
+  - Units that end up within ~1m of their destination but cannot get closer now count it as arrived (fixes farmers/fishermen idling beside their huts).
+- **Smarter Builders**: builders pick construction sites that already have all materials first (then towers, then the nearest), re-check every 3s while waiting, and walk back to their work corner instead of waiting far from the site.
+
+### Server (`v0.29.3`) — Hosted Only (No GitHub Release Binary)
+- Dedicated server and coordinator updated to `v0.29.3` (`minClientVersion: "0.29.3"`) on `https://sunnysettlers.markeyev.ru`.
+
 ## v0.29.2 (2026-12-09)
 ### Client (`v0.29.2`)
 - **Single Gate per Neighbor Border**: Merged collinear coastline-subdivided Voronoi border segments sharing the same neighbor zone and enforced a strict maximum of 1 gate per dry land neighbor border (`0` gates on coastlines), eliminating multi-gate wall spam.

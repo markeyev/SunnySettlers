@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.2
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.2
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.29.3
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.29.3
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.29.3` — Ready to Paste)
+
+### Sunny Settlers v0.29.3 — Stuck-Unit & Builder Flow Fixes
+- **Zero Stuck Units**: Fixed units wedged near buildings/coastlines (4s stall escape to nearest clear path), routed exterior and interior palisade walks along the shortest ring visibility graph path, clamped river-water destinations onto dry banks, and relaxed close-range (~1m) arrival stalls.
+- **Smarter Builders**: Builders prioritize construction sites with all materials already delivered, re-check every 3s while waiting, and reposition to their work corner cleanly.
+- **Online PvP Sync Updated**: Dedicated server and matchmaking coordinator updated to **`v0.29.3`** at `https://sunnysettlers.markeyev.ru`.
 
 ## Devlog / Release Notes (`v0.29.2` — Ready to Paste)
 

@@ -1365,17 +1365,32 @@ namespace SunnySettlers.Gameplay
             return best;
         }
 
-        public BuildingInstance FindSiteNeedingBuilder(Faction faction)
+        public BuildingInstance FindSiteNeedingBuilder(Faction faction, Vector3? fromPos = null)
         {
-            BuildingInstance fallback = null;
+            BuildingInstance best = null;
+            float bestScore = float.MaxValue;
             for (int i = 0; i < Buildings.Count; i++)
             {
                 BuildingInstance b = Buildings[i];
                 if (b == null || b.IsDestroyed || b.Owner != faction || !b.CanBeWorkedByBuilder) continue;
-                if (b.Type == BuildingType.DefenseTower) return b;
-                if (fallback == null) fallback = b;
+
+                // Prefer sites that already have every material (real hammering work), then towers, then the nearest site
+                float score = i * 0.01f;
+                if (!b.HasAllMaterialsDelivered) score += 1000f;
+                if (b.Type != BuildingType.DefenseTower) score += 100f;
+                if (fromPos.HasValue)
+                {
+                    Vector3 d = b.transform.position - fromPos.Value;
+                    d.y = 0f;
+                    score += d.magnitude;
+                }
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = b;
+                }
             }
-            return fallback;
+            return best;
         }
 
         public int GetRemainingStoneInZone(Vector2Int zone) => Territory != null ? Territory.CountRemainingStoneInZone(zone) : 0;

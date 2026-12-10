@@ -59,6 +59,10 @@ namespace SunnySettlers.Gameplay
         private float _attackCooldown;
         private float _patrolWait;
         private float _stuckTimer;
+        private float _noProgressTimer;
+        private Vector3 _noProgressAnchor;
+        private bool _stallCornerSwitched;
+        private float _waitRepositionTimer;
         private Vector3 _stuckAnchorPos;
         private float _scoutStallTimer;
         private Vector3 _scoutStallAnchor;
@@ -162,6 +166,24 @@ namespace SunnySettlers.Gameplay
         public void ClearFenceSiege()
         {
             AssignedFenceSiege = null;
+        }
+
+        public string DebugPhase => _phase.ToString();
+        private Vector3 _dbgNav;
+        private string _dbgNote = "";
+        public string DebugNav => $"nav={_dbgNav:F1} note={_dbgNote}";
+        public Vector3 DebugMoveTarget => _moveTarget;
+        public float DebugStuckTimer => _stuckTimer;
+        public bool DebugIsTravelPhase => _phase == SubPhase.MoveToTarget || _phase == SubPhase.ReturnHome;
+        public string DebugJobInfo
+        {
+            get
+            {
+                string s = "";
+                if (_buildTarget != null) s += $"build={_buildTarget.Type}/{_buildTarget.State}/mats={_buildTarget.HasAllMaterialsDelivered}@{_buildTarget.transform.position:F1} ";
+                if (_haulTargetBuilding != null) s += $"haulTo={_haulTargetBuilding.Type}@{_haulTargetBuilding.transform.position:F1} deliver={_deliveringToConstruction} carry={_carryingResource} ";
+                return s;
+            }
         }
 
         public void NotifyFenceChangedAround(Vector2Int zone)
@@ -467,7 +489,7 @@ namespace SunnySettlers.Gameplay
         {
             if (_phase == SubPhase.Idle)
             {
-                _buildTarget = _director.FindSiteNeedingBuilder(Owner);
+                _buildTarget = _director.FindSiteNeedingBuilder(Owner, transform.position);
                 if (_buildTarget != null)
                 {
                     _buildCornerIdx = Mathf.Abs(_unitSeed) % 4;
@@ -502,21 +524,20 @@ namespace SunnySettlers.Gameplay
                     return;
                 }
 
-                if (_stuckTimer >= 1.1f)
+                if (_noProgressTimer >= 2.2f && !_stallCornerSwitched)
                 {
+                    _stallCornerSwitched = true;
                     float distToBuilding = PlanarDist(transform.position, _buildTarget.transform.position);
-                    if (distToBuilding <= _buildTarget.Spec.FootprintRadius + 2.4f)
+                    if (distToBuilding <= _buildTarget.Spec.FootprintRadius + 1.6f)
                     {
                         _phase = SubPhase.PerformAction;
                         _jobTimer = 0f;
-                        _stuckTimer = 0f;
+                        _waitRepositionTimer = 0f;
                     }
                     else
                     {
                         _buildCornerIdx = (_buildCornerIdx + 1) % 4;
                         _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
-                        _stuckTimer = 0f;
-                        _stuckAnchorPos = transform.position;
                     }
                 }
                 return;
@@ -528,8 +549,29 @@ namespace SunnySettlers.Gameplay
                 if (!_buildTarget.HasAllMaterialsDelivered)
                 {
                     _anim.SetAction(UnitActionAnim.Idle);
+                    _waitRepositionTimer += dt;
+                    if (_waitRepositionTimer >= 3f)
+                    {
+                        _waitRepositionTimer = 0f;
+                        BuildingInstance better = _director.FindSiteNeedingBuilder(Owner, transform.position);
+                        if (better != null && better != _buildTarget && better.HasAllMaterialsDelivered)
+                        {
+                            _buildTarget = better;
+                            _buildCornerIdx = Mathf.Abs(_unitSeed) % 4;
+                            _moveTarget = _buildTarget.GetWorkCorner(_buildCornerIdx);
+                            _phase = SubPhase.MoveToTarget;
+                            _stallCornerSwitched = false;
+                            return;
+                        }
+                        if (PlanarDist(transform.position, _moveTarget) > 1.4f)
+                        {
+                            _phase = SubPhase.MoveToTarget;
+                            _stallCornerSwitched = false;
+                        }
+                    }
                     return;
                 }
+                _waitRepositionTimer = 0f;
 
                 _anim.SetAction(UnitActionAnim.HammerBuild);
                 _jobTimer += dt;
@@ -1433,10 +1475,77 @@ namespace SunnySettlers.Gameplay
             return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
+        /// <summary>
+        /// Last-resort recovery when a walker has made no progress for several seconds (wedged between a building,
+        /// a fence, the coastline or the river): hops to the nearest free spot that has a clear line toward the goal.
+        /// </summary>
+        private bool TryEscapeWedge(Vector3 goal)
+        {
+            DioramaWorldBuilder world = _director != null ? _director.World : null;
+            if (world == null || world.IsOnBridge(transform.position, out _, out _)) return false;
+
+            IReadOnlyList<BuildingObstacle> obstacles = _director.GetBuildingObstacles();
+            Vector2 cur = new Vector2(transform.position.x, transform.position.z);
+            Vector2 goal2 = new Vector2(goal.x, goal.z);
+            float mySide = world.GetRiverSignedDistance(transform.position);
+
+            bool found = false;
+            float bestScore = float.MaxValue;
+            Vector3 best = transform.position;
+            for (int ring = 0; ring < 3 && !found; ring++)
+            {
+                float dist = 1.5f + ring * 1.2f;
+                for (int k = 0; k < 16; k++)
+                {
+                    float ang = k * (Mathf.PI * 2f / 16f);
+                    Vector2 c2 = cur + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * dist;
+                    Vector3 c3 = new Vector3(c2.x, transform.position.y, c2.y);
+                    if (!world.IsInsidePlayableIsland(c3, 1.8f)) continue;
+                    if (world.IsInRiverWater(c3)) continue;
+                    if (world.GetRiverSignedDistance(c3) * mySide < 0f) continue;
+                    if (ZoneFenceSystem.IsPointInsideAnyBuilding(c2, obstacles, 0.55f)) continue;
+                    if (_director.Fences != null)
+                    {
+                        if (ZoneFenceSystem.IsBlockedByAnyFence(cur, Owner, c2, Owner, _director.Fences.ActiveFences)) continue;
+                        if (ZoneFenceSystem.ResolvePointOffFence(c2, Owner, _director.Fences.ActiveFences, out _)) continue;
+                    }
+
+                    float score = Vector2.Distance(c2, goal2);
+                    Vector2 ahead = c2 + (goal2 - c2).normalized * 5f;
+                    for (int o = 0; obstacles != null && o < obstacles.Count; o++)
+                    {
+                        if (ZoneFenceSystem.DistancePointToSegment(obstacles[o].CenterXZ, c2, ahead) < obstacles[o].Radius + 0.3f) { score += 60f; break; }
+                    }
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = c3;
+                        found = true;
+                    }
+                }
+            }
+
+            if (!found) return false;
+            _avoidSign = -_avoidSign;
+            best.y = world.SampleWalkHeight(best.x, best.z);
+            transform.position = best;
+            _stuckTimer = 0f;
+            _stuckAnchorPos = best;
+            return true;
+        }
+
         private bool MoveTowards(Vector3 target, float speed, float dt, UnitActionAnim moveAnim)
         {
             if (_director != null)
             {
+                if (_director.World != null && _director.World.IsInRiverWater(target))
+                {
+                    float tSide = _director.World.GetRiverSignedDistance(target);
+                    Vector3 dry = _director.World.ClampOutOfRiverWater(target, tSide >= 0f ? 1f : -1f);
+                    dry.y = target.y;
+                    target = dry;
+                }
+
                 IReadOnlyList<BuildingObstacle> initialObs = _director.GetBuildingObstacles();
                 if (initialObs != null && initialObs.Count > 0 &&
                     ZoneFenceSystem.ResolveBuildingCollision(
@@ -1461,10 +1570,27 @@ namespace SunnySettlers.Gameplay
 
             Vector3 toFinal = target - transform.position;
             toFinal.y = 0f;
-            if (toFinal.magnitude <= 0.35f)
+            if (toFinal.magnitude <= 0.35f || (toFinal.magnitude <= 1.1f && _noProgressTimer >= 1.2f))
             {
                 _anim.SetVelocityHint(0f, 0f);
                 return true;
+            }
+
+            if (PlanarDist(transform.position, _noProgressAnchor) < 0.6f)
+            {
+                _noProgressTimer += dt;
+                if (_noProgressTimer >= 4.0f)
+                {
+                    _noProgressTimer = 0f;
+                    TryEscapeWedge(target);
+                    _noProgressAnchor = transform.position;
+                }
+            }
+            else
+            {
+                _noProgressAnchor = transform.position;
+                _noProgressTimer = 0f;
+                _stallCornerSwitched = false;
             }
 
             if (PlanarDist(transform.position, _stuckAnchorPos) < 0.45f)
@@ -1579,6 +1705,8 @@ namespace SunnySettlers.Gameplay
                 if (_director.Fences.TryFindBestGateWaypoint(transform.position, navTarget, Owner, myZone, navZone, out Vector3 gateWp, out bool insideGate))
                 {
                     navTarget = gateWp;
+                    _dbgNav = gateWp;
+                    _dbgNote = insideGate ? "gateExitAperture" : "gateEntryApproach";
                     if (insideGate)
                     {
                         sepWeight = 0f;

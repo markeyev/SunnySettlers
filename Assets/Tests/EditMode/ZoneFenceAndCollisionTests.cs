@@ -350,6 +350,46 @@ namespace SunnySettlers.Tests.EditMode
         }
 
         [Test]
+        public void RingPathWaypoint_UnitHuggingWallNearCorner_GetsClearWaypointTowardGate()
+        {
+            var centroid = Vector2.zero;
+            var poly = new List<Vector2>
+            {
+                new Vector2(-10f, -10f),
+                new Vector2(10f, -10f),
+                new Vector2(10f, 10f),
+                new Vector2(-10f, 10f)
+            };
+            var gate = new FenceGate
+            {
+                CenterXZ = new Vector2(-10f, 0f),
+                OutwardNormalXZ = new Vector2(-1f, 0f),
+                TangentXZ = new Vector2(0f, 1f),
+                HalfWidth = 2.0f,
+                OutsideEntry = new Vector3(-12.3f, 0f, 0f),
+                InsideEntry = new Vector3(-7.7f, 0f, 0f),
+                NeighborZone = new Vector2Int(-1, 0)
+            };
+            var fence = new ZoneFenceData { Zone = new Vector2Int(0, 0), Owner = Faction.Blue, HasFence = true, CurrentHp = 100f, MaxHp = 100f, CentroidXZ = centroid };
+            fence.InsetPolygonXZ.AddRange(poly);
+            fence.Gates.Add(gate);
+            ZoneFenceSystem.BuildExteriorOffsetRing(poly, centroid, 2.2f, fence.ExteriorOffsetRingXZ);
+            ZoneFenceSystem.BuildZoneFenceGeometry(poly, centroid, fence.Gates, fence.SolidSegments, fence.AllSegments);
+
+            // Unit hugging the EAST wall (0.3m outside) while the only gate is on the WEST side
+            Vector2 unit = new Vector2(10.3f, 2f);
+            bool ok = ZoneFenceSystem.TryFindRingPathWaypoint(unit, new Vector2(-12.3f, 0f), fence, out Vector2 wp);
+            Assert.IsTrue(ok);
+            Assert.Greater(Vector2.Distance(unit, wp), 0.9f);
+            for (int i = 0; i < fence.SolidSegments.Count; i++)
+            {
+                Assert.IsFalse(ZoneFenceSystem.SegmentsIntersect(unit, wp, fence.SolidSegments[i].A, fence.SolidSegments[i].B),
+                    "Waypoint path must not cross the palisade.");
+            }
+            Assert.IsFalse(ZoneFenceSystem.IsPointInsidePolygon(wp, poly));
+        }
+
+        [Test]
         public void SoldierRegenAndTowerBalance_ConstantsPreventTerminatorLoops()
         {
             Assert.GreaterOrEqual(GameConfig.SoldierRegenDamageCooldownSeconds, 6.0f);

@@ -1793,6 +1793,139 @@ namespace SunnySettlers.Tests.PlayMode
             return tris;
         }
 
+        [Explicit("Long (~2.5 min) two-AI stress run; writes Logs/stuck-diag.txt and fails if any unit stalls.")]
+        [UnityTest]
+        public IEnumerator Diagnostic_DumpStuckUnitsAndFenceGeometry()
+        {
+            yield return BootMainGameCoroutine();
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var sb = new System.Text.StringBuilder();
+            director.BlueEconomy.AddResource(ResourceType.Wood, 400);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 200);
+            director.BlueEconomy.AddResource(ResourceType.Food, 100);
+
+            var home = new Vector2Int(0, 0);
+            BuildingType[] types =
+            {
+                BuildingType.Woodcutter, BuildingType.StoneQuarry, BuildingType.Farm,
+                BuildingType.Barracks, BuildingType.DefenseTower, BuildingType.HunterLodge,
+                BuildingType.FishermanHut, BuildingType.PathfinderLodge
+            };
+            for (int i = 0; i < types.Length; i++)
+            {
+                if (TryFindValidSpotInZone(director, Faction.Blue, types[i], home, i % 2 == 1, out Vector3 spot))
+                {
+                    bool ok = director.TryPlaceBuilding(Faction.Blue, types[i], spot, out string fb);
+                    sb.AppendLine($"place {types[i]} at {spot:F1}: {ok} {fb}");
+                }
+            }
+
+            float prevScale = Time.timeScale;
+            Time.timeScale = 8f;
+            var blueAiObj = new GameObject("DiagBlueAI");
+            blueAiObj.AddComponent<EnemyAIController>().Initialize(director, Faction.Blue);
+            var lastPos = new Dictionary<int, Vector3>();
+            var stillSince = new Dictionary<int, float>();
+            var reported = new HashSet<string>();
+            bool fenceDumped = false;
+            float start = Time.realtimeSinceStartup;
+            try
+            {
+                while (Time.realtimeSinceStartup - start < 130f)
+                {
+                    yield return new WaitForSecondsRealtime(0.2f);
+
+                    if (!fenceDumped && Time.realtimeSinceStartup - start > 4f)
+                    {
+                        fenceDumped = true;
+                        director.BlueEconomy.AddResource(ResourceType.Wood, 200);
+                        bool built = director.Fences.TryBuildFence(home, Faction.Blue, director.BlueEconomy, director.ActiveAssaults, director.Units, out string ffb);
+                        sb.AppendLine($"fence built={built} {ffb}");
+                        ZoneFenceData fd = director.Fences.GetFenceData(home);
+                        var topo = director.World.Topology;
+                        sb.AppendLine("zone owner (0,0)=" + director.Territory.GetZoneOwner(home));
+                        IReadOnlyList<Vector2> tp = topo.GetZonePolygon(home);
+                        sb.AppendLine("TOPO polygon: " + string.Join(" ", System.Linq.Enumerable.Select(tp, p => $"({p.x:F1},{p.y:F1})")));
+                        sb.AppendLine("INSET polygon: " + string.Join(" ", System.Linq.Enumerable.Select(fd.InsetPolygonXZ, p => $"({p.x:F1},{p.y:F1})")));
+                        sb.AppendLine("centroid " + fd.CentroidXZ);
+                        foreach (var g in fd.Gates) sb.AppendLine($"gate nb={g.NeighborZone} c={g.CenterXZ} hw={g.HalfWidth}");
+                        foreach (var nb in topo.GetNeighbors(home))
+                        {
+                            IReadOnlyList<Vector2> np = topo.GetZonePolygon(nb);
+                            sb.AppendLine($"nb {nb} owner={director.Territory.GetZoneOwner(nb)} poly: " + string.Join(" ", System.Linq.Enumerable.Select(np, p => $"({p.x:F1},{p.y:F1})")));
+                        }
+                    }
+
+                    float now = Time.time;
+                    for (int i = 0; i < director.Units.Count; i++)
+                    {
+                        SettlerUnit u = director.Units[i];
+                        if (u == null || !u.IsAlive || u.Owner != Faction.Blue) continue;
+                        int id = u.GetHashCode();
+                        Vector3 p = u.transform.position;
+                        if (!lastPos.TryGetValue(id, out Vector3 lp) || (new Vector2(p.x - lp.x, p.z - lp.z)).magnitude > 0.2f)
+                        {
+                            lastPos[id] = p;
+                            stillSince[id] = now;
+                            continue;
+                        }
+
+                        float still = now - stillSince[id];
+                        bool builderWait = u.Type == UnitType.Builder && u.DebugPhase == "PerformAction" && u.DebugJobInfo.Contains("mats=False");
+                        bool travel = u.DebugIsTravelPhase;
+                        float limit = builderWait ? 60f : 8f;
+                        if ((travel || builderWait) && still > limit)
+                        {
+                            string key = id + ":" + Mathf.FloorToInt(stillSince[id]);
+                            if (reported.Add(key))
+                            {
+                                bool onBridge = director.World.IsOnBridge(p, out _, out _);
+                                Vector2Int z = director.Territory.WorldToZone(p);
+                                float river = director.World.GetRiverSignedDistance(p);
+                                BridgeInfo bi = director.World.FindBestBridge(p, u.DebugMoveTarget);
+                                Vector3 rel = p - bi.Center; rel.y = 0f;
+                                float alongB = Vector3.Dot(rel, bi.CrossDir);
+                                float sideB = Vector3.Dot(rel, bi.RiverDir);
+                                float tSide = director.World.GetRiverSignedDistance(u.DebugMoveTarget);
+                                string nearObs = "none";
+                                float bestObs = 999f;
+                                var obsList = director.GetBuildingObstacles();
+                                for (int o = 0; obsList != null && o < obsList.Count; o++)
+                                {
+                                    float od = Vector2.Distance(new Vector2(p.x, p.z), obsList[o].CenterXZ) - obsList[o].Radius;
+                                    if (od < bestObs) { bestObs = od; nearObs = $"{obsList[o].CenterXZ}/r{obsList[o].Radius:F1}"; }
+                                }
+                                float bestFence = 999f;
+                                for (int f = 0; f < director.Fences.ActiveFences.Count; f++)
+                                {
+                                    var fz = director.Fences.ActiveFences[f];
+                                    for (int s = 0; s < fz.AllSegments.Count; s++)
+                                        bestFence = Mathf.Min(bestFence, ZoneFenceSystem.DistancePointToSegment(new Vector2(p.x, p.z), fz.AllSegments[s].A, fz.AllSegments[s].B));
+                                }
+                                string fenceInfo = "";
+                                for (int f2 = 0; f2 < director.Fences.ActiveFences.Count; f2++)
+                                {
+                                    var fz2 = director.Fences.ActiveFences[f2];
+                                    bool uIn = ZoneFenceSystem.IsPointInsidePolygon(new Vector2(p.x, p.z), fz2.InsetPolygonXZ);
+                                    bool tIn = ZoneFenceSystem.IsPointInsidePolygon(new Vector2(u.DebugMoveTarget.x, u.DebugMoveTarget.z), fz2.InsetPolygonXZ);
+                                    fenceInfo += $"[fence{fz2.Zone} owner={fz2.Owner} unitInside={uIn} targetInside={tIn} gates={fz2.Gates.Count}] ";
+                                }
+                                sb.AppendLine($"STUCK {u.Type} phase={u.DebugPhase} {u.DebugNav} {fenceInfo}still={still:F1}s pos={p:F1} zone={z} onBridge={onBridge} river={river:F1} targetRiver={tSide:F1} target={u.DebugMoveTarget:F1} stuckTimer={u.DebugStuckTimer:F1} {u.DebugJobInfo} | nearestObstacleGap={bestObs:F1} {nearObs} nearestFenceDist={bestFence:F1}");
+                            }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Time.timeScale = prevScale;
+            }
+
+            string path = System.IO.Path.Combine(Application.dataPath, "..", "Logs", "stuck-diag.txt");
+            System.IO.File.WriteAllText(path, sb.ToString());
+            Assert.AreEqual(0, reported.Count, "Units stalled while travelling/building. See " + path);
+        }
+
         [UnityTest]
         public IEnumerator ZoneFence_HasAtMostOneGatePerNeighborSide_AndVikingLogVisuals()
         {
