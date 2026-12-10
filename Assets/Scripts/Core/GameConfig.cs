@@ -70,6 +70,14 @@ namespace SunnySettlers.Core
         public const float FenceCollisionClearance = 0.45f;
         public const float OwnerFenceCollisionClearance = 0.30f;
 
+        // Stuck-unit collision bypass (> 10 logical ticks in one place ignores blocking obstacles until clear)
+        public const float UnitStuckTickInterval = 0.10f;
+        public const int UnitCollisionBypassTriggerTicks = 10;
+        public const float UnitStuckProgressRadius = 0.45f;
+        public const float UnitCollisionBypassMinDuration = 1.2f;
+        public const float UnitCollisionBypassMaxDuration = 4.0f;
+        public const float UnitCollisionBypassHardCapDuration = 6.0f;
+
         public static float GetMaxEffectiveFenceDps() =>
             ZoneFenceMaxHp / Mathf.Max(1f, ZoneFenceMinBreachCycles * SoldierTrainDuration);
 

@@ -2227,5 +2227,134 @@ namespace SunnySettlers.Tests.PlayMode
                 Object.DestroyImmediate(uiRt);
             }
         }
+
+        [UnityTest]
+        public IEnumerator StuckUnit_BypassActivatesAfter10TicksOnFenceAndReachesTarget()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.Fences);
+            Assert.IsNotNull(director.Territory);
+
+            Vector2Int blueHome = new Vector2Int(0, 0);
+            int cost = director.Fences.GetZoneFenceWoodCost(blueHome);
+            if (director.BlueEconomy.Wood < cost)
+            {
+                director.BlueEconomy.AddResource(ResourceType.Wood, cost + 10);
+            }
+            Assert.IsTrue(director.TryBuildZoneFence(Faction.Blue, blueHome, out string err), err);
+
+            ZoneFenceData fence = director.Fences.GetFenceData(blueHome);
+            Assert.IsNotNull(fence);
+            Assert.Greater(fence.SolidSegments.Count, 0);
+
+            // Seal gates on this test fence so the direct step collides squarely with a real solid fence segment
+            fence.Gates.Clear();
+            ZoneFenceSystem.BuildZoneFenceGeometry(
+                fence.InsetPolygonXZ,
+                fence.CentroidXZ,
+                fence.Gates,
+                fence.SolidSegments,
+                fence.AllSegments);
+
+            Vector3 startPos = Vector3.zero;
+            Vector3 goalPos = Vector3.zero;
+            Vector2 inward = Vector2.zero;
+            bool foundDrySeg = false;
+            for (int s = 0; s < fence.SolidSegments.Count; s++)
+            {
+                FenceSegment seg = fence.SolidSegments[s];
+                Vector2 mid = (seg.A + seg.B) * 0.5f;
+                Vector2 inDir = (fence.CentroidXZ - mid).normalized;
+                Vector3 candStart = new Vector3(mid.x + inDir.x * 1.1f, 0f, mid.y + inDir.y * 1.1f);
+                Vector3 candGoal = new Vector3(mid.x - inDir.x * 4.5f, 0f, mid.y - inDir.y * 4.5f);
+                if (director.World.IsInsidePlayableIsland(candStart, 3.0f) &&
+                    director.World.IsInsidePlayableIsland(candGoal, 3.0f) &&
+                    !director.World.IsInRiverWater(candStart) &&
+                    !director.World.IsInRiverWater(candGoal) &&
+                    director.World.GetRiverSignedDistance(candStart) < -3.0f &&
+                    director.World.GetRiverSignedDistance(candGoal) < -3.0f)
+                {
+                    startPos = candStart;
+                    goalPos = candGoal;
+                    inward = inDir;
+                    foundDrySeg = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(foundDrySeg, "Expected at least one inland dry fence segment on Blue home zone.");
+            startPos.y = director.World.SampleWalkHeight(startPos.x, startPos.z);
+            goalPos.y = director.World.SampleWalkHeight(goalPos.x, goalPos.z);
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            SettlerUnit unit = director.SpawnUnit(UnitType.Carrier, Faction.Blue, startPos, blueHall);
+            Assert.IsNotNull(unit);
+            unit.enabled = false; // Drive MoveTowards deterministically in this test
+
+            bool sawBypassEnter = false;
+            bool reachedGoal = false;
+            for (int step = 0; step < 120; step++)
+            {
+                bool arrived = unit.StepMoveTowardsForTest(goalPos, GameConfig.CarrierMoveSpeed, 0.05f);
+                if (unit.IsIgnoringCollisions) sawBypassEnter = true;
+                if (arrived)
+                {
+                    reachedGoal = true;
+                    break;
+                }
+            }
+
+            Assert.IsTrue(sawBypassEnter, "Unit stalled on a fence must activate collision-bypass after > 10 ticks.");
+            Assert.IsTrue(reachedGoal, "Unit with collision-bypass enabled must cross the blocking fence and reach its target.");
+
+            // Continue stepping past MinDuration on clear ground away from goal and verify bypass exits cleanly
+            Vector3 clearDest = goalPos - new Vector3(inward.x * 8f, 0f, inward.y * 8f);
+            for (int step = 0; step < 40; step++)
+            {
+                unit.StepMoveTowardsForTest(clearDest, GameConfig.CarrierMoveSpeed, 0.05f);
+            }
+            Assert.IsFalse(unit.IsIgnoringCollisions, "Unit must resume normal collision handling once clear and past MinDuration.");
+        }
+
+        [UnityTest]
+        public IEnumerator StuckUnit_BridgeAbutmentOffset_CrossesRiverCleanly()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+            Assert.Greater(director.World.Bridges.Count, 0);
+
+            BridgeInfo bridge = director.World.Bridges[0];
+            Vector3 startPos = bridge.BlueBankEntry + bridge.RiverDir * (bridge.HalfWidth + 0.6f) - bridge.CrossDir * 0.8f;
+            startPos = director.World.ClampOutOfRiverWater(startPos, -1f);
+            startPos.y = director.World.SampleWalkHeight(startPos.x, startPos.z);
+
+            Vector3 targetPos = bridge.RedBankEntry + bridge.CrossDir * 4.5f;
+            targetPos = director.World.ClampOutOfRiverWater(targetPos, 1f);
+            targetPos.y = director.World.SampleWalkHeight(targetPos.x, targetPos.z);
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            SettlerUnit unit = director.SpawnUnit(UnitType.Carrier, Faction.Blue, startPos, blueHall);
+            Assert.IsNotNull(unit);
+            unit.enabled = false;
+
+            bool arrived = false;
+            for (int step = 0; step < 180; step++)
+            {
+                if (unit.StepMoveTowardsForTest(targetPos, GameConfig.CarrierMoveSpeed, 0.05f))
+                {
+                    arrived = true;
+                    break;
+                }
+            }
+
+            Assert.IsTrue(arrived, "Unit starting laterally offset at a bridge abutment must reach the far bank.");
+            Assert.Greater(director.World.GetRiverSignedDistance(unit.transform.position), 2.0f,
+                "Unit must end cleanly across the river on the Red side.");
+        }
     }
 }

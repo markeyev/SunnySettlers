@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.30.2 (2026-12-10)
+### Client (`v0.30.2`)
+- **Collision-Ignore Unstuck Failsafe (> 10 Ticks) (`SettlerUnit`, `GameConfig`)**:
+  - Added an FPS-independent `StuckCollisionBypassState` tracker (`0.10s` logical ticks; triggers after `> 10` ticks within `0.45m`) so any unit trapped against fences, buildings, bridge abutments, or unit crowds automatically enters collision-bypass mode (`IsIgnoringCollisions`) until clear of obstacles (min `1.2s`, hard cap `6.0s`).
+  - Improved river-bridge approach steering when laterally offset near bridge entries (`bridge.Center` alignment) and prevented idle patrol soldiers from chasing targets inside intact enemy palisades.
+  - Preserved the anti-exploit guard so units attacking an enemy-fenced zone cannot phase through enemy palisades from outside.
+
+### Server (`v0.30.2`) — Hosted Only (No GitHub Release Binary)
+- **Live Dedicated Server & Coordinator (`SunnySettlers v0.30.2`, `ServerCoordinator v0.30.2`)**:
+  - Deployed authoritative unit collision-bypass simulation & bridge recovery fixes and updated `https://sunnysettlers.markeyev.ru` (`35.238.83.2`) to `serverVersion: "0.30.2"`, `minClientVersion: "0.30.2"`.
+
 ## v0.30.1 (2026-12-10)
 ### Client (`v0.30.1`)
 - **Option B "Floating Glass & Crest" High-Fidelity Visual Polish (`GameShellUI`, `ToyIconGenerator`, `Palette`, `UiIconStudioRenderer`)**:

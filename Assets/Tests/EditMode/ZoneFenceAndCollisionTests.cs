@@ -572,5 +572,84 @@ namespace SunnySettlers.Tests.EditMode
                 GameConfig.OwnerFenceCollisionClearance);
             Assert.IsTrue(blockedForEnemy, "Enemy unit must still be completely blocked by gated wall.");
         }
+
+        [Test]
+        public void StuckCollisionBypass_TriggersAfterMoreThan10TicksAndClearsWhenUnobstructed()
+        {
+            var tracker = new StuckCollisionBypassState();
+            Vector3 start = new Vector3(10f, 0f, 10f);
+            tracker.Reset(start);
+
+            bool sawFlipAtTick5 = false;
+            for (int tick = 1; tick <= 10; tick++)
+            {
+                Vector3 wobble = start + new Vector3((tick % 2 == 0 ? 0.15f : -0.15f), 0f, 0.10f);
+                bool bypassing = tracker.Advance(wobble, GameConfig.UnitStuckTickInterval, false);
+                if (tick == 5 && tracker.JustFlippedAvoidSign)
+                {
+                    sawFlipAtTick5 = true;
+                }
+                Assert.IsFalse(bypassing, $"Bypass must not activate on or before tick 10 (tick={tick}).");
+                Assert.AreEqual(tick, tracker.StuckTicks);
+            }
+            Assert.IsTrue(sawFlipAtTick5, "Avoid sign should flip once at tick 5 before triggering full collision bypass.");
+
+            // Tick 11 (> 10 ticks in one place) triggers collision bypass
+            bool enteredBypass = tracker.Advance(start, GameConfig.UnitStuckTickInterval, false);
+            Assert.IsTrue(enteredBypass, "Collision bypass must activate once stuck for more than 10 ticks.");
+
+            // Must stay in bypass while obstructed even after MinDuration elapses
+            float elapsed = 0f;
+            while (elapsed < GameConfig.UnitCollisionBypassMinDuration + 0.3f)
+            {
+                elapsed += 0.1f;
+                Assert.IsTrue(tracker.Advance(start + Vector3.forward * 2f, 0.1f, false),
+                    "Bypass must stay active while still intersecting an obstacle (until hard cap).");
+            }
+
+            // Once clear of obstacles and past MinDuration, normal collisions resume
+            bool stillBypassing = tracker.Advance(start + Vector3.forward * 4f, 0.1f, true);
+            Assert.IsFalse(stillBypassing, "Bypass must turn off cleanly once past MinDuration and clear of obstacles.");
+        }
+
+        [Test]
+        public void StuckCollisionBypass_IsFrameRateIndependentAcross30HzAnd120Hz()
+        {
+            Vector3 stuckPos = new Vector3(-5f, 0f, -5f);
+
+            var tracker30 = new StuckCollisionBypassState();
+            tracker30.Reset(stuckPos);
+            float t30 = 0f;
+            while (t30 < 0.95f)
+            {
+                float dt = 1f / 30f;
+                t30 += dt;
+                Assert.IsFalse(tracker30.Advance(stuckPos, dt, false), $"30Hz must not trigger before 1.0s (t={t30:F3}).");
+            }
+            while (t30 < 1.18f)
+            {
+                float dt = 1f / 30f;
+                t30 += dt;
+                tracker30.Advance(stuckPos, dt, false);
+            }
+            Assert.IsTrue(tracker30.IsBypassing, "30Hz must activate bypass right after > 10 logical ticks (1.1s).");
+
+            var tracker120 = new StuckCollisionBypassState();
+            tracker120.Reset(stuckPos);
+            float t120 = 0f;
+            while (t120 < 0.95f)
+            {
+                float dt = 1f / 120f;
+                t120 += dt;
+                Assert.IsFalse(tracker120.Advance(stuckPos, dt, false), $"120Hz must not trigger before 1.0s (t={t120:F3}).");
+            }
+            while (t120 < 1.18f)
+            {
+                float dt = 1f / 120f;
+                t120 += dt;
+                tracker120.Advance(stuckPos, dt, false);
+            }
+            Assert.IsTrue(tracker120.IsBypassing, "120Hz must activate bypass right after > 10 logical ticks (1.1s).");
+        }
     }
 }

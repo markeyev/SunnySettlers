@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.30.1
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.30.1
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.30.2
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.30.2
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.30.2` — Ready to Paste)
+
+### Sunny Settlers v0.30.2 — Collision-Bypass Unstuck Mechanism & Bridge Recovery
+- **Automatic Collision-Bypass (> 10 Ticks Stuck)**: Any settler or soldier pinned in place against a palisade fence, building corner, bridge abutment, or unit crowd for more than 10 ticks (`~1.1s`) now temporarily ignores blocking collisions until back on open ground, ensuring workers, carriers, builders, and scouts never stall permanently.
+- **Cleaner Bridge Approaches**: Fixed laterally offset river-crossing paths so units align smoothly onto the bridge center deck before crossing instead of clipping beside abutments.
+- **Online PvP Sync Updated**: Dedicated server and matchmaking coordinator updated to **`v0.30.2`** at `https://sunnysettlers.markeyev.ru`.
 
 ## Devlog / Release Notes (`v0.30.1` — Ready to Paste)
 
