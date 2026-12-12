@@ -581,6 +581,134 @@ namespace SunnySettlers.UI
             }
         }
 
+        private static Texture2D _attackCursorTex;
+
+        /// <summary>
+        /// Returns a cached 32x32 crossed-swords cursor texture (CPU-readable RGBA32, hotspot at top-left blade tip (4,4)).
+        /// </summary>
+        public static Texture2D GetAttackCursorTexture()
+        {
+            if (_attackCursorTex != null) return _attackCursorTex;
+
+            const int s = 32;
+            Texture2D work = NewCanvas(s);
+
+            Color outline = new Color(0.10f, 0.08f, 0.07f, 1f);
+            Color steelBright = new Color(0.97f, 0.98f, 1.00f, 1f);
+            Color steelEdge = new Color(0.60f, 0.67f, 0.75f, 1f);
+            Color gold = new Color(0.96f, 0.77f, 0.25f, 1f);
+            Color crimson = new Color(0.86f, 0.19f, 0.19f, 1f);
+
+            // Secondary blade: top-right (27,27) down-left to pommel (5,5)
+            DrawSwordStroke(work, 27, 27, 9, 9, steelEdge, steelBright, 1.45f);
+            DrawLineSegment(work, 10, 10, 5, 5, crimson, 1.35f);
+            DrawLineSegment(work, 7, 13, 13, 7, gold, 1.35f); // crossguard
+            DrawCircleExact(work, 5, 5, 1.6f, gold); // pommel
+
+            // Primary blade (overlaps in front): top-left tip (3,28) down-right to pommel (26,5)
+            DrawSwordStroke(work, 3, 28, 22, 9, steelEdge, steelBright, 1.55f);
+            DrawLineSegment(work, 22, 9, 27, 4, crimson, 1.35f);
+            DrawLineSegment(work, 18, 5, 25, 12, gold, 1.35f); // crossguard
+            DrawCircleExact(work, 27, 4, 1.6f, gold); // pommel
+
+            // Warm clash sparkle at blade intersection
+            DrawCircleExact(work, 15.5f, 15.5f, 1.3f, gold);
+
+            // Apply 1px dark contrast outline onto transparent neighbors so cursor pops on any terrain
+            Color[] src = work.GetPixels();
+            Color[] dst = new Color[src.Length];
+            for (int y = 0; y < s; y++)
+            {
+                for (int x = 0; x < s; x++)
+                {
+                    int idx = y * s + x;
+                    if (src[idx].a > 0.1f)
+                    {
+                        dst[idx] = src[idx];
+                        continue;
+                    }
+
+                    bool hasNeighbor = false;
+                    for (int dy = -1; dy <= 1 && !hasNeighbor; dy++)
+                    {
+                        int ny = y + dy;
+                        if (ny < 0 || ny >= s) continue;
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx;
+                            if (nx < 0 || nx >= s) continue;
+                            if (src[ny * s + nx].a > 0.5f)
+                            {
+                                hasNeighbor = true;
+                                break;
+                            }
+                        }
+                    }
+                    dst[idx] = hasNeighbor ? outline : new Color(0f, 0f, 0f, 0f);
+                }
+            }
+
+            work.SetPixels(dst);
+            work.name = "AttackCursor_CrossedSwords";
+            work.wrapMode = TextureWrapMode.Clamp;
+            work.Apply(false, false);
+            _attackCursorTex = work;
+            return _attackCursorTex;
+        }
+
+        private static void DrawSwordStroke(Texture2D tex, float x0, float y0, float x1, float y1, Color edgeCol, Color coreCol, float radius)
+        {
+            DrawLineSegment(tex, x0, y0, x1, y1, edgeCol, radius);
+            DrawLineSegment(tex, x0, y0, x1, y1, coreCol, Mathf.Max(0.65f, radius * 0.55f));
+        }
+
+        private static void DrawLineSegment(Texture2D tex, float x0, float y0, float x1, float y1, Color c, float radius)
+        {
+            Vector2 a = new Vector2(x0, y0);
+            Vector2 b = new Vector2(x1, y1);
+            Vector2 ab = b - a;
+            float lenSq = Mathf.Max(0.0001f, ab.sqrMagnitude);
+            float rSq = radius * radius;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(x0, x1) - radius - 1f));
+            int maxX = Mathf.Min(tex.width - 1, Mathf.CeilToInt(Mathf.Max(x0, x1) + radius + 1f));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(y0, y1) - radius - 1f));
+            int maxY = Mathf.Min(tex.height - 1, Mathf.CeilToInt(Mathf.Max(y0, y1) + radius + 1f));
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float t = Mathf.Clamp01(Vector2.Dot(new Vector2(x, y) - a, ab) / lenSq);
+                    Vector2 proj = a + ab * t;
+                    if ((new Vector2(x, y) - proj).sqrMagnitude <= rSq)
+                    {
+                        tex.SetPixel(x, y, c);
+                    }
+                }
+            }
+        }
+
+        private static void DrawCircleExact(Texture2D tex, float cx, float cy, float radius, Color c)
+        {
+            float rSq = radius * radius;
+            int minX = Mathf.Max(0, Mathf.FloorToInt(cx - radius - 1f));
+            int maxX = Mathf.Min(tex.width - 1, Mathf.CeilToInt(cx + radius + 1f));
+            int minY = Mathf.Max(0, Mathf.FloorToInt(cy - radius - 1f));
+            int maxY = Mathf.Min(tex.height - 1, Mathf.CeilToInt(cy + radius + 1f));
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float dx = x - cx;
+                    float dy = y - cy;
+                    if (dx * dx + dy * dy <= rSq)
+                    {
+                        tex.SetPixel(x, y, c);
+                    }
+                }
+            }
+        }
+
         private static Sprite ToSprite(Texture2D tex) =>
             Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
     }

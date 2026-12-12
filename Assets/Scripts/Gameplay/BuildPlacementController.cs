@@ -17,6 +17,8 @@ namespace SunnySettlers.Gameplay
         public string HoverStatusText { get; private set; } = "";
         public bool HoverIsValid { get; private set; }
         public bool HoverIsAssault { get; private set; }
+        public bool IsAttackCursorActive { get; private set; }
+        public BuildingInstance HoveredAttackGarrison { get; private set; }
 
         public string InspectTitle { get; private set; } = "";
         public string InspectDetail { get; private set; } = "";
@@ -35,6 +37,7 @@ namespace SunnySettlers.Gameplay
         private GameObject _previewRoot;
         private GameObject _rangeRing;
         private GameObject _demolishRing;
+        private GameObject _attackTargetRing;
         private Renderer[] _previewRenderers;
         private Material _validMat;
         private Material _assaultMat;
@@ -189,6 +192,68 @@ namespace SunnySettlers.Gameplay
             _demolishRing.SetActive(false);
         }
 
+        private void EnsureAttackTargetRing()
+        {
+            if (_attackTargetRing != null) return;
+            _attackTargetRing = ToyBuildingFactory.AddPart(
+                null,
+                PrimitiveType.Cylinder,
+                "MilitiaAttackTargetRing",
+                Vector3.zero,
+                new Vector3(5.2f, 0.045f, 5.2f),
+                Vector3.zero,
+                _assaultMat != null ? _assaultMat : _invalidMat);
+            _attackTargetRing.SetActive(false);
+        }
+
+        private void SetAttackCursor(bool active, BuildingInstance targetGarrison = null)
+        {
+            HoveredAttackGarrison = active ? targetGarrison : null;
+            if (active && targetGarrison != null)
+            {
+                EnsureAttackTargetRing();
+                if (_attackTargetRing != null)
+                {
+                    float pulse = 1f + 0.08f * Mathf.Sin(Time.unscaledTime * 7f);
+                    float d = Mathf.Max(4.2f, targetGarrison.Spec.FootprintRadius * 2.6f) * pulse;
+                    _attackTargetRing.transform.position = targetGarrison.transform.position + Vector3.up * 0.08f;
+                    _attackTargetRing.transform.localScale = new Vector3(d, 0.045f, d);
+                    _attackTargetRing.SetActive(true);
+                }
+            }
+            else if (_attackTargetRing != null && _attackTargetRing.activeSelf)
+            {
+                _attackTargetRing.SetActive(false);
+            }
+
+            if (active == IsAttackCursorActive) return;
+            IsAttackCursorActive = active;
+            if (active)
+            {
+                Cursor.SetCursor(SunnySettlers.UI.ToyIconGenerator.GetAttackCursorTexture(), new Vector2(4f, 4f), CursorMode.Auto);
+            }
+            else
+            {
+                Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            }
+        }
+
+        private void OnDisable()
+        {
+            SetAttackCursor(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (IsAttackCursorActive)
+            {
+                IsAttackCursorActive = false;
+                HoveredAttackGarrison = null;
+                Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            }
+            if (_attackTargetRing != null) Destroy(_attackTargetRing);
+        }
+
         private void ClearPreview()
         {
             if (_previewRoot != null)
@@ -209,6 +274,7 @@ namespace SunnySettlers.Gameplay
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
+                SetAttackCursor(false);
                 ClearWorldInspect();
                 _hoverCacheValid = false;
                 return;
@@ -219,6 +285,7 @@ namespace SunnySettlers.Gameplay
             Mouse mouse = Mouse.current;
             if (_director == null || (mouse == null && !_pointerOverride.HasValue))
             {
+                SetAttackCursor(false);
                 ClearWorldInspect();
                 _hoverCacheValid = false;
                 return;
@@ -227,6 +294,7 @@ namespace SunnySettlers.Gameplay
             if (_cam == null) _cam = Camera.main;
             if (_cam == null)
             {
+                SetAttackCursor(false);
                 ClearWorldInspect();
                 _hoverCacheValid = false;
                 return;
@@ -251,8 +319,12 @@ namespace SunnySettlers.Gameplay
                     _hoverCacheValid = true;
                     UpdateWorldHoverInspect(screenPos);
                 }
+                else if (IsAttackCursorActive && HoveredAttackGarrison != null)
+                {
+                    SetAttackCursor(true, HoveredAttackGarrison);
+                }
 
-                // Direct click on an explored enemy Militia Reserve zone (when idle) dispatches Soldiers to defeat it
+                // Direct click on an explored enemy Militia Reserve (when idle) dispatches Soldiers to defeat it
                 bool idleClickLeft = mouse != null && mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
                 if (idleClickLeft && (EventSystem.current == null || !IsScreenPosOverUI(screenPos)))
                 {
@@ -268,6 +340,7 @@ namespace SunnySettlers.Gameplay
             {
                 SelectBuilding(null);
                 SetDemolishMode(false);
+                SetAttackCursor(false);
                 return;
             }
 
@@ -275,6 +348,7 @@ namespace SunnySettlers.Gameplay
             {
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
+                SetAttackCursor(false);
                 if (!IsDemolishMode) HoverStatusText = "";
                 return;
             }
@@ -282,6 +356,7 @@ namespace SunnySettlers.Gameplay
             bool clickLeft = mouse != null && mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
             if (IsDemolishMode)
             {
+                SetAttackCursor(false);
                 TryProcessDemolishAt(screenPos, clickLeft);
             }
             else
@@ -300,10 +375,26 @@ namespace SunnySettlers.Gameplay
         {
             ClearWorldInspect();
             InspectScreenPos = screenPos;
-            if (_director == null) return;
+            if (_director == null)
+            {
+                SetAttackCursor(false);
+                return;
+            }
             if (_cam == null) _cam = Camera.main;
-            if (_cam == null) return;
-            if (EventSystem.current != null && IsScreenPosOverUI(screenPos)) return;
+            if (_cam == null || (EventSystem.current != null && IsScreenPosOverUI(screenPos)))
+            {
+                SetAttackCursor(false);
+                return;
+            }
+
+            if (TryFindAttackableEnemyMilitia(screenPos, out BuildingInstance atkGarrison))
+            {
+                SetAttackCursor(true, atkGarrison);
+            }
+            else
+            {
+                SetAttackCursor(false);
+            }
 
             Ray ray = _cam.ScreenPointToRay(screenPos);
             BuildingInstance hoveredBuilding = null;
@@ -568,7 +659,7 @@ namespace SunnySettlers.Gameplay
                     }
                     else
                     {
-                        InspectDetail = $"Waiting for {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W · {_director.CountUnits(b.Owner, UnitType.Soldier)}/{GameConfig.GetMaxSoldiers(b.Owner)} Soldiers";
+                        InspectDetail = $"Waiting for {GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W · {_director.CountUnits(b.Owner, UnitType.Soldier)}/{_director.GetMaxSoldiers(b.Owner)} Soldiers";
                     }
                     break;
                 case BuildingType.MilitiaGarrison:
@@ -576,7 +667,7 @@ namespace SunnySettlers.Gameplay
                     {
                         bool adj = _director.Territory != null && _director.Territory.IsZoneAdjacentToFaction(b.ZoneCoord, LocalFaction);
                         InspectDetail = adj
-                            ? $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Click to attack ({_director.CountAvailableSoldiers(LocalFaction)} ready)"
+                            ? $"ATTACK! Click to send Soldiers ({_director.CountAvailableSoldiers(LocalFaction)} ready) · HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia)"
                             : $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Blocks enemy towers";
                     }
                     else
@@ -748,6 +839,26 @@ namespace SunnySettlers.Gameplay
             }
 
             BuildingType bType = SelectedType.Value;
+            if (bType == BuildingType.DefenseTower && TryFindAttackableEnemyMilitia(screenPos, out BuildingInstance directGarrison))
+            {
+                if (_previewRoot != null) _previewRoot.SetActive(false);
+                SetAttackCursor(true, directGarrison);
+                int readySoldiers = _director.CountAvailableSoldiers(LocalFaction);
+                HoverIsValid = readySoldiers > 0;
+                HoverIsAssault = HoverIsValid;
+                HoverStatusText = readySoldiers > 0
+                    ? $"ATTACK MILITIA RESERVE! Click to send Soldiers ({readySoldiers} ready)"
+                    : "Need at least 1 idle Soldier to attack the Militia Reserve!";
+                if (clickLeft && DispatchMilitiaAttack(directGarrison.ZoneCoord, directGarrison.transform.position))
+                {
+                    SelectBuilding(null);
+                    SetAttackCursor(false);
+                    return true;
+                }
+                return false;
+            }
+            SetAttackCursor(false);
+
             BuildingSpec spec = GameConfig.GetSpec(bType);
             Vector2Int zone = _director.Territory.WorldToZone(hitPos);
 
@@ -842,46 +953,80 @@ namespace SunnySettlers.Gameplay
             return false;
         }
 
-        private bool TryIdleClickEnemyMilitia(Vector2 screenPos)
+        public bool TryClickAttackMilitiaAtForTest(Vector2 screenPos)
         {
+            return TryIdleClickEnemyMilitia(screenPos);
+        }
+
+        private bool TryFindAttackableEnemyMilitia(Vector2 screenPos, out BuildingInstance garrison)
+        {
+            garrison = null;
             if (_director == null || _director.Territory == null || _cam == null) return false;
+            if (EventSystem.current != null && IsScreenPosOverUI(screenPos)) return false;
+
             Ray ray = _cam.ScreenPointToRay(screenPos);
-
-            Vector2Int zone = default;
-            Vector3 feedbackPos = Vector3.zero;
-            bool hasTargetZone = false;
-
+            BuildingInstance closestHit = null;
+            float bestDist = float.MaxValue;
             int hitCount = Physics.RaycastNonAlloc(ray, _hoverHitBuffer, 300f);
             for (int i = 0; i < hitCount; i++)
             {
                 if (_hoverHitBuffer[i].collider == null) continue;
-                var hitBldg = _hoverHitBuffer[i].collider.GetComponentInParent<BuildingInstance>();
-                if (hitBldg != null && !hitBldg.IsDestroyed)
+                var b = _hoverHitBuffer[i].collider.GetComponentInParent<BuildingInstance>();
+                if (b != null && !b.IsDestroyed && _hoverHitBuffer[i].distance < bestDist)
                 {
-                    if (hitBldg.Type == BuildingType.MilitiaGarrison && hitBldg.Owner != LocalFaction && hitBldg.State == BuildingState.Complete && hitBldg.CurrentHp > 0f)
-                    {
-                        zone = hitBldg.ZoneCoord;
-                        feedbackPos = hitBldg.transform.position;
-                        hasTargetZone = true;
-                        break;
-                    }
-                    return false;
+                    bestDist = _hoverHitBuffer[i].distance;
+                    closestHit = b;
                 }
             }
 
-            if (!hasTargetZone)
+            if (closestHit != null)
             {
-                if (!TryRaycastGround(ray, out Vector3 hitPos) || !_director.Territory.IsInsidePlayableZones(hitPos)) return false;
-                zone = _director.Territory.WorldToZone(hitPos);
-                feedbackPos = hitPos;
-                Faction zoneOwner = _director.Territory.GetZoneOwner(zone);
-                if (zoneOwner == LocalFaction || zoneOwner == Faction.None) return false;
-                if (_director.Territory.FindCompletedMilitiaGarrisonInZone(zone, zoneOwner, _director.Buildings) == null) return false;
+                if (closestHit.Type == BuildingType.MilitiaGarrison
+                    && closestHit.Owner != LocalFaction
+                    && closestHit.State == BuildingState.Complete
+                    && closestHit.CurrentHp > 0f
+                    && (_director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, closestHit.ZoneCoord))
+                    && _director.Territory.IsZoneAdjacentToFaction(closestHit.ZoneCoord, LocalFaction))
+                {
+                    garrison = closestHit;
+                    return true;
+                }
+                return false;
             }
 
-            if (_director.Fog != null && !_director.Fog.IsZoneExplored(LocalFaction, zone)) return false;
-            if (!_director.Territory.IsZoneAdjacentToFaction(zone, LocalFaction)) return false;
+            if (!TryRaycastGround(ray, out Vector3 hitPos) || !_director.Territory.IsInsidePlayableZones(hitPos))
+                return false;
 
+            float bestProx = float.MaxValue;
+            BuildingInstance nearGarrison = null;
+            for (int i = 0; i < _director.Buildings.Count; i++)
+            {
+                BuildingInstance b = _director.Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner == LocalFaction || b.Type != BuildingType.MilitiaGarrison
+                    || b.State != BuildingState.Complete || b.CurrentHp <= 0f)
+                {
+                    continue;
+                }
+                float d = PlanarDist(hitPos, b.transform.position);
+                if (d <= b.Spec.FootprintRadius + 2.2f && d < bestProx)
+                {
+                    bestProx = d;
+                    nearGarrison = b;
+                }
+            }
+
+            if (nearGarrison != null
+                && (_director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, nearGarrison.ZoneCoord))
+                && _director.Territory.IsZoneAdjacentToFaction(nearGarrison.ZoneCoord, LocalFaction))
+            {
+                garrison = nearGarrison;
+                return true;
+            }
+            return false;
+        }
+
+        private bool DispatchMilitiaAttack(Vector2Int zone, Vector3 feedbackPos)
+        {
             if (OnCustomSiegeMilitiaRequest != null)
             {
                 return OnCustomSiegeMilitiaRequest(zone);
@@ -892,6 +1037,39 @@ namespace SunnySettlers.Gameplay
             }
             FloatingFeedback.SpawnText(feedbackPos + Vector3.up * 1.4f, msg, Palette.AlertCoral, 0.9f);
             return false;
+        }
+
+        private bool TryIdleClickEnemyMilitia(Vector2 screenPos)
+        {
+            if (_director == null || _director.Territory == null || _cam == null) return false;
+
+            if (TryFindAttackableEnemyMilitia(screenPos, out BuildingInstance directGarrison))
+            {
+                return DispatchMilitiaAttack(directGarrison.ZoneCoord, directGarrison.transform.position);
+            }
+
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            int hitCount = Physics.RaycastNonAlloc(ray, _hoverHitBuffer, 300f);
+            for (int i = 0; i < hitCount; i++)
+            {
+                if (_hoverHitBuffer[i].collider == null) continue;
+                var hitBldg = _hoverHitBuffer[i].collider.GetComponentInParent<BuildingInstance>();
+                if (hitBldg != null && !hitBldg.IsDestroyed)
+                {
+                    // Clicked a non-garrison building (not a garrison click)
+                    return false;
+                }
+            }
+
+            if (!TryRaycastGround(ray, out Vector3 hitPos) || !_director.Territory.IsInsidePlayableZones(hitPos)) return false;
+            Vector2Int zone = _director.Territory.WorldToZone(hitPos);
+            Faction zoneOwner = _director.Territory.GetZoneOwner(zone);
+            if (zoneOwner == LocalFaction || zoneOwner == Faction.None) return false;
+            if (_director.Territory.FindCompletedMilitiaGarrisonInZone(zone, zoneOwner, _director.Buildings) == null) return false;
+            if (_director.Fog != null && !_director.Fog.IsZoneExplored(LocalFaction, zone)) return false;
+            if (!_director.Territory.IsZoneAdjacentToFaction(zone, LocalFaction)) return false;
+
+            return DispatchMilitiaAttack(zone, hitPos);
         }
 
         private bool IsScreenPosOverUI(Vector2 screenPos)

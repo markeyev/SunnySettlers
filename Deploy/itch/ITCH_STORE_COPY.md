@@ -59,11 +59,19 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.31.1
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.31.1
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.32.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.32.0
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.32.0` — Ready to Paste)
+
+### Sunny Settlers v0.32.0 — Stronger Watchtowers, Population-Scaled Armies & Attack Cursor
+- **Stronger Watchtowers**: Watchtowers are now sturdier (`320 HP`) and hit harder and faster (`28` arrow damage every `1.45s` across a wider `19.5m` range, with Town Halls guarding `21.0m`), making frontier defense and assaults much more rewarding.
+- **Population-Based Soldier Limit (`1` per `2.3` Citizens)**: Your army cap now scales directly with your kingdom's total population (`1` Soldier for every `2.3` citizens), displayed live in the top-left HUD alongside your citizen count.
+- **Crossed-Swords Attack Cursor & Click-to-Siege**: Hovering an explored bordering enemy Citizen Militia Reserve now turns your cursor into a crossed-swords attack symbol with a pulsing target ring—just click to launch a siege!
+- **Online PvP**: Multiplayer servers and matchmaking have also been updated to **`v0.32.0`**.
 
 ## Devlog / Release Notes (`v0.31.1` — Ready to Paste)
 

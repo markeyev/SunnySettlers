@@ -209,6 +209,7 @@ namespace SunnySettlers.Tests.EditMode
             {
                 var fog = go.AddComponent<FogOfWarSystem>();
                 fog.Initialize(null, null, Faction.Blue);
+                fog.RevealZone(Faction.Blue, new Vector2Int(0, 0));
                 fog.RevealZone(Faction.Blue, new Vector2Int(2, 2));
                 fog.RevealZone(Faction.Blue, new Vector2Int(4, 4));
 
@@ -279,6 +280,54 @@ namespace SunnySettlers.Tests.EditMode
             Match m = Regex.Match(content, @"^\s*bundleVersion:\s*(\S+)\s*$", RegexOptions.Multiline);
             Assert.IsTrue(m.Success, "Could not find bundleVersion in ProjectSettings.asset");
             Assert.AreEqual(m.Groups[1].Value, Application.version, "Application.version must match ProjectSettings bundleVersion");
+        }
+
+        [Test]
+        public void SoldierCap_ScalesWithPopulationAt1Per2Point3()
+        {
+            Assert.AreEqual(0, GameConfig.GetMaxSoldiersForPopulation(0));
+            Assert.AreEqual(0, GameConfig.GetMaxSoldiersForPopulation(2));
+            Assert.AreEqual(1, GameConfig.GetMaxSoldiersForPopulation(3));
+            Assert.AreEqual(2, GameConfig.GetMaxSoldiersForPopulation(5));
+            Assert.AreEqual(3, GameConfig.GetMaxSoldiersForPopulation(7));
+            Assert.AreEqual(3, GameConfig.GetMaxSoldiersForPopulation(9));
+            Assert.AreEqual(4, GameConfig.GetMaxSoldiersForPopulation(10));
+            Assert.AreEqual(8, GameConfig.GetMaxSoldiersForPopulation(19));
+            Assert.AreEqual(10, GameConfig.GetMaxSoldiersForPopulation(23));
+            Assert.AreEqual(20, GameConfig.GetMaxSoldiersForPopulation(46));
+        }
+
+        [Test]
+        public void DefenseTower_StrongerDefensiveStats_AreBalanced()
+        {
+            BuildingSpec tower = GameConfig.GetSpec(BuildingType.DefenseTower);
+            Assert.AreEqual(320f, tower.MaxHp, 0.01f);
+            Assert.AreEqual(28f, GameConfig.TowerArrowDamage, 0.01f);
+            Assert.AreEqual(1.45f, GameConfig.TowerArrowCooldown, 0.01f);
+            Assert.AreEqual(19.5f, GameConfig.TowerDefenseRange, 0.01f);
+            Assert.AreEqual(21.0f, GameConfig.TownHallDefenseRange, 0.01f);
+            Assert.Less(GameConfig.TowerArrowDamage, GameConfig.SoldierMaxHp);
+        }
+
+        [Test]
+        public void AttackCursorTexture_IsReadable32x32WithVisiblePixels()
+        {
+            Texture2D tex = SunnySettlers.UI.ToyIconGenerator.GetAttackCursorTexture();
+            Assert.IsNotNull(tex);
+            Assert.AreEqual(32, tex.width);
+            Assert.AreEqual(32, tex.height);
+            Assert.IsTrue(tex.isReadable, "Attack cursor texture must remain CPU readable for Cursor.SetCursor");
+
+            Color corner = tex.GetPixel(0, 31);
+            Assert.Less(corner.a, 0.05f, "Background corners of cursor texture should be transparent");
+
+            int opaqueCount = 0;
+            Color[] pixels = tex.GetPixels();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                if (pixels[i].a > 0.8f) opaqueCount++;
+            }
+            Assert.Greater(opaqueCount, 60, "Crossed-swords cursor icon must draw clearly visible opaque artwork");
         }
     }
 }

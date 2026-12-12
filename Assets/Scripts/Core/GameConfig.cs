@@ -41,6 +41,7 @@ namespace SunnySettlers.Core
         public const int MaxBuildersPerFaction = 3;
         public const int MaxSoldiersPerFaction = 8;
         public const int MaxRedSoldiers = 8;
+        public const float SoldierPopulationRatio = 2.3f;
 
         public const int SoldierTrainWoodCost = 2;
         public const int SoldierTrainFoodCost = 4;
@@ -82,10 +83,10 @@ namespace SunnySettlers.Core
         public static float GetBuildingCollisionRadius(BuildingType type) =>
             GetSpec(type).FootprintRadius * 0.78f + UnitCollisionRadius;
 
-        public const float TowerDefenseRange = 16.0f;
-        public const float TownHallDefenseRange = 17.5f;
-        public const float TowerArrowCooldown = 2.0f;
-        public const float TowerArrowDamage = 20f;
+        public const float TowerDefenseRange = 19.5f;
+        public const float TownHallDefenseRange = 21.0f;
+        public const float TowerArrowCooldown = 1.45f;
+        public const float TowerArrowDamage = 28f;
         public const int RedMaxAssaultSquadSize = 8;
         public const float BridgeFishRareChance = 0.15f;
 
@@ -159,6 +160,16 @@ namespace SunnySettlers.Core
 
         public static int GetStartingSoldiers(Faction faction) => faction == Faction.Blue ? StartingBlueSoldiers : StartingRedSoldiers;
         public static int GetMaxSoldiers(Faction faction) => faction == Faction.Blue ? MaxSoldiersPerFaction : MaxRedSoldiers;
+
+        /// <summary>
+        /// Dynamic soldier cap scaled by total population at a 1 : 2.3 ratio (1 soldier per 2.3 population).
+        /// </summary>
+        public static int GetMaxSoldiersForPopulation(int totalPopulation)
+        {
+            if (totalPopulation <= 0) return 0;
+            return Mathf.FloorToInt((totalPopulation + 0.0001f) / SoldierPopulationRatio);
+        }
+
         public static float GetSoldierTrainDuration(Faction faction) => faction == Faction.Blue ? SoldierTrainDuration : RedSoldierTrainDuration;
 
         /// <summary>
@@ -373,9 +384,9 @@ namespace SunnySettlers.Core
                     FootprintRadius = 2.2f,
                     TerritoryRadius = 0f,
                     BuildWorkSeconds = 7.5f,
-                    MaxHp = 180f,
+                    MaxHp = 320f,
                     CanPlaceOnEnemyLand = true,
-                    ShortSummary = "1 per Zone. Fires arrows at invaders! Place in adjacent Neutral/Enemy zone."
+                    ShortSummary = "1 per Zone. Fortified tower firing rapid heavy arrows! Place in adjacent Neutral/Enemy zone."
                 }
             },
             {

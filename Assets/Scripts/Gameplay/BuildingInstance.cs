@@ -116,8 +116,11 @@ namespace SunnySettlers.Gameplay
 
             var col = gameObject.AddComponent<BoxCollider>();
             float r = Spec.FootprintRadius;
-            col.size = new Vector3(r * 1.4f, 2.4f, r * 1.4f);
-            col.center = new Vector3(0f, 1.2f, 0f);
+            float colH = type == BuildingType.MilitiaGarrison ? 4.4f
+                : (type == BuildingType.DefenseTower ? 4.2f
+                : (type == BuildingType.TownHall ? 3.8f : 2.4f));
+            col.size = new Vector3(r * 1.4f, colH, r * 1.4f);
+            col.center = new Vector3(0f, colH * 0.5f, 0f);
 
             _visuals = ToyBuildingFactory.Build(type, owner, transform);
 
@@ -290,9 +293,13 @@ namespace SunnySettlers.Gameplay
 
         public bool TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers, int otherActiveTrainingCount)
         {
+            return TickBarracksTraining(dt, economy, currentSoldiers, otherActiveTrainingCount, GameConfig.GetMaxSoldiers(Owner));
+        }
+
+        public bool TickBarracksTraining(float dt, FactionEconomy economy, int currentSoldiers, int otherActiveTrainingCount, int maxSoldiers)
+        {
             if (Type != BuildingType.Barracks || State != BuildingState.Complete || IsDestroyed) return false;
 
-            int maxSoldiers = GameConfig.GetMaxSoldiers(Owner);
             float trainDuration = GameConfig.GetSoldierTrainDuration(Owner);
 
             if (!IsTrainingSoldier)

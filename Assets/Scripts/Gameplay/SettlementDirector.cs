@@ -1138,6 +1138,9 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
+            int blueMaxSoldiers = GetMaxSoldiers(Faction.Blue);
+            int redMaxSoldiers = GetMaxSoldiers(Faction.Red);
+
             for (int i = 0; i < Buildings.Count; i++)
             {
                 BuildingInstance b = Buildings[i];
@@ -1152,20 +1155,23 @@ namespace SunnySettlers.Gameplay
                 if (b.Type != BuildingType.Barracks) continue;
                 bool isBlue = b.Owner == Faction.Blue;
                 int count = isBlue ? blueSoldiers : redSoldiers;
+                int maxCap = isBlue ? blueMaxSoldiers : redMaxSoldiers;
                 bool wasTraining = b.IsTrainingSoldier;
                 int otherActive = (isBlue ? blueTraining : redTraining) - (wasTraining ? 1 : 0);
-                if (b.TickBarracksTraining(dt, GetEconomy(b.Owner), count, otherActive))
+                if (b.TickBarracksTraining(dt, GetEconomy(b.Owner), count, otherActive, maxCap))
                 {
                     SpawnUnit(UnitType.Soldier, b.Owner, b.GetFrontEntryPoint(), b);
                     FloatingFeedback.SpawnText(b.transform.position + Vector3.up * 2.1f, "+1 Soldier!", Palette.GetFactionColor(b.Owner, true), 0.9f);
                     if (isBlue)
                     {
                         blueSoldiers++;
+                        blueMaxSoldiers = GetMaxSoldiers(Faction.Blue);
                         blueTraining = Mathf.Max(0, blueTraining - 1);
                     }
                     else
                     {
                         redSoldiers++;
+                        redMaxSoldiers = GetMaxSoldiers(Faction.Red);
                         redTraining = Mathf.Max(0, redTraining - 1);
                     }
                     if (b.Owner == LocalFaction)
@@ -1533,7 +1539,6 @@ namespace SunnySettlers.Gameplay
         {
             int soldiers = CountUnits(faction, UnitType.Soldier);
             if (!IsFactionArmyFed(faction) && soldiers > 0) return "Low Food! (No Regen)";
-            if (soldiers >= GameConfig.GetMaxSoldiers(faction)) return "Army Full";
 
             BuildingInstance activeBarracks = null;
             bool hasAnyBarracks = false;
@@ -1549,7 +1554,6 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (!hasAnyBarracks) return "Build [6] Barracks";
             if (activeBarracks != null)
             {
                 int pct = Mathf.Clamp(Mathf.RoundToInt((activeBarracks.TrainTimer / GameConfig.GetSoldierTrainDuration(faction)) * 100f), 0, 100);
@@ -1563,6 +1567,8 @@ namespace SunnySettlers.Gameplay
                 }
                 return _trainingPctStrings[pct];
             }
+            if (soldiers >= GetMaxSoldiers(faction)) return "Army Full";
+            if (!hasAnyBarracks) return "Build [6] Barracks";
             return NeedTrainCostStr;
         }
 
@@ -1745,6 +1751,9 @@ namespace SunnySettlers.Gameplay
             GetAvailableSoldiers(faction, list);
             return list;
         }
+
+        public int GetMaxSoldiers(Faction faction) =>
+            GameConfig.GetMaxSoldiersForPopulation(CountUnits(faction));
 
         public int CountUnits(Faction faction, UnitType? filterType = null)
         {

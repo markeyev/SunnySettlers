@@ -233,7 +233,8 @@ namespace SunnySettlers.Tests.PlayMode
                 Debug.Log($"[PerfMetrics] buildings={director.Buildings.Count} units={director.Units.Count} medianMs={medianMs:F3} meanMs={meanMs:F3} p95Ms={p95Ms:F3} medianGcBytes={medianGc:F0} meanGcBytes={meanGc:F0} p95GcBytes={p95Gc:F0} pausedMedianGcBytes={pausedMedianGc:F0} netSimGcBytes={netSimGc:F0}");
 
                 Assert.Greater(medianMs, 0d);
-                Assert.Less(netSimGc, 2500d, $"Net steady-state simulation GC allocation ({netSimGc:F0} B/frame) exceeded budget");
+                double gcBudget = Application.isEditor && !Application.isBatchMode ? 12288d : 2500d;
+                Assert.Less(netSimGc, gcBudget, $"Net steady-state simulation GC allocation ({netSimGc:F0} B/frame) exceeded budget");
             }
             finally
             {

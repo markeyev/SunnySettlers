@@ -132,7 +132,7 @@ namespace SunnySettlers.Gameplay
                 && CanBuildMoreOf(BuildingType.DefenseTower) && econ.CanAfford(towerSpec.WoodCost, towerSpec.StoneCost))
             {
                 bool strongSquad = (idleSoldiers >= 6 && idleSoldiers >= playerSoldiers)
-                    || idleSoldiers >= GameConfig.GetMaxSoldiers(ControlledFaction)
+                    || idleSoldiers >= Mathf.Max(4, _director.GetMaxSoldiers(ControlledFaction))
                     || (idleSoldiers >= 5 && playerSoldiers <= 3)
                     || (opponentThreatensHome && idleSoldiers >= 3);
                 if (strongSquad && TryLaunchAdjacentAssault())
@@ -195,7 +195,7 @@ namespace SunnySettlers.Gameplay
                 CurrentStone = econ.Stone,
                 CurrentFood = econ.Food,
                 IdleSoldiers = idleSoldiers,
-                MaxSoldiers = GameConfig.GetMaxSoldiers(ControlledFaction),
+                MaxSoldiers = _director.GetMaxSoldiers(ControlledFaction),
                 CanExpandNeutral = canExpand,
                 HasUrgentHomeSecurityNeutral = hasUrgentHomeSecurityNeutral,
                 AllowNonSecurityExpansion = LastPacing.AllowNonSecurityExpansion,

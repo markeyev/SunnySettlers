@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.32.0 (2026-12-12)
+### Client (`v0.32.0`)
+- **Stronger Watchtowers & Castle Defense (`GameConfig`, `BuildingInstance`)**:
+  - Buffed Watchtowers to **`320 HP`** (up from `180 HP`), **`28` arrow damage** (up from `20`), **`1.45s` fire cooldown** (up from `2.0s`), and **`19.5m` range** (up from `16.0m`), and increased Town Hall defense range to **`21.0m`**.
+- **Population-Based Army Limit (`1` Soldier per `2.3` Population)**:
+  - Replaced the flat fixed soldier cap with dynamic population scaling (`floor(TotalPopulation / 2.3)`): starting `7` population supports up to `3` Soldiers, growing naturally as Carriers, Builders, Gatherers, Farmers, Hunters, Fishermen, Pathfinders, and Soldiers grow your kingdom.
+  - Updated the top-left HUD pill to display **Total Population** alongside your live dynamic `Soldiers / MaxSoldiers` army cap, and wired Barracks training caps, replica status reporting, and Enemy AI strategy to use the live limit.
+- **Direct Click-to-Attack on Enemy Militia Reserves & Crossed-Swords Attack Cursor (`ToyIconGenerator`, `BuildPlacementController`, `BuildingInstance`)**:
+  - Hovering an explored, bordering enemy **Citizen Militia Reserve** (either in idle mode or while holding `[7] Defense Tower`) switches the mouse cursor to a custom **Crossed-Swords Attack Icon**, displays a pulsing crimson-gold target ring around the garrison, and lets you simply left-click to dispatch idle Soldiers into siege.
+  - Increased clickable building hitbox height on taller structures (`MilitiaGarrison`, `DefenseTower`, `TownHall`) for effortless click targeting.
+
+### Server (`v0.32.0`)
+- Updated authoritative multiplayer simulation and matchmaking version enforcement to **`v0.32.0`**.
+
 ## v0.31.1 (2026-12-12)
 ### Client (`v0.31.1`)
 - **Upgraded Pathfinder's Lodge 3D Model (`PathfinderLodge.prefab`)**:

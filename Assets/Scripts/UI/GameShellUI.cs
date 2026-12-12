@@ -155,7 +155,7 @@ namespace SunnySettlers.UI
 
         private float _dispWood, _dispStone, _dispFood;
         private int _lastWoodInt = -1, _lastStoneInt = -1, _lastFoodInt = -1, _lastStorageCap = -1;
-        private int _lastBlueSoldiers = -1, _lastBlueFolk = -1;
+        private int _lastBlueSoldiers = -1, _lastBlueMaxSoldiers = -1, _lastBlueFolk = -1;
         private int _lastBlueZones = -1, _lastRedZones = -1, _lastEnemySoldiers = -1;
         private Faction _lastLocalFaction = Faction.None;
         private string _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
@@ -1093,7 +1093,7 @@ namespace SunnySettlers.UI
 
             // Army shield + value + Fed indicator dot
             CreateHudMiniIcon(topBar.transform, "ArmyIcon", ToyIconGenerator.CreateArmyShieldIcon(), new Vector2(78f, 0f), 22f);
-            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "2/8", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(114f, 0f), new Vector2(44f, 24f));
+            _soldiersText = CreateText(topBar.transform, "SoldiersCount", "2/3", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(114f, 0f), new Vector2(44f, 24f));
             _soldiersText.characterSpacing = 0.5f;
 
             var fedGo = new GameObject("ArmyFedDot");
@@ -1109,7 +1109,7 @@ namespace SunnySettlers.UI
 
             // Villagers / Folk
             CreateHudMiniIcon(topBar.transform, "FolkIcon", ToyIconGenerator.CreateFolkIcon(), new Vector2(164f, 0f), 22f);
-            _villagersText = CreateText(topBar.transform, "VillagersCount", "5", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(191f, 0f), new Vector2(30f, 24f));
+            _villagersText = CreateText(topBar.transform, "VillagersCount", "7", 13, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(191f, 0f), new Vector2(30f, 24f));
             _villagersText.characterSpacing = 0.5f;
 
             // 2. Top-Center Minimal Territory Crest Pill
@@ -1521,9 +1521,9 @@ namespace SunnySettlers.UI
                 "ECONOMY & EXPANSION:\n" +
                 "• [1] Lumber Hut near pine trees  ·  [2] Quarry near stone outcrops\n" +
                 "• [3] Farm, [4] Hunter, [5] Fisher (1/zone) produce Food\n" +
-                "• [6] Barracks independently trains Soldiers (hover to inspect progress)\n" +
+                "• [6] Barracks trains Soldiers (army cap scales 1 per 2.3 population)\n" +
                 "• [7] Tower claims adjacent zones (salvages +3S when destroying enemy towers!)\n" +
-                "• [8] Scout opens fogged zones · [9] Militia Reserve (10W, 1000HP) blocks enemy towers\n" +
+                "• [8] Scout opens fogged zones · [9] Militia Reserve (10W, 1000HP) blocks towers (click it to attack!)\n" +
                 "• [X] Remove refunds 50% Wood / 100% Stone on Houses & Towers\n\n" +
                 "CONTROLS: WASD/Arrows pan camera · Scroll zoom · Right-click cancel";
 
@@ -1894,17 +1894,18 @@ namespace SunnySettlers.UI
                 _armyFedDot.color = armyFed ? Palette.ValidMint : Palette.AlertCoral;
             }
 
-            int totalFolk = _director.CountUnits(localFaction);
-            if (soldiers != _lastBlueSoldiers)
+            int totalPop = _director.CountUnits(localFaction);
+            int maxSoldiers = _director.GetMaxSoldiers(localFaction);
+            if (soldiers != _lastBlueSoldiers || maxSoldiers != _lastBlueMaxSoldiers)
             {
                 _lastBlueSoldiers = soldiers;
-                _soldiersText.text = $"{soldiers}/{GameConfig.GetMaxSoldiers(localFaction)}";
+                _lastBlueMaxSoldiers = maxSoldiers;
+                _soldiersText.text = $"{soldiers}/{maxSoldiers}";
             }
-            int folkOnly = totalFolk - soldiers;
-            if (folkOnly != _lastBlueFolk)
+            if (totalPop != _lastBlueFolk)
             {
-                _lastBlueFolk = folkOnly;
-                _villagersText.text = folkOnly.ToString();
+                _lastBlueFolk = totalPop;
+                _villagersText.text = totalPop.ToString();
             }
 
             int blueZones = _director.Territory.BlueZoneCount;

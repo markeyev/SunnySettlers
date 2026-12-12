@@ -2180,5 +2180,113 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.Greater(director.World.GetRiverSignedDistance(unit.transform.position), 2.0f,
                 "Unit must end cleanly across the river on the Red side.");
         }
+
+        [UnityTest]
+        public IEnumerator SoldierCap_GrowsDynamicallyWithTotalPopulation_AndUpdatesHud()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+
+            // Starting Blue population is 3 Carriers + 2 Builders + 2 Soldiers = 7 -> Floor(7 / 2.3) = 3 Soldiers
+            Assert.AreEqual(7, director.CountUnits(Faction.Blue));
+            Assert.AreEqual(3, director.GetMaxSoldiers(Faction.Blue));
+            yield return null;
+
+            var soldiersTmp = GameObject.Find("SoldiersCount")?.GetComponent<TMPro.TextMeshProUGUI>();
+            var folkTmp = GameObject.Find("VillagersCount")?.GetComponent<TMPro.TextMeshProUGUI>();
+            Assert.IsNotNull(soldiersTmp);
+            Assert.IsNotNull(folkTmp);
+            Assert.AreEqual("2/3", soldiersTmp.text);
+            Assert.AreEqual("7", folkTmp.text);
+
+            // Place Barracks & verify training respects the 3-soldier cap while population = 7
+            director.BlueEconomy.AddResource(ResourceType.Wood, 30);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 10);
+            director.BlueEconomy.AddResource(ResourceType.Food, 40);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.Barracks, Vector2Int.zero, false, out Vector3 barSpot));
+            BuildingInstance barracks = PlaceAndComplete(director, Faction.Blue, BuildingType.Barracks, barSpot);
+
+            Assert.IsFalse(barracks.TickBarracksTraining(0.1f, director.BlueEconomy, 3, 0, director.GetMaxSoldiers(Faction.Blue)));
+            Assert.IsFalse(barracks.IsTrainingSoldier, "Barracks must not start training once dynamic population soldier cap (3) is reached.");
+
+            // Grow total population to 10 -> Floor(10 / 2.3) = 4 Soldiers
+            BuildingInstance hall = director.GetTownHall(Faction.Blue);
+            Vector3 front = hall.GetFrontEntryPoint();
+            director.SpawnUnit(UnitType.Carrier, Faction.Blue, front, hall);
+            director.SpawnUnit(UnitType.Builder, Faction.Blue, front + new Vector3(0.4f, 0f, 0f), hall);
+            director.SpawnUnit(UnitType.Gatherer, Faction.Blue, front + new Vector3(-0.4f, 0f, 0f), hall);
+            yield return null;
+
+            Assert.AreEqual(10, director.CountUnits(Faction.Blue));
+            Assert.AreEqual(4, director.GetMaxSoldiers(Faction.Blue));
+            Assert.AreEqual("2/4", soldiersTmp.text);
+            Assert.AreEqual("10", folkTmp.text);
+
+            Assert.IsFalse(barracks.TickBarracksTraining(0.1f, director.BlueEconomy, 3, 0, director.GetMaxSoldiers(Faction.Blue)));
+            Assert.IsTrue(barracks.IsTrainingSoldier, "Barracks must resume training once higher population unlocks soldier slot #4.");
+        }
+
+        [UnityTest]
+        public IEnumerator EnemyMilitiaGarrison_HoverShowsAttackCursor_AndSimpleClickStartsSiege()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            var placement = Object.FindAnyObjectByType<BuildPlacementController>();
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(placement);
+            Camera cam = Camera.main;
+            Assert.IsNotNull(cam);
+
+            Vector2Int blueHome = Vector2Int.zero;
+            Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
+            List<Vector2Int> chain = FindZonePath(director.World.Topology, redHome, blueHome);
+            Vector2Int targetRedZone = chain[chain.Count - 2]; // Adjacent to blueHome!
+            for (int i = 1; i < chain.Count - 1; i++)
+            {
+                Vector2Int rz = chain[i];
+                director.Fog?.RevealZone(Faction.Red, rz);
+                director.RedEconomy.AddResource(ResourceType.Wood, 12);
+                director.RedEconomy.AddResource(ResourceType.Stone, 8);
+                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.DefenseTower, rz, false, out Vector3 rtSpot));
+                PlaceAndComplete(director, Faction.Red, BuildingType.DefenseTower, rtSpot);
+            }
+
+            director.RedEconomy.AddResource(ResourceType.Wood, 20);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.MilitiaGarrison, targetRedZone, false, out Vector3 garrisonSpot));
+            BuildingInstance redGarrison = PlaceAndComplete(director, Faction.Red, BuildingType.MilitiaGarrison, garrisonSpot);
+            Assert.AreEqual(BuildingType.MilitiaGarrison, redGarrison.Type);
+
+            director.Fog?.RevealZone(Faction.Blue, targetRedZone);
+            // Disable camera controller for this deterministic screen-raycast test and frame the Red Militia Garrison
+            var camCtrl = cam.GetComponent<SunnySettlers.CameraRig.DioramaCameraController>();
+            if (camCtrl != null) camCtrl.enabled = false;
+            Vector3 targetWorld = redGarrison.transform.position;
+            cam.transform.position = targetWorld + new Vector3(0f, 18f, -15f);
+            cam.transform.LookAt(targetWorld + Vector3.up * 1.2f);
+            Physics.SyncTransforms();
+            Vector3 screenPt3 = cam.WorldToScreenPoint(targetWorld + Vector3.up * 1.2f);
+            Vector2 screenPt = new Vector2(screenPt3.x, screenPt3.y);
+
+            placement.SetPointerOverride(screenPt);
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(placement.IsAttackCursorActive, "Hovering an explored adjacent enemy Militia Garrison must activate the Attack Cursor.");
+            Assert.AreEqual(redGarrison, placement.HoveredAttackGarrison);
+
+            // Simple click dispatches Blue Soldiers to attack the enemy garrison
+            bool clicked = placement.TryClickAttackMilitiaAtForTest(screenPt);
+            Assert.IsTrue(clicked, "Direct click on enemy Militia Garrison must dispatch Soldiers.");
+            Assert.AreEqual(1, director.ActiveMilitiaSieges.Count);
+
+            // Moving pointer over empty UI/open ocean clears the Attack Cursor
+            placement.SetPointerOverride(new Vector2(2f, 2f));
+            yield return null;
+            Assert.IsFalse(placement.IsAttackCursorActive, "Moving pointer off enemy Militia Garrison must clear Attack Cursor.");
+            placement.SetPointerOverride(null);
+        }
     }
 }
