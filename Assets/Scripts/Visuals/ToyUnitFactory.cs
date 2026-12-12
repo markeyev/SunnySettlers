@@ -50,6 +50,35 @@ namespace SunnySettlers.Visuals
     {
         public static ToyUnitRig Build(UnitType type, Faction faction, Transform parent)
         {
+            return Build(type, faction, parent, true, true);
+        }
+
+        public static ToyUnitRig Build(UnitType type, Faction faction, Transform parent, bool preferPrefab, bool combineJoints)
+        {
+            if (preferPrefab)
+            {
+                GameObject prefab = Resources.Load<GameObject>($"Prefabs/Units/{type}");
+                if (prefab != null)
+                {
+                    GameObject instance = Object.Instantiate(prefab, parent, false);
+                    instance.name = $"ToyRig_{type}_{faction}";
+                    var visualPrefab = instance.GetComponent<UnitVisualPrefab>();
+                    if (visualPrefab != null)
+                    {
+                        visualPrefab.StripChildColliders();
+                        visualPrefab.ApplyFaction(faction);
+                        ToyUnitRig prefabRig = visualPrefab.ToUnitRig();
+                        if (combineJoints)
+                        {
+                            CombineRigJoints(prefabRig);
+                        }
+                        return prefabRig;
+                    }
+
+                    Object.DestroyImmediate(instance);
+                }
+            }
+
             var rig = new ToyUnitRig();
             var root = new GameObject($"ToyRig_{type}_{faction}");
             root.transform.SetParent(parent, false);
@@ -199,7 +228,10 @@ namespace SunnySettlers.Visuals
             }
 
             // Combine static meshes within each animated joint and toggleable tool/cargo container
-            CombineRigJoints(rig);
+            if (combineJoints)
+            {
+                CombineRigJoints(rig);
+            }
 
             return rig;
         }
@@ -254,7 +286,7 @@ namespace SunnySettlers.Visuals
             }
         }
 
-        private static Color GetTunicBaseColor(UnitType type, Color heraldic)
+        public static Color GetTunicBaseColor(UnitType type, Color heraldic)
         {
             switch (type)
             {
@@ -274,7 +306,7 @@ namespace SunnySettlers.Visuals
             }
         }
 
-        private static Color GetSleeveBaseColor(UnitType type, Color heraldicLight)
+        public static Color GetSleeveBaseColor(UnitType type, Color heraldicLight)
         {
             switch (type)
             {
@@ -292,7 +324,7 @@ namespace SunnySettlers.Visuals
             }
         }
 
-        private static Color GetCowlColor(UnitType type, Color heraldic, Color heraldicLight)
+        public static Color GetCowlColor(UnitType type, Color heraldic, Color heraldicLight)
         {
             switch (type)
             {

@@ -1,5 +1,17 @@
 # Sunny Settlers — Release Notes
 
+## v0.31.1 (2026-12-12)
+### Client (`v0.31.1`)
+- **Upgraded Pathfinder's Lodge 3D Model (`PathfinderLodge.prefab`)**:
+  - Reworked the Lookout Tower with beveled timber posts, stone footings, a pyramidal spire lookout roof, and heraldic heater shields, alongside an upgraded Cartography Station (`Scripts/UpgradePathfinderLodge.cs`, `Assets/Art/Buildings/PathfinderLodge/`).
+- **Upgraded Pathfinder Scout 3D Model (`Pathfinder.prefab`)**:
+  - Added a distinct Explorer silhouette and palette featuring a wide-brimmed leather explorer hat with faction band & brass compass badge, warm cream-parchment coat with diagonal bandolier, structured leather pack with bedroll & map scrolls, and a taller lantern-and-pennant guide staff (`Scripts/UpgradePathfinderUnit.cs`, `Assets/Art/Units/Pathfinder/`).
+- **Editable Prefab Asset Pipeline & Woodcutter Prefab (`BuildingVisualPrefab`, `UnitVisualPrefab`, `Woodcutter.prefab`)**:
+  - Added prefab-first loading in `ToyBuildingFactory` and `ToyUnitFactory` (with automatic C# fallback for unbaked types), `isReadable` safety guards in `ProceduralMeshCombiner`, baked `Woodcutter.prefab`, the `AssetWorkbench.unity` + `BuildingWorkbenchWindow` / ProBuilder editing workflow, and `ProceduralVisualIntegrityTests` validation for baked building and unit prefabs across both factions.
+
+### Server (`v0.31.0` — Unchanged)
+- Live dedicated server and matchmaking coordinator remain at `v0.31.0` (`minClientVersion: "0.31.0"`) on `https://sunnysettlers.markeyev.ru` and remain fully compatible with `v0.31.1` clients.
+
 ## v0.31.0 (2026-12-10)
 ### Client (`v0.31.0`)
 - **Citizen Militia Reserve (`BuildingType.MilitiaGarrison`, Hotkey `[9]`) Replacing Physical Zone Fences**:

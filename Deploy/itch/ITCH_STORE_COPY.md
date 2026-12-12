@@ -59,11 +59,19 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.31.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.31.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.31.1
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.31.1
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.31.1` — Ready to Paste)
+
+### Sunny Settlers v0.31.1 — Upgraded Pathfinder's Lodge & Explorer Scout 3D Models
+- **Upgraded Pathfinder's Lodge**: Reworked the Scout Lookout Tower with beveled timber posts, stone footings, a pyramidal spire roof, and heraldic heater shields alongside a detailed Cartography Station.
+- **Upgraded Pathfinder Scout**: Distinct Explorer look with a wide-brimmed leather explorer hat & brass compass badge, cream-parchment coat with diagonal bandolier, leather pack with bedroll & map scrolls, and a taller lantern-and-pennant guide staff.
+- **Baked Woodcutter & Prefab Asset Pipeline**: Upgraded building and unit prefab loading (`Woodcutter`, `PathfinderLodge`, `Pathfinder`) with `ProceduralMeshCombiner` stability improvements across both factions.
+- **Online PvP Server**: Dedicated server and matchmaking coordinator remain at **`v0.31.0`** on `https://sunnysettlers.markeyev.ru` (fully compatible with `v0.31.1` clients).
 
 ## Devlog / Release Notes (`v0.31.0` — Ready to Paste)
 

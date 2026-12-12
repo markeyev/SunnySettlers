@@ -30,6 +30,35 @@ namespace SunnySettlers.Visuals
     {
         public static BuildingVisualRefs Build(BuildingType type, Faction faction, Transform parent)
         {
+            return Build(type, faction, parent, true, true);
+        }
+
+        public static BuildingVisualRefs Build(BuildingType type, Faction faction, Transform parent, bool preferPrefab, bool combineStages)
+        {
+            if (preferPrefab)
+            {
+                GameObject prefab = Resources.Load<GameObject>($"Prefabs/Buildings/{type}");
+                if (prefab != null)
+                {
+                    GameObject instance = Object.Instantiate(prefab, parent, false);
+                    instance.name = $"Visual_{type}_{faction}";
+                    var visualPrefab = instance.GetComponent<BuildingVisualPrefab>();
+                    if (visualPrefab != null)
+                    {
+                        visualPrefab.StripChildColliders();
+                        visualPrefab.ApplyFaction(faction);
+                        BuildingVisualRefs prefabRefs = visualPrefab.ToVisualRefs();
+                        if (combineStages)
+                        {
+                            CombineBuildingStages(prefabRefs);
+                        }
+                        return prefabRefs;
+                    }
+
+                    Object.DestroyImmediate(instance);
+                }
+            }
+
             var refs = new BuildingVisualRefs();
             var root = new GameObject($"Visual_{type}_{faction}");
             root.transform.SetParent(parent, false);
@@ -91,7 +120,10 @@ namespace SunnySettlers.Visuals
                 BuildAssaultSite(refs.AssaultFlagRoot.transform, teamColor, teamLight);
             }
 
-            CombineBuildingStages(refs);
+            if (combineStages)
+            {
+                CombineBuildingStages(refs);
+            }
 
             return refs;
         }

@@ -150,7 +150,7 @@ namespace SunnySettlers.Visuals
                     MeshFilter mf = filters[i];
                     if (mf == null || mf.sharedMesh == null) continue;
                     Mesh m = mf.sharedMesh;
-                    if (m.vertexCount == 0 || m.subMeshCount != 1) continue;
+                    if (m.vertexCount == 0 || m.subMeshCount != 1 || !m.isReadable) continue;
 
                     totalVerts += m.vertexCount;
                     combines.Add(new CombineInstance
@@ -236,7 +236,14 @@ namespace SunnySettlers.Visuals
 
                 MeshFilter mf = child.GetComponent<MeshFilter>();
                 MeshRenderer mr = child.GetComponent<MeshRenderer>();
-                if (mf != null && mr != null && mf.sharedMesh != null && mr.sharedMaterial != null && mf.sharedMesh.subMeshCount == 1)
+                if (mf != null
+                    && mr != null
+                    && mf.sharedMesh != null
+                    && mf.sharedMesh.isReadable
+                    && mf.sharedMesh.subMeshCount == 1
+                    && mr.sharedMaterials != null
+                    && mr.sharedMaterials.Length == 1
+                    && mr.sharedMaterial != null)
                 {
                     var key = new BatchKey(mr.sharedMaterial, mr.shadowCastingMode, mr.receiveShadows);
                     if (!groups.TryGetValue(key, out List<MeshFilter> list))
