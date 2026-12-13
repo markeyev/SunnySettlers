@@ -37,6 +37,7 @@ namespace SunnySettlers.World
         public readonly List<FishShoalNode> FishShoals = new List<FishShoalNode>();
         public readonly List<FertileFieldNode> FertileFields = new List<FertileFieldNode>();
         public readonly List<BridgeInfo> Bridges = new List<BridgeInfo>();
+        public bool AreBridgesOpen { get; private set; }
 
         // (x, z, radius, kind: 1=river, 2=cliff, 3=fertile_field)
         public readonly List<Vector4> BlockedLandmarks = new List<Vector4>();
@@ -44,6 +45,7 @@ namespace SunnySettlers.World
 
         private static int _lastSeed;
         private Transform _worldRoot;
+        private Transform _bridgesRoot;
         private Transform _oceanSurfaceTransform;
         private Transform _oceanShimmerTransform;
         private Transform _coastalFoamTransform;
@@ -240,6 +242,8 @@ namespace SunnySettlers.World
                 }
                 _worldRoot = null;
             }
+            _bridgesRoot = null;
+            AreBridgesOpen = false;
             GroundObject = null;
             ResourceNodes.Clear();
             StoneNodes.Clear();
@@ -562,7 +566,7 @@ namespace SunnySettlers.World
             return pos;
         }
 
-        private Vector3 KeepOnSideOfRiver(Vector3 candidate, float sideSign, float bankMargin)
+        public Vector3 KeepOnSideOfRiver(Vector3 candidate, float sideSign, float bankMargin)
         {
             float signed = GetRiverSignedDistance(candidate);
             if (sideSign < 0f && signed > -bankMargin)
@@ -576,8 +580,69 @@ namespace SunnySettlers.World
             return ClampInsidePlayableIsland(candidate, 2.2f);
         }
 
+        public void SetBridgesOpen(bool open, bool spawnEffects = false)
+        {
+            AreBridgesOpen = open;
+            if (_bridgesRoot != null)
+            {
+                _bridgesRoot.gameObject.SetActive(open);
+            }
+            if (open && spawnEffects)
+            {
+                for (int i = 0; i < Bridges.Count; i++)
+                {
+                    FloatingFeedback.SpawnBurst(Bridges[i].Center + Vector3.up * 0.8f, Palette.SmokeSoft, 12, 3.6f, 0.25f);
+                }
+            }
+        }
+
+        public float GetFactionHomeRiverSide(Faction faction)
+        {
+            Vector3 hallPos = faction == Faction.Red ? RedTownHallPos : BlueTownHallPos;
+            return GetRiverSignedDistance(hallPos) >= 0f ? 1f : -1f;
+        }
+
+        public bool IsOnFactionHomeSide(Faction faction, Vector3 pos)
+        {
+            if (faction == Faction.None) return true;
+            return GetRiverSignedDistance(pos) * GetFactionHomeRiverSide(faction) > 0f;
+        }
+
+        public Vector3 KeepPosOnFactionSide(Faction faction, Vector3 pos, float bankMargin = 2.6f)
+        {
+            return KeepOnSideOfRiver(pos, GetFactionHomeRiverSide(faction), bankMargin);
+        }
+
+        public bool ZoneHasDryLandOnFactionSide(Vector2Int zone, Faction faction)
+        {
+            if (faction == Faction.None) return true;
+            float homeSign = GetFactionHomeRiverSide(faction);
+            Vector3 center = ZoneCenter(zone);
+            if (GetRiverSignedDistance(center) * homeSign >= 2.2f) return true;
+
+            if (Topology != null)
+            {
+                IReadOnlyList<Vector2> poly = Topology.GetZonePolygon(zone);
+                if (poly != null)
+                {
+                    for (int i = 0; i < poly.Count; i++)
+                    {
+                        Vector3 pt = new Vector3(poly[i].x, 0f, poly[i].y);
+                        if (GetRiverSignedDistance(pt) * homeSign >= 2.6f) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         public bool IsOnBridge(Vector3 pos, out float deckY, out BridgeInfo bridgeOut)
         {
+            if (!AreBridgesOpen)
+            {
+                deckY = 0f;
+                bridgeOut = default;
+                return false;
+            }
             for (int i = 0; i < Bridges.Count; i++)
             {
                 BridgeInfo b = Bridges[i];
@@ -675,6 +740,7 @@ namespace SunnySettlers.World
 
         public bool HasBridgeInZone(Vector2Int zone)
         {
+            if (!AreBridgesOpen) return false;
             for (int i = 0; i < Bridges.Count; i++)
             {
                 if (WorldToZoneCoord(Bridges[i].Center) == zone) return true;
@@ -989,7 +1055,10 @@ namespace SunnySettlers.World
             ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(riverRoot, "RiverShimmer", _riverShimmerMesh, Vector3.zero, Quaternion.identity, _riverShimmerMat), ShadowCastingMode.Off, false);
 
             // 5 Handcrafted Wooden Arch Bridges placed dynamically within playable span with >= 16m spacing
+            // Parented to _bridgesRoot so they stay hidden and impassable until minute 10:00 (BridgesOpenMatchSeconds)
             Bridges.Clear();
+            _bridgesRoot = new GameObject("RiverBridges").transform;
+            _bridgesRoot.SetParent(parent, false);
             float sOuter = Mathf.Min(48f, Topology.MinPlayableRadius * 0.72f);
             float sInner = sOuter * 0.50f;
             float[] bridgeS =
@@ -1023,8 +1092,14 @@ namespace SunnySettlers.World
                     HalfLength = 3.95f
                 });
 
+                // Reserve bridgehead landings so early buildings never block future bridge exits
+                Vector3 approachBlue = center - crossDir * 3.3f;
+                Vector3 approachRed = center + crossDir * 3.3f;
+                BlockedLandmarks.Add(new Vector4(approachBlue.x, approachBlue.z, 1.85f, 1f));
+                BlockedLandmarks.Add(new Vector4(approachRed.x, approachRed.z, 1.85f, 1f));
+
                 var bridge = new GameObject($"WoodenBridge_{b}").transform;
-                bridge.SetParent(riverRoot, false);
+                bridge.SetParent(_bridgesRoot, false);
                 bridge.position = center + Vector3.up * 0.14f;
                 bridge.rotation = Quaternion.Euler(0f, crossYaw, 0f);
 
@@ -1109,143 +1184,31 @@ namespace SunnySettlers.World
                 }
             }
 
+            ProceduralMeshCombiner.CombineStaticHierarchy(_bridgesRoot);
+            AreBridgesOpen = false;
+            _bridgesRoot.gameObject.SetActive(false);
+
             ProceduralMeshCombiner.CombineStaticHierarchy(riverRoot);
         }
 
         private void BuildBiomeReliefAndTrails(Transform parent)
         {
-            Material altGrass = Palette.GetLit("MeadowAlt", Palette.MeadowAlt, 0.12f, 0f, "grass", null, new Vector2(2.4f, 2.4f));
-            Material highGrass = Palette.GetLit("MeadowHigh", Palette.MeadowHighlight, 0.12f, 0f, "grass", null, new Vector2(2.4f, 2.4f));
-            Material highlandMat = Palette.GetLit("HighlandGrass", Palette.HighlandGrass, 0.12f, 0f, "grass", null, new Vector2(3.5f, 3.5f));
-            Material cobbleRoadMat = Palette.GetLit("RoadCobble", Palette.RoadCobble, 0.16f, 0f, "road_cobble");
-            Material dirtRoadMat = Palette.GetLit("RoadDirt", Palette.RoadDirt, 0.12f, 0f, "road_dirt");
             Material cobblePadMat = Palette.GetLit("TownPlazaCobble", Palette.RoadCobble, 0.16f, 0f, "stone", null, new Vector2(2.4f, 2.4f));
             Material cliffDark = Palette.GetLit("CliffDark", Palette.GraniteDark, 0.18f, 0f, "rock");
             Material cliffMid = Palette.GetLit("CliffMid", Palette.GraniteMid, 0.20f, 0f, "rock");
             Material cliffSand = Palette.GetLit("CliffSandstone", Palette.SandstoneWarm, 0.20f, 0f, "rock");
             Material cliffMoss = Palette.GetLit("CliffMoss", Palette.GraniteMoss, 0.16f, 0f, "rock");
-            Material signWood = Palette.GetLit("SignpostWood", Palette.TimberDark, 0.24f, 0f, "wood");
-            Material signBoard = Palette.GetLit("SignpostBoard", Palette.TimberLight, 0.26f, 0f, "wood");
 
-            // Continuous Spline-Extruded Road Network (zero stepping-stone cylinders)
-            var roadRoot = new GameObject("RoadNetwork").transform;
-            roadRoot.SetParent(parent, false);
-
-            BridgeInfo westBridge = Bridges[1];
-            BridgeInfo centerBridge = Bridges[2];
-            BridgeInfo eastBridge = Bridges[3];
-
-            // Main cobblestone King's Highway linking dynamic Blue & Red Heartlands via the Center Bridge
+            // Plazas, cliffs & wildflowers (road ribbons and flat green spots removed for clean 3D rolling terrain)
+            var reliefRoot = new GameObject("BiomeRelief").transform;
+            reliefRoot.SetParent(parent, false);
             _roadSamples.Clear();
-            float wobA = Random.Range(-3.0f, 3.0f);
-            float wobB = Random.Range(-3.0f, 3.0f);
-            Vector3 perpW = RiverPerpVec;
-            Vector3 rDirW = RiverDirVec;
-            Vector3 blueStart = BlueTownHallPos - new Vector3(0f, 0f, 3.2f);
-            Vector3 redStart = RedTownHallPos - new Vector3(0f, 0f, 3.2f);
-
-            Vector3 cbBlue = centerBridge.Center - centerBridge.CrossDir * 2.95f;
-            Vector3 cbBluePre = KeepOnSideOfRiver(centerBridge.Center - centerBridge.CrossDir * 6.0f, -1f, 4.4f);
-            Vector3 cbRed = centerBridge.Center + centerBridge.CrossDir * 2.95f;
-            Vector3 cbRedPre = KeepOnSideOfRiver(centerBridge.Center + centerBridge.CrossDir * 6.0f, 1f, 4.4f);
-
-            Vector3[] kingsWest =
-            {
-                blueStart,
-                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.30f) + rDirW * wobA, -1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.62f) - rDirW * wobB, -1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.84f) + rDirW * (wobA * 0.5f), -1f, 4.8f),
-                cbBluePre,
-                cbBlue
-            };
-            CreateRoadRibbon(roadRoot, "Road_KingsHighway_West", kingsWest, 2.45f, 0.056f, 0.55f, cobbleRoadMat);
-
-            Vector3[] kingsEast =
-            {
-                cbRed,
-                cbRedPre,
-                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.22f) - rDirW * (wobB * 0.5f), 1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.48f) + rDirW * wobA, 1f, 4.8f),
-                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.74f) - rDirW * wobB, 1f, 4.8f),
-                redStart
-            };
-            CreateRoadRibbon(roadRoot, "Road_KingsHighway_East", kingsEast, 2.45f, 0.056f, 0.55f, cobbleRoadMat);
-
-            // Dynamic country dirt trails branching from Heartlands to outlying flank bridges
-            Vector3 ebPre = KeepOnSideOfRiver(eastBridge.Center - eastBridge.CrossDir * 6.0f, -1f, 4.4f);
-            Vector3 blueEastMid = KeepOnSideOfRiver(Vector3.Lerp(blueStart, ebPre, 0.52f) + rDirW * Random.Range(3.5f, 7.5f), -1f, 4.8f);
-            Vector3[] blueQuarry =
-            {
-                blueStart,
-                KeepOnSideOfRiver(Vector3.Lerp(blueStart, blueEastMid, 0.48f), -1f, 4.8f),
-                blueEastMid,
-                KeepOnSideOfRiver(Vector3.Lerp(blueEastMid, ebPre, 0.52f), -1f, 4.8f),
-                ebPre,
-                eastBridge.Center - eastBridge.CrossDir * 2.95f
-            };
-            CreateRoadRibbon(roadRoot, "Road_BlueQuarry", blueQuarry, 1.80f, 0.040f, 0.48f, dirtRoadMat);
-
-            Vector3 wbPre = KeepOnSideOfRiver(westBridge.Center - westBridge.CrossDir * 6.0f, -1f, 4.4f);
-            Vector3 blueWestMid = KeepOnSideOfRiver(Vector3.Lerp(blueStart, wbPre, 0.52f) - rDirW * Random.Range(3.5f, 7.5f), -1f, 4.8f);
-            Vector3[] blueForest =
-            {
-                blueStart,
-                KeepOnSideOfRiver(Vector3.Lerp(blueStart, blueWestMid, 0.48f), -1f, 4.8f),
-                blueWestMid,
-                KeepOnSideOfRiver(Vector3.Lerp(blueWestMid, wbPre, 0.52f), -1f, 4.8f),
-                wbPre,
-                westBridge.Center - westBridge.CrossDir * 2.95f
-            };
-            CreateRoadRibbon(roadRoot, "Road_BlueForest", blueForest, 1.80f, 0.040f, 0.48f, dirtRoadMat);
-
-            Vector3 wbRedPre = KeepOnSideOfRiver(westBridge.Center + westBridge.CrossDir * 6.0f, 1f, 4.4f);
-            Vector3 redWestMid = KeepOnSideOfRiver(Vector3.Lerp(redStart, wbRedPre, 0.52f) - rDirW * Random.Range(3.5f, 7.5f), 1f, 4.8f);
-            Vector3[] redQuarry =
-            {
-                redStart,
-                KeepOnSideOfRiver(Vector3.Lerp(redStart, redWestMid, 0.48f), 1f, 4.8f),
-                redWestMid,
-                KeepOnSideOfRiver(Vector3.Lerp(redWestMid, wbRedPre, 0.52f), 1f, 4.8f),
-                wbRedPre,
-                westBridge.Center + westBridge.CrossDir * 2.95f
-            };
-            CreateRoadRibbon(roadRoot, "Road_RedQuarry", redQuarry, 1.80f, 0.040f, 0.48f, dirtRoadMat);
-
-            Vector3 ebRedPre = KeepOnSideOfRiver(eastBridge.Center + eastBridge.CrossDir * 6.0f, 1f, 4.4f);
-            Vector3 redEastMid = KeepOnSideOfRiver(Vector3.Lerp(redStart, ebRedPre, 0.52f) + rDirW * Random.Range(3.5f, 7.5f), 1f, 4.8f);
-            Vector3[] redForest =
-            {
-                redStart,
-                KeepOnSideOfRiver(Vector3.Lerp(redStart, redEastMid, 0.48f), 1f, 4.8f),
-                redEastMid,
-                KeepOnSideOfRiver(Vector3.Lerp(redEastMid, ebRedPre, 0.52f), 1f, 4.8f),
-                ebRedPre,
-                eastBridge.Center + eastBridge.CrossDir * 2.95f
-            };
-            CreateRoadRibbon(roadRoot, "Road_RedForest", redForest, 1.80f, 0.040f, 0.48f, dirtRoadMat);
 
             // Organic cobblestone plazas under Blue & Red Town Hall approaches (grounded on rolling terrain)
             Mesh bluePlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(310, 4.6f, 3.8f, 0.046f, -0.02f, 20);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "BlueTownPlaza", bluePlaza, Grounded(BlueTownHallPos + new Vector3(0f, 0f, -1.6f)), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(reliefRoot, "BlueTownPlaza", bluePlaza, Grounded(BlueTownHallPos + new Vector3(0f, 0f, -1.6f)), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
             Mesh redPlaza = ToyTerrainMeshFactory.CreateOrganicPatchMesh(311, 4.6f, 3.8f, 0.046f, -0.02f, 20);
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, "RedTownPlaza", redPlaza, Grounded(RedTownHallPos + new Vector3(0f, 0f, -1.6f)), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
-
-            // Handcrafted roadside milestones & wooden signposts along active highway
-            Vector3 signA = KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.65f) - rDirW * 2.4f, -1f, 5.0f);
-            Vector3 signB = KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.35f) + rDirW * 2.4f, 1f, 5.0f);
-            AddRoadSignpost(roadRoot, Grounded(signA), 38f, signWood, signBoard, cliffMid);
-            AddRoadSignpost(roadRoot, Grounded(signB), -142f, signWood, signBoard, cliffMid);
-            Vector3[] milestones =
-            {
-                KeepOnSideOfRiver(Vector3.Lerp(blueStart, cbBluePre, 0.34f) + rDirW * 2.0f, -1f, 4.6f),
-                Grounded(centerBridge.Center + centerBridge.RiverDir * 3.8f + centerBridge.CrossDir * 4.5f),
-                KeepOnSideOfRiver(Vector3.Lerp(cbRedPre, redStart, 0.68f) - rDirW * 2.0f, 1f, 4.6f)
-            };
-            for (int m = 0; m < milestones.Length; m++)
-            {
-                Mesh stonePost = ToyTerrainMeshFactory.CreateFacetedRockMesh(320 + m, 0.22f, 0.56f, 0.20f, 0.22f, 0.25f);
-                ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"RoadMilestone_{m}", stonePost, Grounded(milestones[m]), Quaternion.Euler(0f, m * 42f, 0f), m % 2 == 0 ? cliffMid : cliffSand);
-            }
+            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(reliefRoot, "RedTownPlaza", redPlaza, Grounded(RedTownHallPos + new Vector3(0f, 0f, -1.6f)), Quaternion.identity, cobblePadMat), ShadowCastingMode.Off, true);
 
             // Sculpted craggy multi-peak granite cliffs on all neutral rocky Voronoi zones
             Vector2Int[] rockyZones = GetRockyNeutralZones();
@@ -1290,7 +1253,7 @@ namespace SunnySettlers.World
 
                 float scaleH = z == new Vector2Int(2, 2) ? 1.32f : 1.0f;
                 var mound = new GameObject($"RockyCliff_{z.x}_{z.y}").transform;
-                mound.SetParent(roadRoot, false);
+                mound.SetParent(reliefRoot, false);
                 mound.position = cliffPos;
 
                 Mesh mainPeak = ToyTerrainMeshFactory.CreateFacetedRockMesh(zSeed + 1, 2.35f, 2.95f * scaleH, 2.05f, 0.22f, 0.34f);
@@ -1324,7 +1287,7 @@ namespace SunnySettlers.World
                 BlockedLandmarks.Add(new Vector4(cliffPos.x, cliffPos.z, 3.8f, 2f));
             }
 
-            // Organic undulating meadow patches & wildflower clusters grounded across 3D terrain
+            // Scattered wildflower clusters grounded cleanly onto 3D undulating terrain (no flat green discs)
             float rSpan = Topology.MaxPlayableRadius - 4f;
             for (int i = 0; i < 42; i++)
             {
@@ -1334,93 +1297,16 @@ namespace SunnySettlers.World
                 if (IsNearRiver(pos, 4.2f)) continue;
                 pos.y = SampleHeight(pos.x, pos.z) + 0.01f;
 
-                float r = Random.Range(2.4f, 4.8f);
-                Mesh knollMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(700 + (i % 10), r, r * 0.84f, 0.022f, -0.02f, 18);
-                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, $"GrassKnoll_{i}", knollMesh, pos, Quaternion.Euler(0f, i * 29f, 0f), i % 3 == 0 ? highGrass : altGrass), ShadowCastingMode.Off, true);
-
                 if (i % 2 == 0)
                 {
-                    AddFlowerCluster(roadRoot, Grounded(pos + new Vector3(Random.Range(-1.8f, 1.8f), 0f, Random.Range(-1.8f, 1.8f)), 0.02f));
+                    AddFlowerCluster(reliefRoot, Grounded(pos + new Vector3(Random.Range(-1.8f, 1.8f), 0f, Random.Range(-1.8f, 1.8f)), 0.02f));
                 }
             }
 
-            ProceduralMeshCombiner.CombineStaticHierarchy(roadRoot);
+            ProceduralMeshCombiner.CombineStaticHierarchy(reliefRoot);
         }
 
-        private void CreateRoadRibbon(Transform roadRoot, string name, Vector3[] waypoints, float width, float crown, float verge, Material mat)
-        {
-            Mesh mesh = ToyTerrainMeshFactory.CreateRoadRibbonMesh(waypoints, width, crown, verge, 7);
-            Vector3[] verts = mesh.vertices;
-            int rowCount = verts.Length / 5;
-            if (rowCount >= 4)
-            {
-                float bridgeSideSign = GetRiverSignedDistance(verts[2]) >= 0f ? 1f : -1f;
-                for (int r = 0; r < rowCount; r++)
-                {
-                    Vector3 c = verts[r * 5 + 2];
-                    if (IsOnBridge(c, out float deckY, out _))
-                    {
-                        for (int k = 0; k < 5; k++)
-                        {
-                            verts[r * 5 + k].y += deckY;
-                        }
-                        continue;
-                    }
-                    if (IsInRiverWater(c))
-                    {
-                        Vector3 nudged = KeepOnSideOfRiver(c, bridgeSideSign, 3.2f);
-                        Vector3 shift = nudged - c;
-                        shift.y = 0f;
-                        for (int k = 0; k < 5; k++)
-                        {
-                            verts[r * 5 + k] += shift;
-                        }
-                    }
-
-                    // Drape all 5 cross-section vertices directly onto 3D rolling terrain height
-                    for (int k = 0; k < 5; k++)
-                    {
-                        Vector3 wk = verts[r * 5 + k];
-                        verts[r * 5 + k].y += SampleHeight(wk.x, wk.z);
-                    }
-                }
-                mesh.vertices = verts;
-                mesh.RecalculateNormals();
-                mesh.RecalculateBounds();
-            }
-
-            ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(roadRoot, name, mesh, Vector3.zero, Quaternion.identity, mat), ShadowCastingMode.Off, true);
-            for (int i = 2; i < verts.Length; i += 5)
-            {
-                _roadSamples.Add(verts[i]);
-            }
-        }
-
-        private bool IsNearRoad(Vector3 pos, float clearance)
-        {
-            float rSq = clearance * clearance;
-            for (int i = 0; i < _roadSamples.Count; i++)
-            {
-                float dx = pos.x - _roadSamples[i].x;
-                float dz = pos.z - _roadSamples[i].z;
-                if (dx * dx + dz * dz < rSq) return true;
-            }
-            return false;
-        }
-
-        private static void AddRoadSignpost(Transform parent, Vector3 pos, float yaw, Material postMat, Material boardMat, Material baseRockMat)
-        {
-            var root = new GameObject("RoadSignpost").transform;
-            root.SetParent(parent, false);
-            root.position = pos;
-            root.rotation = Quaternion.Euler(0f, yaw, 0f);
-
-            Mesh rockMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(390, 0.34f, 0.24f, 0.30f, 0.25f, 0.30f);
-            ToyTerrainMeshFactory.CreateMeshObject(root, "SignBaseRock", rockMesh, Vector3.zero, Quaternion.identity, baseRockMat);
-            ToyBuildingFactory.AddPart(root, PrimitiveType.Cylinder, "Post", new Vector3(0f, 0.72f, 0f), new Vector3(0.11f, 0.68f, 0.11f), Vector3.zero, postMat);
-            ToyBuildingFactory.AddPart(root, PrimitiveType.Cube, "ArmA", new Vector3(0.24f, 1.24f, 0f), new Vector3(0.58f, 0.14f, 0.06f), new Vector3(0f, 12f, 0f), boardMat);
-            ToyBuildingFactory.AddPart(root, PrimitiveType.Cube, "ArmB", new Vector3(-0.20f, 1.02f, 0f), new Vector3(0.50f, 0.14f, 0.06f), new Vector3(0f, -24f, 0f), boardMat);
-        }
+        private bool IsNearRoad(Vector3 pos, float clearance) => false;
 
         private void AddFlowerCluster(Transform parent, Vector3 pos)
         {

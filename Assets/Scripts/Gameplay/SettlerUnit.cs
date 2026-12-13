@@ -1759,7 +1759,17 @@ namespace SunnySettlers.Gameplay
                 }
                 else if ((mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f))
                 {
-                    BridgeInfo bridge = world.FindBestBridge(transform.position, target);
+                    if (!world.AreBridgesOpen)
+                    {
+                        navTarget = world.ClampOutOfRiverWater(target, mySide >= 0f ? 1f : -1f);
+                        if (world.GetRiverSignedDistance(navTarget) * mySide <= 0f)
+                        {
+                            navTarget = transform.position;
+                        }
+                    }
+                    else
+                    {
+                        BridgeInfo bridge = world.FindBestBridge(transform.position, target);
                     Vector3 entry = mySide < 0f ? bridge.BlueBankEntry : bridge.RedBankEntry;
                     Vector3 exit = mySide < 0f ? bridge.RedBankEntry : bridge.BlueBankEntry;
 
@@ -1797,10 +1807,11 @@ namespace SunnySettlers.Gameplay
                         navTarget = entry;
                         sepWeight = entryDist <= 5.5f ? 0.20f : 0.65f;
                     }
+                    }
                 }
 
                 // Recover immediately if a settler wedges against an abutment, corner, or crowd near the river
-                if (_stuckTimer >= 2.2f && Mathf.Abs(mySide) < 5.0f)
+                if (world.AreBridgesOpen && _stuckTimer >= 2.2f && Mathf.Abs(mySide) < 5.0f)
                 {
                     bool crossNeeded = (mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f);
                     if (lockBridgeDeck || crossNeeded)
@@ -1875,6 +1886,10 @@ namespace SunnySettlers.Gameplay
                 if (world != null)
                 {
                     nextPos = world.ClampInsidePlayableIsland(nextPos, 1.4f);
+                    if (!world.AreBridgesOpen && (world.GetRiverSignedDistance(nextPos) * mySide <= 0f || world.IsInRiverWater(nextPos)))
+                    {
+                        nextPos = world.ClampOutOfRiverWater(nextPos, mySide >= 0f ? 1f : -1f);
+                    }
                     nextPos.y = world.SampleWalkHeight(nextPos.x, nextPos.z);
                 }
                 else

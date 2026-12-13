@@ -155,6 +155,18 @@ namespace SunnySettlers.Gameplay
             _redArmyFed = redFed;
         }
 
+        public bool AreBridgesOpen => World != null && World.AreBridgesOpen;
+        public float BridgesOpenRemainingSeconds => AreBridgesOpen
+            ? 0f
+            : Mathf.Max(0f, GameConfig.BridgesOpenMatchSeconds - (GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : 0f));
+
+        public void SetBridgesOpenForTest(bool open)
+        {
+            if (World == null) return;
+            World.SetBridgesOpen(open, false);
+            Territory?.Recalculate(Buildings, ActiveAssaults);
+        }
+
         public void ResetForSeed(int worldSeed, Faction localFaction, bool authoritativeSim)
         {
             for (int i = Buildings.Count - 1; i >= 0; i--)
@@ -216,6 +228,8 @@ namespace SunnySettlers.Gameplay
                 Territory.SetFogOfWar(Fog);
                 Territory.SetViewerFaction(LocalFaction);
             }
+
+            World?.SetBridgesOpen(false, false);
 
             if (Fog != null)
             {
@@ -490,6 +504,12 @@ namespace SunnySettlers.Gameplay
             if (garrison == null || garrison.IsDestroyed || garrison.CurrentHp <= 0f)
             {
                 feedback = $"Zone ({zone.x},{zone.y}) has no active Citizen Militia Reserve!";
+                return false;
+            }
+
+            if (World != null && !World.AreBridgesOpen && !World.IsOnFactionHomeSide(faction, garrison.transform.position))
+            {
+                feedback = $"River bridges open in {GameConfig.FormatCountdownMMSS(BridgesOpenRemainingSeconds)}!";
                 return false;
             }
 
@@ -952,6 +972,16 @@ namespace SunnySettlers.Gameplay
 
             _buildingObstaclesDirty = true;
             GetBuildingObstacles();
+            if (World != null && !World.AreBridgesOpen && GameManager.Instance != null
+                && GameManager.Instance.State == GameState.Playing
+                && GameManager.Instance.MatchElapsedSeconds >= GameConfig.BridgesOpenMatchSeconds)
+            {
+                World.SetBridgesOpen(true, spawnEffects: true);
+                Territory?.Recalculate(Buildings, ActiveAssaults);
+                ToyAudioManager.Instance?.PlayWarHorn(Vector3.zero);
+                OnStatusToast?.Invoke("River Bridges Opened! You can now cross to the enemy shore!", false);
+            }
+
             RebuildUnitSpatialGrid();
             Fences?.TickCooldownsAndState(dt);
 

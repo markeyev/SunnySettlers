@@ -1,5 +1,17 @@
 # Sunny Settlers — Release Notes
 
+## v0.33.0 (2026-12-13)
+### Client (`v0.33.0`)
+- **Cleaner 3D Rolling Terrain (`DioramaWorldBuilder`)**:
+  - Removed all 3 painted dirt/cobble road strips (`Road_KingsHighway_*`, `Road_Blue*`, `Road_Red*`, along with signposts and milestones) so meadows blend naturally into slopes.
+  - Removed all flat green grass patch spots (`GrassKnoll_*`) that were designed for flat terrain, preserving upright 3D grass tufts and wildflower clusters anchored to hilly slopes.
+- **10-Minute River Bridge Unlock (`GameConfig`, `DioramaWorldBuilder`, `SettlementDirector`, `TerritorySystem`, `FogOfWarSystem`, `SettlerUnit`, `GameShellUI`)**:
+  - River bridges now stay closed during the opening **`10:00` of match time** (**`5:00` real time at `2x` game speed**), letting both kingdoms settle and expand their own side of the valley before cross-river attacks begin.
+  - Added a live **`Bridges M:SS`** countdown in the top-center HUD pill and clear bank containment blocking cross-river building, scouting, unit movement, and Militia sieges until the bridges open with construction smoke bursts and a war horn cue.
+
+### Server (`v0.33.0`)
+- Online PvP multiplayer servers updated to **`v0.33.0`**.
+
 ## v0.32.0 (2026-12-12)
 ### Client (`v0.32.0`)
 - **Stronger Watchtowers & Castle Defense (`GameConfig`, `BuildingInstance`)**:

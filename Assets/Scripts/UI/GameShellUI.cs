@@ -156,7 +156,7 @@ namespace SunnySettlers.UI
         private float _dispWood, _dispStone, _dispFood;
         private int _lastWoodInt = -1, _lastStoneInt = -1, _lastFoodInt = -1, _lastStorageCap = -1;
         private int _lastBlueSoldiers = -1, _lastBlueMaxSoldiers = -1, _lastBlueFolk = -1;
-        private int _lastBlueZones = -1, _lastRedZones = -1, _lastEnemySoldiers = -1;
+        private int _lastBlueZones = -1, _lastRedZones = -1, _lastEnemySoldiers = -1, _lastBridgeRemSec = -2;
         private Faction _lastLocalFaction = Faction.None;
         private string _lastSpeedStr, _lastBannerStr, _lastHoverTitle, _lastHoverDetail;
         private int _lastStallSeconds = -1;
@@ -1146,7 +1146,7 @@ namespace SunnySettlers.UI
             ctImg.color = Palette.UiTextLight;
             ctImg.raycastTarget = false;
 
-            var enemySub = CreateShadedPanel("EnemyArmyPill", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(138f, 30f), new Vector2(0f, -33f), _glassSubPillSprite);
+            var enemySub = CreateShadedPanel("EnemyArmyPill", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(246f, 30f), new Vector2(0f, -33f), _glassSubPillSprite);
             enemySub.GetComponent<Image>().raycastTarget = false;
             _territoryText = CreateText(enemySub.transform, "TerritoryLabel", "Red Army: 2", 11, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(120f, 20f));
             _territoryText.characterSpacing = 0.5f;
@@ -1524,6 +1524,7 @@ namespace SunnySettlers.UI
                 "• [6] Barracks trains Soldiers (army cap scales 1 per 2.3 population)\n" +
                 "• [7] Tower claims adjacent zones (salvages +3S when destroying enemy towers!)\n" +
                 "• [8] Scout opens fogged zones · [9] Militia Reserve (10W, 1000HP) blocks towers (click it to attack!)\n" +
+                "• Bridges open after 10:00 game time (5:00 at 2x speed) so kingdoms build up before clashing\n" +
                 "• [X] Remove refunds 50% Wood / 100% Stone on Houses & Towers\n\n" +
                 "CONTROLS: WASD/Arrows pan camera · Scroll zoom · Right-click cancel";
 
@@ -1911,11 +1912,13 @@ namespace SunnySettlers.UI
             int blueZones = _director.Territory.BlueZoneCount;
             int redZones = _director.Territory.RedZoneCount;
             int enemySoldiers = _director.CountUnits(enemyFaction, UnitType.Soldier);
-            if (blueZones != _lastBlueZones || redZones != _lastRedZones || enemySoldiers != _lastEnemySoldiers)
+            int bridgeRemSec = _director.AreBridgesOpen ? -1 : Mathf.CeilToInt(_director.BridgesOpenRemainingSeconds);
+            if (blueZones != _lastBlueZones || redZones != _lastRedZones || enemySoldiers != _lastEnemySoldiers || bridgeRemSec != _lastBridgeRemSec)
             {
                 _lastBlueZones = blueZones;
                 _lastRedZones = redZones;
                 _lastEnemySoldiers = enemySoldiers;
+                _lastBridgeRemSec = bridgeRemSec;
                 int leftZ = localFaction == Faction.Red ? redZones : blueZones;
                 int rightZ = localFaction == Faction.Red ? blueZones : redZones;
                 float sum = Mathf.Max(1f, blueZones + redZones);
@@ -1924,7 +1927,9 @@ namespace SunnySettlers.UI
                 if (_blueZoneCountText != null) _blueZoneCountText.text = leftZ.ToString();
                 if (_redZoneCountText != null) _redZoneCountText.text = rightZ.ToString();
                 string enemyLabel = enemyFaction == Faction.Red ? "Red" : "Blue";
-                _territoryText.text = $"{enemyLabel} Army: {enemySoldiers}";
+                _territoryText.text = bridgeRemSec > 0
+                    ? $"{enemyLabel} Army: {enemySoldiers} · Bridges {GameConfig.FormatCountdownMMSS(bridgeRemSec)}"
+                    : $"{enemyLabel} Army: {enemySoldiers}";
             }
 
             if (_speedBtnLabel != null && GameManager.Instance != null)

@@ -715,7 +715,7 @@ namespace SunnySettlers.Gameplay
         {
             Vector2Int z = shoal.ZoneCoord;
             InspectTitle = "River Fish Shoal (Unlimited Food)";
-            InspectDetail = $"Zone ({z.x},{z.y}) · Build [5] Fisherman's Hut · {GameConfig.FormatFishingModifier(shoal.HasBridgeInZone)}";
+            InspectDetail = $"Zone ({z.x},{z.y}) · Build [5] Fisherman's Hut · {GameConfig.FormatFishingModifier(_director.HasBridgeInZone(z))}";
             InspectAccent = Palette.FishSilverBlue;
         }
 

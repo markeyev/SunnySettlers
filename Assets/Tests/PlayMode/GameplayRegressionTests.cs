@@ -263,6 +263,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
 
             var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.SetBridgesOpenForTest(true);
             director.BlueEconomy.AddResource(ResourceType.Wood, 120);
             director.BlueEconomy.AddResource(ResourceType.Stone, 120);
             director.RedEconomy.AddResource(ResourceType.Wood, 120);
@@ -314,6 +315,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
 
             var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.SetBridgesOpenForTest(true);
             director.BlueEconomy.AddResource(ResourceType.Wood, 120);
             director.BlueEconomy.AddResource(ResourceType.Stone, 120);
             director.RedEconomy.AddResource(ResourceType.Wood, 120);
@@ -413,6 +415,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
 
             var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.SetBridgesOpenForTest(true);
             IslandTopology topo = director.World.Topology;
             IReadOnlyList<Vector2Int> allZones = topo.AllZoneCoords;
 
@@ -495,6 +498,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
 
             var director = Object.FindAnyObjectByType<SettlementDirector>();
+            director.SetBridgesOpenForTest(true);
             director.BlueEconomy.AddResource(ResourceType.Wood, 160);
             director.BlueEconomy.AddResource(ResourceType.Stone, 160);
 
@@ -1373,6 +1377,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
+            director.SetBridgesOpenForTest(true);
 
             Vector2Int blueHome = Vector2Int.zero;
             director.BlueEconomy.AddResource(ResourceType.Wood, 20);
@@ -1455,6 +1460,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
+            director.SetBridgesOpenForTest(true);
 
             Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
             director.RedEconomy.AddResource(ResourceType.Wood, 20);
@@ -1513,6 +1519,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
+            director.SetBridgesOpenForTest(true);
 
             Vector2Int blueHome = Vector2Int.zero;
             Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
@@ -1681,6 +1688,7 @@ namespace SunnySettlers.Tests.PlayMode
             yield return BootMainGameCoroutine();
             var director = SettlementDirector.Instance;
             Assert.IsNotNull(director);
+            director.SetBridgesOpenForTest(true);
 
             Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
             List<Vector2Int> chain = FindZonePath(director.World.Topology, Vector2Int.zero, redHome);
@@ -2151,6 +2159,7 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsNotNull(director);
             Assert.IsNotNull(director.World);
             Assert.Greater(director.World.Bridges.Count, 0);
+            director.SetBridgesOpenForTest(true);
 
             BridgeInfo bridge = director.World.Bridges[0];
             Vector3 startPos = bridge.BlueBankEntry + bridge.RiverDir * (bridge.HalfWidth + 0.6f) - bridge.CrossDir * 0.8f;
@@ -2237,6 +2246,7 @@ namespace SunnySettlers.Tests.PlayMode
             var placement = Object.FindAnyObjectByType<BuildPlacementController>();
             Assert.IsNotNull(director);
             Assert.IsNotNull(placement);
+            director.SetBridgesOpenForTest(true);
             Camera cam = Camera.main;
             Assert.IsNotNull(cam);
 
@@ -2287,6 +2297,108 @@ namespace SunnySettlers.Tests.PlayMode
             yield return null;
             Assert.IsFalse(placement.IsAttackCursorActive, "Moving pointer off enemy Militia Garrison must clear Attack Cursor.");
             placement.SetPointerOverride(null);
+        }
+
+        [UnityTest]
+        public IEnumerator WorldVisuals_HaveNoRoadRibbonsOrFlatGrassKnollSpots()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+
+            Transform[] transforms = director.World.GetComponentsInChildren<Transform>(true);
+            bool foundGrassField = false;
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                string n = transforms[i].name;
+                Assert.IsFalse(n.StartsWith("Road_"), $"Road object {n} must be removed from diorama.");
+                Assert.IsFalse(n.StartsWith("RoadMilestone_"), $"Road milestone {n} must be removed from diorama.");
+                Assert.IsFalse(n.StartsWith("GrassKnoll_"), $"Flat grass spot {n} must be removed from diorama.");
+                if (n == "MeadowGrassField")
+                {
+                    foundGrassField = true;
+                }
+            }
+
+            Assert.IsTrue(foundGrassField, "3D upright MeadowGrassField tufts must remain intact.");
+        }
+
+        [UnityTest]
+        public IEnumerator Bridges_StartClosedBlockingCrossRiver_AndOpenAfter10MinutesGameTime()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            var gm = GameManager.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(gm);
+            Assert.IsNotNull(director.World);
+            Assert.Greater(director.World.Bridges.Count, 0);
+
+            Assert.IsFalse(director.AreBridgesOpen, "Bridges must start hidden/closed at match start.");
+            Assert.Greater(director.BridgesOpenRemainingSeconds, 590f);
+
+            Transform bridgesRoot = null;
+            Transform[] worldChildren = director.World.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < worldChildren.Length; i++)
+            {
+                if (worldChildren[i].name == "RiverBridges")
+                {
+                    bridgesRoot = worldChildren[i];
+                    break;
+                }
+            }
+            Assert.IsNotNull(bridgesRoot, "RiverBridges container must exist under DioramaWorldBuilder.");
+            Assert.IsFalse(bridgesRoot.gameObject.activeSelf, "RiverBridges must be hidden before 10:00 game time.");
+
+            BridgeInfo bridge = director.World.Bridges[0];
+            Assert.IsFalse(director.World.IsOnBridge(bridge.Center, out _, out _), "Closed bridge deck must not count as walkable bridge.");
+            Assert.IsTrue(director.World.IsInRiverWater(bridge.Center), "Closed bridge river crossing must behave as water.");
+
+            // Cross-river zone building is blocked while bridges remain closed
+            Vector2Int redHome = new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1);
+            List<Vector2Int> chain = FindZonePath(director.World.Topology, Vector2Int.zero, redHome);
+            Vector2Int farRedZone = chain[chain.Count - 2];
+            director.Fog?.RevealZone(Faction.Blue, farRedZone);
+            Assert.IsFalse(
+                TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, farRedZone, false, out _),
+                "Blue must not be able to place buildings across the river while bridges are closed.");
+
+            // Speed 2x advances game match clock at 2x rate (10:00 game time = 5:00 real time)
+            if (gm.SpeedMultiplier < 1.5f) gm.ToggleSpeed();
+            Assert.AreEqual(2f, gm.SpeedMultiplier, 0.01f);
+            float tBefore = gm.MatchElapsedSeconds;
+            yield return new WaitForSecondsRealtime(0.15f);
+            float tDelta = gm.MatchElapsedSeconds - tBefore;
+            Assert.Greater(tDelta, 0.2f, "At 2x speed, MatchElapsedSeconds must advance at ~2x rate so bridges unlock after 5 real minutes.");
+
+            // Verify HUD displays Bridges countdown before opening
+            bool foundCountdownLabel = false;
+            TMPro.TextMeshProUGUI[] hudTexts = Object.FindObjectsByType<TMPro.TextMeshProUGUI>(FindObjectsSortMode.None);
+            for (int i = 0; i < hudTexts.Length; i++)
+            {
+                if (hudTexts[i] != null && hudTexts[i].text != null && hudTexts[i].text.Contains("Bridges "))
+                {
+                    foundCountdownLabel = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(foundCountdownLabel, "HUD must display remaining Bridges M:SS countdown prior to minute 10.");
+
+            // Advance elapsed match time past 600s and confirm bridges open
+            gm.SetMatchElapsedFromNetwork(GameConfig.BridgesOpenMatchSeconds + 0.1f);
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(director.AreBridgesOpen, "Bridges must open automatically once MatchElapsedSeconds reaches 600s.");
+            Assert.AreEqual(0f, director.BridgesOpenRemainingSeconds, 0.001f);
+            Assert.IsTrue(bridgesRoot.gameObject.activeSelf, "RiverBridges visuals must become active once opened.");
+            Assert.IsTrue(director.World.IsOnBridge(bridge.Center, out _, out _), "Open bridge deck must become walkable.");
+            Assert.IsFalse(director.World.IsInRiverWater(bridge.Center), "Open bridge deck must clear river water block.");
+
+            if (gm.SpeedMultiplier > 1.5f) gm.ToggleSpeed();
         }
     }
 }

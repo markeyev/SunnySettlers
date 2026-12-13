@@ -244,6 +244,7 @@ namespace SunnySettlers.World
                 {
                     var cand = new Vector2Int(x, z);
                     if (IsZoneExplored(faction, cand)) continue;
+                    if (_world != null && !_world.AreBridgesOpen && !_world.ZoneHasDryLandOnFactionSide(cand, faction)) continue;
 
                     // Pick the closest explored neighbor (Voronoi adjacency) as the departure vantage zone
                     Vector2Int bestNeighbor = default;
@@ -257,6 +258,7 @@ namespace SunnySettlers.World
                         {
                             Vector2Int nb = neighbors[k];
                             if (!IsZoneExplored(faction, nb)) continue;
+                            if (_world != null && !_world.AreBridgesOpen && !_world.ZoneHasDryLandOnFactionSide(nb, faction)) continue;
                             float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
                             if (d < bestNeighborDist)
                             {
@@ -368,6 +370,7 @@ namespace SunnySettlers.World
                         cand = _world.ClampInsidePlayableIsland(cand, 1.85f);
                         float rivSigned = _world.GetRiverSignedDistance(cand);
                         if (Mathf.Abs(rivSigned) < 2.95f) continue; // Keep clear of 2.45m MoveTowards river clamp & bridges
+                        if (!_world.AreBridgesOpen && scoutSide != 0f && Mathf.Sign(rivSigned) != scoutSide) continue;
                         if (IsBlockedByHardCliff(cand, 0.55f)) continue;
 
                         if (scoutSide != 0f && Mathf.Sign(rivSigned) != scoutSide)
@@ -413,6 +416,10 @@ namespace SunnySettlers.World
                     edgeFallback = _world.ClampOutOfRiverWater(edgeFallback + inwardDir * 3.0f, prefSide);
                 }
                 edgeFallback = _world.ClampInsidePlayableIsland(edgeFallback, 1.85f);
+                if (!_world.AreBridgesOpen && scoutSide != 0f)
+                {
+                    edgeFallback = _world.KeepOnSideOfRiver(edgeFallback, scoutSide, 3.0f);
+                }
                 edgeFallback.y = _world.SampleHeight(edgeFallback.x, edgeFallback.z);
             }
             return edgeFallback;

@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.32.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.32.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.33.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.33.0
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.33.0` — Ready to Paste)
+
+### Sunny Settlers v0.33.0 — Cleaner Rolling Meadows & 10-Minute River Bridge Timer
+- **Cleaner Rolling Terrain**: Removed all 3 terrain road strips (along with road signposts/milestones) and flat painted green grass spots that only looked right on flat ground—letting the hilly 3D terrain, upright grass tufts, and wildflowers shine naturally.
+- **River Bridges Open at Minute 10:00 (`5:00` at `2x` Speed)**: River crossings are now closed during the opening **10:00 of in-game time**, giving both kingdoms room to claim and build up their shore first before crossing to clash. A live **`Bridges M:SS`** countdown shows in the top-center HUD until the bridges appear with a smoke burst and war horn!
+- **Online PvP**: Online PvP multiplayer servers updated to **`v0.33.0`**.
 
 ## Devlog / Release Notes (`v0.32.0` — Ready to Paste)
 

@@ -89,6 +89,7 @@ namespace SunnySettlers.Core
         public const float TowerArrowDamage = 28f;
         public const int RedMaxAssaultSquadSize = 8;
         public const float BridgeFishRareChance = 0.15f;
+        public const float BridgesOpenMatchSeconds = 600f;
 
         public readonly struct MapResourceBudget
         {
@@ -171,6 +172,14 @@ namespace SunnySettlers.Core
         }
 
         public static float GetSoldierTrainDuration(Faction faction) => faction == Faction.Blue ? SoldierTrainDuration : RedSoldierTrainDuration;
+
+        public static string FormatCountdownMMSS(float remainingSeconds)
+        {
+            int total = Mathf.Max(0, Mathf.CeilToInt(remainingSeconds));
+            int mins = total / 60;
+            int secs = total % 60;
+            return $"{mins}:{secs:00}";
+        }
 
         /// <summary>
         /// Forest density speed multiplier for Woodcutters, Hunters, and wildlife regrowth in a zone.

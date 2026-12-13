@@ -329,5 +329,15 @@ namespace SunnySettlers.Tests.EditMode
             }
             Assert.Greater(opaqueCount, 60, "Crossed-swords cursor icon must draw clearly visible opaque artwork");
         }
+
+        [Test]
+        public void BridgesOpenConfig_IsTenMinutesInGameAndFormatsCountdown()
+        {
+            Assert.AreEqual(600f, GameConfig.BridgesOpenMatchSeconds, 0.01f);
+            Assert.AreEqual("10:00", GameConfig.FormatCountdownMMSS(600f));
+            Assert.AreEqual("5:00", GameConfig.FormatCountdownMMSS(300f));
+            Assert.AreEqual("0:05", GameConfig.FormatCountdownMMSS(4.2f));
+            Assert.AreEqual("0:00", GameConfig.FormatCountdownMMSS(0f));
+        }
     }
 }

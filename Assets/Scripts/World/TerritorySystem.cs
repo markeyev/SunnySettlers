@@ -562,10 +562,23 @@ namespace SunnySettlers.World
                 return false;
             }
 
+            if (_world != null && !_world.AreBridgesOpen && !_world.IsOnFactionHomeSide(builderFaction, worldPos))
+            {
+                float rem = Mathf.Max(0f, GameConfig.BridgesOpenMatchSeconds - (GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : 0f));
+                reason = $"River bridges open in {GameConfig.FormatCountdownMMSS(rem)}! Expand on your side first.";
+                return false;
+            }
+
             // Check if an enemy controlling structure or unfinished enemy tower is inside this zone
             BuildingInstance enemyTowerInZone = FindEnemyTowerOrHallInZone(zone, enemyFaction, buildings);
             if (zoneOwner == enemyFaction || enemyTowerInZone != null)
             {
+                if (_world != null && !_world.AreBridgesOpen && enemyTowerInZone != null && !_world.IsOnFactionHomeSide(builderFaction, enemyTowerInZone.transform.position))
+                {
+                    float rem = Mathf.Max(0f, GameConfig.BridgesOpenMatchSeconds - (GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : 0f));
+                    reason = $"River bridges open in {GameConfig.FormatCountdownMMSS(rem)}! Cannot cross the river yet.";
+                    return false;
+                }
                 BuildingInstance garrison = FindCompletedMilitiaGarrisonInZone(zone, enemyFaction, buildings);
                 if (garrison != null)
                 {
