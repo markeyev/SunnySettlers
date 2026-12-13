@@ -92,7 +92,7 @@ public static class PreviewTerrainPathWear
         var wear = new TerrainPathWearSystem(96f);
         const float now = 200f;
 
-        // Path A (8 passes, fresh): well-worn busy highway from Town Hall -> Stone Quarry -> over hills across the Wooden Bridge
+        // Path A (32 passes, fresh): well-worn busy highway from Town Hall -> Stone Quarry -> over hills across the Wooden Bridge
         Vector3 hallDoor = blueHall + new Vector3(1.8f, 0f, -1.6f);
         Vector3 midHill = Vector3.Lerp(stonePos, bridgeEntry, 0.48f) + new Vector3(-1.4f, 0f, 1.2f);
         wear.StampCurvedPreviewPath(new[]
@@ -102,39 +102,39 @@ public static class PreviewTerrainPathWear
             stonePos + (hallDoor - stonePos).normalized * 1.4f,
             midHill,
             bridgeEntry - bestBridge.CrossDir * 1.0f
-        }, passes: 8, stepTime: 198f, lateralJitter: 0.22f);
+        }, passes: 32, stepTime: 198f, lateralJitter: 0.22f);
 
         // Continue wear onto Red bank right beyond bridge exit so full crossing loop is visible
         wear.StampCurvedPreviewPath(new[]
         {
             bestBridge.RedBankEntry,
             bridgeFar
-        }, passes: 6, stepTime: 198f, lateralJitter: 0.20f);
+        }, passes: 26, stepTime: 198f, lateralJitter: 0.20f);
 
-        // Path B (4 passes, fresh): newly visible lighter trail (>3 passes) from Town Hall -> Pathfinder Lodge
+        // Path B (20 passes, fresh): newly visible lighter trail (20 passes) from Town Hall -> Pathfinder Lodge
         Vector3 lodgeFront = lodgePos + (blueHall - lodgePos).normalized * 1.5f;
         wear.StampCurvedPreviewPath(new[]
         {
             hallDoor,
             Vector3.Lerp(hallDoor, lodgeFront, 0.5f) + new Vector3(-1.2f, 0f, -0.9f),
             lodgeFront
-        }, passes: 4, stepTime: 198f, lateralJitter: 0.14f);
+        }, passes: 20, stepTime: 198f, lateralJitter: 0.14f);
 
-        // Path C (8 passes, old t = 32 -> 168s old out of 180s): softly regrowing grass trail toward Defense Tower
+        // Path C (32 passes, old t = 32 -> 168s old out of 180s): softly regrowing grass trail toward Defense Tower
         Vector3 towerFront = towerPos + (blueHall - towerPos).normalized * 1.4f;
         wear.StampCurvedPreviewPath(new[]
         {
             hallDoor,
             Vector3.Lerp(hallDoor, towerFront, 0.5f) + new Vector3(1.1f, 0f, 0.9f),
             towerFront
-        }, passes: 8, stepTime: 32f, lateralJitter: 0.20f);
+        }, passes: 32, stepTime: 32f, lateralJitter: 0.20f);
 
-        // Path D (3 passes, fresh): stays grassy & hidden because <= 3 passes never triggers wear
+        // Path D (19 passes, fresh): stays grassy & hidden because < 20 passes never triggers wear
         wear.StampCurvedPreviewPath(new[]
         {
             hallDoor,
             scoutZonePos
-        }, passes: 3, stepTime: 198f, lateralJitter: 0.16f);
+        }, passes: 19, stepTime: 198f, lateralJitter: 0.16f);
 
         wear.Tick(now, 1f, forceUpload: true);
 

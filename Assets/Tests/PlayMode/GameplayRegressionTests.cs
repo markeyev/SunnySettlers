@@ -2642,7 +2642,7 @@ namespace SunnySettlers.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator DynamicSandyPathways_TerrainUsesWearShader_FourPassesAppearAndCobblePlazaStaysClean()
+        public IEnumerator DynamicSandyPathways_TerrainUsesWearShader_TwentyPassesAppearAndCobblePlazaStaysClean()
         {
             yield return BootMainGameCoroutine();
 
@@ -2673,20 +2673,20 @@ namespace SunnySettlers.Tests.PlayMode
             grassSpot.y = director.World.SampleHeight(grassSpot.x, grassSpot.z);
             Assert.IsTrue(director.World.CanWearTerrainAt(grassSpot));
 
-            // Simulate 3 units passing -> stays clean green grass
-            for (int u = 0; u < 3; u++)
+            // Simulate 19 units passing -> stays clean green grass
+            for (int u = 0; u < 19; u++)
             {
                 int lastCell = -1;
                 director.World.RecordUnitFootstep(ref lastCell, grassSpot, 10f);
             }
             director.World.PathWear.Tick(10f, 1f, forceUpload: true);
-            Assert.AreEqual(0, director.World.PathWear.GetMaskByte(grassSpot), "3 passes must not create a visible sandy pathway.");
+            Assert.AreEqual(0, director.World.PathWear.GetMaskByte(grassSpot), "19 passes must not create a visible sandy pathway.");
 
-            // 4th pass (> 3) activates sandy pathway
-            int fourthCell = -1;
-            director.World.RecordUnitFootstep(ref fourthCell, grassSpot, 10f);
+            // 20th pass activates sandy pathway
+            int twentiethCell = -1;
+            director.World.RecordUnitFootstep(ref twentiethCell, grassSpot, 10f);
             director.World.PathWear.Tick(10f, 1f, forceUpload: true);
-            Assert.Greater(director.World.PathWear.GetMaskByte(grassSpot), 0, "4th pass must create a visible sandy pathway.");
+            Assert.Greater(director.World.PathWear.GetMaskByte(grassSpot), 0, "20th pass must create a visible sandy pathway.");
 
             // Advancing past 180s expires pathway cleanly
             director.World.PathWear.Tick(195f, 1f, forceUpload: true);

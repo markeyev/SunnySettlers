@@ -1,5 +1,13 @@
 # Sunny Settlers — Release Notes
 
+## v0.35.1 (2026-12-13)
+### Client (`v0.35.1`)
+- **Cleaner Dynamic Sandy Footpaths (`TerrainPathWearSystem`)**:
+  - Raised the sandy footpath threshold from **4** passes to **20 unit passes** (reaching full sandy depth at **32 passes**) so meadows stay lush and green and only genuinely busy supply/army routes form visible trails.
+
+### Server (`v0.35.0` — Unchanged)
+- Multiplayer servers remain at **`v0.35.0`** (`minClientVersion: "0.35.0"`) and are fully compatible with **`v0.35.1`** clients.
+
 ## v0.35.0 (2026-12-13)
 ### Client (`v0.35.0`)
 - **Dynamic Sandy Footpaths (`TerrainPathWearSystem`, `SunnyIslandTerrain.shader`, `DioramaWorldBuilder`, `SettlerUnit`)**:

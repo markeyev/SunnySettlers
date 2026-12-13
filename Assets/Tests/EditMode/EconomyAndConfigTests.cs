@@ -341,32 +341,32 @@ namespace SunnySettlers.Tests.EditMode
         }
 
         [Test]
-        public void TerrainPathWearSystem_AppearsAfterMoreThanThreePasses_RestartsTimerAndExpiresAfterThreeMinutes()
+        public void TerrainPathWearSystem_AppearsAfterTwentyPasses_RestartsTimerAndExpiresAfterThreeMinutes()
         {
             using var wear = new TerrainPathWearSystem(96f);
             Vector3 ptA = new Vector3(12f, 0f, -8f);
             Vector3 ptB = new Vector3(18f, 0f, -8f);
             Vector3 mid = (ptA + ptB) * 0.5f;
 
-            // Passes 1..3 stay invisible (strictly > 3 passes required)
-            for (int p = 0; p < 3; p++)
+            // Passes 1..19 stay invisible (< 20 passes required)
+            for (int p = 0; p < 19; p++)
             {
                 wear.StampPreviewPath(ptA, ptB, passes: 1, stepTime: 10f);
                 wear.Tick(10f, 1f, forceUpload: true);
-                Assert.AreEqual(0, wear.GetMaskByte(mid), $"Pass {p + 1} must remain grass (<= 3 passes)");
+                Assert.AreEqual(0, wear.GetMaskByte(mid), $"Pass {p + 1} must remain grass (< 20 passes)");
             }
 
-            // Pass 4 crosses > 3 threshold and renders sandy wear
+            // Pass 20 crosses threshold and renders sandy wear
             wear.StampPreviewPath(ptA, ptB, passes: 1, stepTime: 10f);
             wear.Tick(10f, 1f, forceUpload: true);
-            byte wearAt4 = wear.GetMaskByte(mid);
-            Assert.Greater(wearAt4, 0, "4th pass (> 3) must activate sandy pathway wear mask");
+            byte wearAt20 = wear.GetMaskByte(mid);
+            Assert.Greater(wearAt20, 0, "20th pass must activate sandy pathway wear mask");
 
-            // 8th pass wears deeper/richer than 4th pass
-            wear.StampPreviewPath(ptA, ptB, passes: 4, stepTime: 10f);
+            // 32nd pass wears deeper/richer than 20th pass
+            wear.StampPreviewPath(ptA, ptB, passes: 12, stepTime: 10f);
             wear.Tick(10f, 1f, forceUpload: true);
-            byte wearAt8 = wear.GetMaskByte(mid);
-            Assert.GreaterOrEqual(wearAt8, wearAt4);
+            byte wearAt32 = wear.GetMaskByte(mid);
+            Assert.GreaterOrEqual(wearAt32, wearAt20);
 
             // Re-walking at t = 150s restarts the 3-minute (180s) timer -> still visible at t = 300s!
             wear.StampPreviewPath(ptA, ptB, passes: 1, stepTime: 150f);
@@ -377,7 +377,7 @@ namespace SunnySettlers.Tests.EditMode
             wear.Tick(320f, 1f, forceUpload: true);
             byte fading = wear.GetMaskByte(mid);
             Assert.Greater(fading, 0);
-            Assert.Less(fading, wearAt8);
+            Assert.Less(fading, wearAt32);
 
             wear.Tick(331f, 1f, forceUpload: true);
             Assert.AreEqual(0, wear.GetMaskByte(mid), "Pathway must expire back to 0 after 180s without traffic");

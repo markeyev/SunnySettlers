@@ -6,15 +6,15 @@ namespace SunnySettlers.World
 {
     /// <summary>
     /// Tracks unit footsteps across a fixed 256x256 terrain grid (~0.75m/cell) with zero runtime GC allocations.
-    /// Cells walked more than 3 times (&gt;= 4 passes) wear into sandy footpaths that last 3 minutes from the most recent pass.
+    /// Cells walked 20 or more times (&gt;= 20 passes) wear into sandy footpaths that last 3 minutes from the most recent pass.
     /// </summary>
     public sealed class TerrainPathWearSystem : IDisposable
     {
         public const int GridSize = 256;
         public const int CellCount = GridSize * GridSize;
         public const float DefaultHalfSpan = 96f;
-        public const int MinPassesToShow = 4;
-        public const int FullWearPasses = 8;
+        public const int MinPassesToShow = 20;
+        public const int FullWearPasses = 32;
         public const float PathDurationSeconds = 180f;
         public const float FadeOutSeconds = 20f;
         public const float UploadIntervalSeconds = 0.25f;

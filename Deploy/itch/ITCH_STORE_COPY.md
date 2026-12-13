@@ -59,11 +59,16 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.35.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.35.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.35.1
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.35.1
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.35.1` — Ready to Paste)
+
+### Sunny Settlers v0.35.1 — Cleaner Meadow Footpath Threshold
+- **Busy-Route-Only Sandy Footpaths**: Raised the foot-traffic threshold from 4 to **20 unit passes** (building up to full width at 32 passes), keeping meadows clean and green while genuinely busy supply and march routes wear natural sandy trails.
 
 ## Devlog / Release Notes (`v0.35.0` — Ready to Paste)
 
