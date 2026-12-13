@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.34.0 (2026-12-13)
+### Client (`v0.34.0`)
+- **Upgraded 3D Wooden Arch River Bridges (`WoodenBridge.prefab`)**:
+  - Replaced basic river spans with a handcrafted 3D arched timber bridge prefab featuring beveled planks, curved stringers and joists, timber pile piers, square newel posts with pyramidal caps, handrails, and bank boulders (`Assets/Resources/Prefabs/World/WoodenBridge.prefab`).
+- **Upgraded Stepped Granite Stone Deposits (`StoneDeposit_Large.prefab`, `StoneDeposit_Small.prefab`)**:
+  - Added multi-stage stone quarry prefabs (`StoneDepositVisualPrefab`) with bright cut granite blocks and monoliths that chip away as stone is harvested down to flat depleted rubble scars.
+- **Faction-Tinted Building Roofs & Upgraded Landmark Prefabs (`TownHall`, `DefenseTower`, `MilitiaGarrison`)**:
+  - Baked upgraded 3D prefabs for Town Hall, Watchtower, and Citizen Militia Reserve with crisp faction-colored terracotta tile roofs (`Blue` / `Red`) via `FactionMaterialStyle.FactionRoof`.
+- **Hardened Bridge Navigation & Crossing Tests (`SettlerUnit`, `GameplayRegressionTests`)**:
+  - Added handrail corridor clamping inside the new bridge width, parallel-bank exit steering to eliminate ping-pong loops, and guaranteed forward progress during stuck recovery, verified by PlayMode crossing tests across all bridges and opposing crowds.
+
+### Server (`v0.34.0`)
+- Online PvP multiplayer servers updated to **`v0.34.0`**.
+
 ## v0.33.0 (2026-12-13)
 ### Client (`v0.33.0`)
 - **Cleaner 3D Rolling Terrain (`DioramaWorldBuilder`)**:

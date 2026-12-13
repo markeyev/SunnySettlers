@@ -255,6 +255,26 @@ namespace SunnySettlers.Core
             return WoolSlate;
         }
 
+        public static Color GetFactionRoofColor(Color heraldicColor)
+        {
+            return Color.Lerp(heraldicColor, new Color(0.18f, 0.16f, 0.15f, 1f), 0.06f);
+        }
+
+        public static Color GetFactionRoofColor(Faction faction)
+        {
+            return GetFactionRoofColor(GetHeraldicColor(faction));
+        }
+
+        public static Material GetFactionRoofMaterial(Color heraldicColor)
+        {
+            return GetLit("FactionRoof", GetFactionRoofColor(heraldicColor), 0.30f, 0f, "terracotta_tiles", null, new Vector2(1.3f, 1.2f));
+        }
+
+        public static Material GetFactionRoofMaterial(Faction faction)
+        {
+            return GetFactionRoofMaterial(GetHeraldicColor(faction));
+        }
+
         public static Material GetLit(
             string key,
             Color color,

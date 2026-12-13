@@ -202,12 +202,42 @@ namespace SunnySettlers.Tests.EditMode
 
                     BuildingVisualRefs redRefs = ToyBuildingFactory.Build(vp.buildingType, Faction.Red, holder.transform);
                     Assert.IsNotNull(redRefs, $"Red prefab build returned null for {vp.buildingType}");
+
+                    if (vp.buildingType == BuildingType.DefenseTower
+                        || vp.buildingType == BuildingType.TownHall
+                        || vp.buildingType == BuildingType.MilitiaGarrison)
+                    {
+                        BuildingVisualRefs blueUncombined = ToyBuildingFactory.Build(vp.buildingType, Faction.Blue, holder.transform, true, false);
+                        BuildingVisualRefs redUncombined = ToyBuildingFactory.Build(vp.buildingType, Faction.Red, holder.transform, true, false);
+                        AssertRoofMatchesFaction(blueUncombined.Root.GetComponent<BuildingVisualPrefab>(), Faction.Blue);
+                        AssertRoofMatchesFaction(redUncombined.Root.GetComponent<BuildingVisualPrefab>(), Faction.Red);
+                    }
                 }
                 finally
                 {
                     UnityEngine.Object.DestroyImmediate(holder);
                 }
             }
+        }
+
+        private static void AssertRoofMatchesFaction(BuildingVisualPrefab instanceVp, Faction faction)
+        {
+            Assert.IsNotNull(instanceVp, $"Missing BuildingVisualPrefab on instantiated {faction} building");
+            Assert.IsNotNull(instanceVp.factionTintSlots, $"Missing factionTintSlots on {instanceVp.buildingType}");
+
+            Color expected = Palette.GetFactionRoofColor(faction);
+            int roofSlots = 0;
+            for (int i = 0; i < instanceVp.factionTintSlots.Length; i++)
+            {
+                FactionTintSlot slot = instanceVp.factionTintSlots[i];
+                if (slot.style != FactionMaterialStyle.FactionRoof || slot.renderer == null) continue;
+                roofSlots++;
+                Material mat = slot.renderer.sharedMaterials[slot.materialIndex];
+                Assert.IsNotNull(mat, $"Null roof material on {instanceVp.buildingType}");
+                Color actual = mat.GetColor("_BaseColor");
+                Assert.Less(Vector4.Distance(expected, actual), 0.01f, $"Roof color mismatch for {instanceVp.buildingType} ({faction})");
+            }
+            Assert.Greater(roofSlots, 0, $"Expected FactionRoof tint slots on {instanceVp.buildingType}");
         }
 
         [Test]
@@ -262,6 +292,87 @@ namespace SunnySettlers.Tests.EditMode
 
                     ToyUnitRig redRig = ToyUnitFactory.Build(vp.unitType, Faction.Red, holder.transform);
                     Assert.IsNotNull(redRig, $"Red unit prefab build returned null for {vp.unitType}");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(holder);
+                }
+            }
+        }
+
+        [Test]
+        public void BakedWorldPropPrefabs_AreValid_NoMissingShadersOrMaterials_AndStoneDepletionSwapsVisuals()
+        {
+            string[] worldPaths =
+            {
+                "Prefabs/World/WoodenBridge",
+                "Prefabs/World/StoneDeposit_Large",
+                "Prefabs/World/StoneDeposit_Small"
+            };
+
+            for (int p = 0; p < worldPaths.Length; p++)
+            {
+                GameObject prefab = Resources.Load<GameObject>(worldPaths[p]);
+                Assert.IsNotNull(prefab, $"Missing world prop prefab at Resources/{worldPaths[p]}");
+
+                var holder = new GameObject($"TestWorldProp_{p}");
+                try
+                {
+                    GameObject inst = UnityEngine.Object.Instantiate(prefab, holder.transform, false);
+                    Collider[] colliders = inst.GetComponentsInChildren<Collider>(true);
+                    Assert.AreEqual(0, colliders.Length, $"World prop '{worldPaths[p]}' must have zero child colliders");
+
+                    MeshFilter[] filters = inst.GetComponentsInChildren<MeshFilter>(true);
+                    Assert.Greater(filters.Length, 0, $"World prop '{worldPaths[p]}' has no MeshFilters");
+                    for (int f = 0; f < filters.Length; f++)
+                    {
+                        Mesh m = filters[f].sharedMesh;
+                        Assert.IsNotNull(m, $"Null mesh on {filters[f].name} in '{worldPaths[p]}'");
+                        Assert.Greater(m.vertexCount, 0, $"Empty mesh on {filters[f].name} in '{worldPaths[p]}'");
+                    }
+
+                    Renderer[] renderers = inst.GetComponentsInChildren<Renderer>(true);
+                    Assert.Greater(renderers.Length, 0, $"World prop '{worldPaths[p]}' has no Renderers");
+                    for (int r = 0; r < renderers.Length; r++)
+                    {
+                        Material[] mats = renderers[r].sharedMaterials;
+                        Assert.IsNotNull(mats, $"Null sharedMaterials on {renderers[r].name} in '{worldPaths[p]}'");
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            Assert.IsNotNull(mats[m], $"Null material slot {m} on {renderers[r].name} in '{worldPaths[p]}'");
+                            Assert.AreNotEqual("Hidden/InternalErrorShader", mats[m].shader.name, $"Error shader on {renderers[r].name} in '{worldPaths[p]}'");
+                        }
+                    }
+
+                    var stoneVp = inst.GetComponent<StoneDepositVisualPrefab>();
+                    if (stoneVp != null)
+                    {
+                        Assert.IsNotNull(stoneVp.activeBaseGroup, $"Missing activeBaseGroup on '{worldPaths[p]}'");
+                        Assert.IsNotNull(stoneVp.depletedBaseGroup, $"Missing depletedBaseGroup on '{worldPaths[p]}'");
+                        Assert.IsNotNull(stoneVp.rockChunks, $"Missing rockChunks on '{worldPaths[p]}'");
+                        Assert.Greater(stoneVp.rockChunks.Length, 0, $"Empty rockChunks on '{worldPaths[p]}'");
+
+                        stoneVp.ApplyRemainingState(8, 8);
+                        Assert.IsTrue(stoneVp.activeBaseGroup.activeSelf, "Full deposit must show activeBaseGroup");
+                        Assert.IsFalse(stoneVp.depletedBaseGroup.activeSelf, "Full deposit must hide depletedBaseGroup");
+                        for (int c = 0; c < stoneVp.rockChunks.Length; c++)
+                        {
+                            Assert.IsTrue(stoneVp.rockChunks[c].gameObject.activeSelf, $"Full deposit chunk {c} should be active");
+                        }
+
+                        stoneVp.ApplyRemainingState(1, 8);
+                        Assert.IsTrue(stoneVp.activeBaseGroup.activeSelf, "Partial (1/8) deposit must show activeBaseGroup");
+                        Assert.IsFalse(stoneVp.depletedBaseGroup.activeSelf, "Partial (1/8) deposit must hide depletedBaseGroup");
+                        Assert.IsTrue(stoneVp.rockChunks[0].gameObject.activeSelf, "Partial (1/8) deposit must keep chunk 0 standing");
+
+                        stoneVp.ApplyRemainingState(0, 8);
+                        Assert.IsFalse(stoneVp.activeBaseGroup.activeSelf, "Depleted deposit must hide activeBaseGroup");
+                        Assert.IsTrue(stoneVp.depletedBaseGroup.activeSelf, "Depleted deposit must show depletedBaseGroup");
+                        for (int c = 0; c < stoneVp.rockChunks.Length; c++)
+                        {
+                            Assert.IsFalse(stoneVp.rockChunks[c].gameObject.activeSelf, $"Depleted deposit chunk {c} must be inactive");
+                        }
+                    }
                 }
                 finally
                 {

@@ -9,7 +9,8 @@ namespace SunnySettlers.Visuals
     {
         BannerCloth = 0,
         AwningStripe = 1,
-        AssaultBanner = 2
+        AssaultBanner = 2,
+        FactionRoof = 3
     }
 
     [Serializable]
@@ -60,6 +61,7 @@ namespace SunnySettlers.Visuals
             Material bannerMat = null;
             Material stripeMat = null;
             Material assaultMat = null;
+            Material roofMat = null;
 
             Material GetFactionMaterial(FactionMaterialStyle style)
             {
@@ -69,6 +71,8 @@ namespace SunnySettlers.Visuals
                         return stripeMat ??= Palette.GetLit("AwningStripe", teamColor, 0.24f, 0f, "stripe");
                     case FactionMaterialStyle.AssaultBanner:
                         return assaultMat ??= Palette.GetLit("AssaultBanner", teamColor, 0.26f, 0f, "cloth");
+                    case FactionMaterialStyle.FactionRoof:
+                        return roofMat ??= Palette.GetFactionRoofMaterial(faction);
                     case FactionMaterialStyle.BannerCloth:
                     default:
                         return bannerMat ??= Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
@@ -171,6 +175,11 @@ namespace SunnySettlers.Visuals
             if (materialName.StartsWith("M_AssaultBanner", StringComparison.OrdinalIgnoreCase))
             {
                 style = FactionMaterialStyle.AssaultBanner;
+                return true;
+            }
+            if (materialName.StartsWith("M_FactionRoof", StringComparison.OrdinalIgnoreCase))
+            {
+                style = FactionMaterialStyle.FactionRoof;
                 return true;
             }
             if (materialName.StartsWith("M_Banner", StringComparison.OrdinalIgnoreCase))

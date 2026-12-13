@@ -2400,5 +2400,245 @@ namespace SunnySettlers.Tests.PlayMode
 
             if (gm.SpeedMultiplier > 1.5f) gm.ToggleSpeed();
         }
+
+        [UnityTest]
+        public IEnumerator NewWoodenBridges_AllBridges_HaveZeroColliders_AndAllowSmoothBothWayCrossingInsideHandrails()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+            director.SetBridgesOpenForTest(true);
+
+            IReadOnlyList<BridgeInfo> bridges = director.World.Bridges;
+            Assert.Greater(bridges.Count, 0, "Expected wooden bridges across the river.");
+
+            Transform bridgesRoot = null;
+            Transform[] worldChildren = director.World.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < worldChildren.Length; i++)
+            {
+                if (worldChildren[i].name == "RiverBridges")
+                {
+                    bridgesRoot = worldChildren[i];
+                    break;
+                }
+            }
+            Assert.IsNotNull(bridgesRoot, "RiverBridges container must exist.");
+            Assert.AreEqual(0, bridgesRoot.GetComponentsInChildren<Collider>(true).Length, "New WoodenBridge visuals must have 0 physics colliders.");
+            Assert.Greater(bridgesRoot.GetComponentsInChildren<MeshRenderer>(true).Length, 0, "New WoodenBridge visuals must render meshes.");
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            BuildingInstance redHall = director.GetTownHall(Faction.Red);
+
+            for (int b = 0; b < bridges.Count; b++)
+            {
+                BridgeInfo bridge = bridges[b];
+
+                // Blue -> Red crossing with small lateral offset at entry
+                Vector3 blueStart = director.World.ClampOutOfRiverWater(
+                    director.World.ClampInsidePlayableIsland(bridge.BlueBankEntry - bridge.CrossDir * 1.2f + bridge.RiverDir * 0.9f, 2.0f), -1f);
+                blueStart.y = director.World.SampleWalkHeight(blueStart.x, blueStart.z);
+                Vector3 blueTarget = director.World.ClampOutOfRiverWater(
+                    director.World.ClampInsidePlayableIsland(bridge.RedBankEntry + bridge.CrossDir * 2.5f, 2.0f), 1f);
+                blueTarget.y = director.World.SampleWalkHeight(blueTarget.x, blueTarget.z);
+
+                SettlerUnit blueUnit = director.SpawnUnit(UnitType.Carrier, Faction.Blue, blueStart, blueHall);
+                blueUnit.enabled = false;
+
+                bool blueArrived = false;
+                for (int step = 0; step < 220; step++)
+                {
+                    if (blueUnit.StepMoveTowardsForTest(blueTarget, GameConfig.CarrierMoveSpeed, 0.05f))
+                    {
+                        blueArrived = true;
+                        break;
+                    }
+                    Assert.IsFalse(director.World.IsInRiverWater(blueUnit.transform.position), $"Blue unit fell in river water on bridge {b} step {step}");
+                    Vector3 rel = blueUnit.transform.position - bridge.Center;
+                    rel.y = 0f;
+                    float along = Mathf.Abs(Vector3.Dot(rel, bridge.CrossDir));
+                    float side = Mathf.Abs(Vector3.Dot(rel, bridge.RiverDir));
+                    if (along < 3.40f)
+                    {
+                        Assert.LessOrEqual(side, 1.28f, $"Blue unit clipped bridge {b} wooden handrail (side={side:F2}m at along={along:F2}m)");
+                    }
+                }
+                Assert.IsTrue(blueArrived, $"Blue unit must cross new WoodenBridge {b} cleanly without getting stuck.");
+                Assert.Greater(director.World.GetRiverSignedDistance(blueUnit.transform.position), 2.0f);
+
+                // Red -> Blue crossing with opposite lateral offset at entry
+                Vector3 redStart = director.World.ClampOutOfRiverWater(
+                    director.World.ClampInsidePlayableIsland(bridge.RedBankEntry + bridge.CrossDir * 1.2f - bridge.RiverDir * 0.9f, 2.0f), 1f);
+                redStart.y = director.World.SampleWalkHeight(redStart.x, redStart.z);
+                Vector3 redTarget = director.World.ClampOutOfRiverWater(
+                    director.World.ClampInsidePlayableIsland(bridge.BlueBankEntry - bridge.CrossDir * 2.5f, 2.0f), -1f);
+                redTarget.y = director.World.SampleWalkHeight(redTarget.x, redTarget.z);
+
+                SettlerUnit redUnit = director.SpawnUnit(UnitType.Carrier, Faction.Red, redStart, redHall);
+                redUnit.enabled = false;
+
+                bool redArrived = false;
+                for (int step = 0; step < 220; step++)
+                {
+                    if (redUnit.StepMoveTowardsForTest(redTarget, GameConfig.CarrierMoveSpeed, 0.05f))
+                    {
+                        redArrived = true;
+                        break;
+                    }
+                    Assert.IsFalse(director.World.IsInRiverWater(redUnit.transform.position), $"Red unit fell in river water on bridge {b} step {step}");
+                    Vector3 rel = redUnit.transform.position - bridge.Center;
+                    rel.y = 0f;
+                    float along = Mathf.Abs(Vector3.Dot(rel, bridge.CrossDir));
+                    float side = Mathf.Abs(Vector3.Dot(rel, bridge.RiverDir));
+                    if (along < 3.40f)
+                    {
+                        Assert.LessOrEqual(side, 1.28f, $"Red unit clipped bridge {b} wooden handrail (side={side:F2}m at along={along:F2}m)");
+                    }
+                }
+                Assert.IsTrue(redArrived, $"Red unit must cross new WoodenBridge {b} cleanly without getting stuck.");
+                Assert.Less(director.World.GetRiverSignedDistance(redUnit.transform.position), -2.0f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator NewWoodenBridges_ParallelBankExitAndObliqueApproach_NeverPingPongOrStuck()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+            director.SetBridgesOpenForTest(true);
+
+            BridgeInfo bridge = director.World.Bridges[0];
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            BuildingInstance redHall = director.GetTownHall(Faction.Red);
+
+            // Oblique start & parallel-bank target on Red shore (formerly caused bridge-exit ping-pong when IsOnBridge held unit inside HalfLength)
+            Vector3 blueStart = director.World.ClampOutOfRiverWater(
+                director.World.ClampInsidePlayableIsland(bridge.BlueBankEntry + bridge.RiverDir * 3.0f + bridge.CrossDir * 1.4f, 2.0f), -1f);
+            blueStart.y = director.World.SampleWalkHeight(blueStart.x, blueStart.z);
+            Vector3 parallelRedTarget = director.World.ClampOutOfRiverWater(
+                director.World.ClampInsidePlayableIsland(bridge.Center + bridge.CrossDir * 2.75f + bridge.RiverDir * 13.0f, 2.0f), 1f);
+            parallelRedTarget.y = director.World.SampleWalkHeight(parallelRedTarget.x, parallelRedTarget.z);
+
+            SettlerUnit blueUnit = director.SpawnUnit(UnitType.Carrier, Faction.Blue, blueStart, blueHall);
+            blueUnit.enabled = false;
+            bool blueArrived = false;
+            for (int step = 0; step < 260; step++)
+            {
+                if (blueUnit.StepMoveTowardsForTest(parallelRedTarget, GameConfig.CarrierMoveSpeed, 0.05f))
+                {
+                    blueArrived = true;
+                    break;
+                }
+                Assert.IsFalse(director.World.IsInRiverWater(blueUnit.transform.position), $"Oblique Blue unit entered river water on step {step}");
+            }
+            Assert.IsTrue(blueArrived, "Unit crossing bridge to a parallel-bank destination on the Red shore must arrive without ping-ponging.");
+
+            // Mirrored parallel-bank test from Red -> Blue shore
+            Vector3 redStart = director.World.ClampOutOfRiverWater(
+                director.World.ClampInsidePlayableIsland(bridge.RedBankEntry - bridge.RiverDir * 3.0f - bridge.CrossDir * 1.4f, 2.0f), 1f);
+            redStart.y = director.World.SampleWalkHeight(redStart.x, redStart.z);
+            Vector3 parallelBlueTarget = director.World.ClampOutOfRiverWater(
+                director.World.ClampInsidePlayableIsland(bridge.Center - bridge.CrossDir * 2.75f - bridge.RiverDir * 13.0f, 2.0f), -1f);
+            parallelBlueTarget.y = director.World.SampleWalkHeight(parallelBlueTarget.x, parallelBlueTarget.z);
+
+            SettlerUnit redUnit = director.SpawnUnit(UnitType.Carrier, Faction.Red, redStart, redHall);
+            redUnit.enabled = false;
+            bool redArrived = false;
+            for (int step = 0; step < 260; step++)
+            {
+                if (redUnit.StepMoveTowardsForTest(parallelBlueTarget, GameConfig.CarrierMoveSpeed, 0.05f))
+                {
+                    redArrived = true;
+                    break;
+                }
+                Assert.IsFalse(director.World.IsInRiverWater(redUnit.transform.position), $"Oblique Red unit entered river water on step {step}");
+            }
+            Assert.IsTrue(redArrived, "Unit crossing bridge to a parallel-bank destination on the Blue shore must arrive without ping-ponging.");
+        }
+
+        [UnityTest]
+        public IEnumerator NewWoodenBridges_SimultaneousBidirectionalCrowd_CrossesWithoutDeadlock()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+            director.SetBridgesOpenForTest(true);
+
+            BridgeInfo bridge = director.World.Bridges[0];
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            BuildingInstance redHall = director.GetTownHall(Faction.Red);
+
+            const int perSide = 6;
+            var units = new List<(SettlerUnit unit, Vector3 target, bool expectRed, bool done)>();
+
+            Vector3 redGoal = director.World.ClampOutOfRiverWater(
+                director.World.ClampInsidePlayableIsland(bridge.RedBankEntry + bridge.CrossDir * 5.0f, 2.0f), 1f);
+            redGoal.y = director.World.SampleWalkHeight(redGoal.x, redGoal.z);
+
+            Vector3 blueGoal = director.World.ClampOutOfRiverWater(
+                director.World.ClampInsidePlayableIsland(bridge.BlueBankEntry - bridge.CrossDir * 5.0f, 2.0f), -1f);
+            blueGoal.y = director.World.SampleWalkHeight(blueGoal.x, blueGoal.z);
+
+            for (int i = 0; i < perSide; i++)
+            {
+                float lat = ((i % 3) - 1) * 0.75f;
+                float back = -(i / 3) * 1.15f;
+                Vector3 bPos = director.World.ClampOutOfRiverWater(
+                    director.World.ClampInsidePlayableIsland(bridge.BlueBankEntry + bridge.RiverDir * lat + bridge.CrossDir * back, 2.0f), -1f);
+                bPos.y = director.World.SampleWalkHeight(bPos.x, bPos.z);
+                SettlerUnit bu = director.SpawnUnit(UnitType.Carrier, Faction.Blue, bPos, blueHall);
+                bu.enabled = false;
+                units.Add((bu, redGoal, true, false));
+
+                Vector3 rPos = director.World.ClampOutOfRiverWater(
+                    director.World.ClampInsidePlayableIsland(bridge.RedBankEntry + bridge.RiverDir * lat - bridge.CrossDir * back, 2.0f), 1f);
+                rPos.y = director.World.SampleWalkHeight(rPos.x, rPos.z);
+                SettlerUnit ru = director.SpawnUnit(UnitType.Carrier, Faction.Red, rPos, redHall);
+                ru.enabled = false;
+                units.Add((ru, blueGoal, false, false));
+            }
+
+            int completed = 0;
+            for (int step = 0; step < 280 && completed < units.Count; step++)
+            {
+                for (int u = 0; u < units.Count; u++)
+                {
+                    var entry = units[u];
+                    if (entry.done) continue;
+
+                    if (entry.unit.StepMoveTowardsForTest(entry.target, GameConfig.CarrierMoveSpeed, 0.05f))
+                    {
+                        entry.done = true;
+                        units[u] = entry;
+                        completed++;
+                    }
+                    else
+                    {
+                        Assert.IsFalse(director.World.IsInRiverWater(entry.unit.transform.position),
+                            $"Crowd unit {u} fell into river water on step {step}");
+                    }
+                }
+            }
+
+            Assert.AreEqual(units.Count, completed, $"All {units.Count} opposing crowd units must cross the bridge without head-on deadlock (completed={completed}).");
+            for (int u = 0; u < units.Count; u++)
+            {
+                float signed = director.World.GetRiverSignedDistance(units[u].unit.transform.position);
+                if (units[u].expectRed)
+                {
+                    Assert.Greater(signed, 2.0f, $"Blue crowd unit {u} did not clear onto Red shore");
+                }
+                else
+                {
+                    Assert.Less(signed, -2.0f, $"Red crowd unit {u} did not clear onto Blue shore");
+                }
+            }
+        }
     }
 }

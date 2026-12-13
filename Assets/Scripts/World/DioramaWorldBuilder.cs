@@ -1059,6 +1059,7 @@ namespace SunnySettlers.World
             Bridges.Clear();
             _bridgesRoot = new GameObject("RiverBridges").transform;
             _bridgesRoot.SetParent(parent, false);
+            GameObject bridgePrefab = Resources.Load<GameObject>("Prefabs/World/WoodenBridge");
             float sOuter = Mathf.Min(48f, Topology.MinPlayableRadius * 0.72f);
             float sInner = sOuter * 0.50f;
             float[] bridgeS =
@@ -1097,6 +1098,19 @@ namespace SunnySettlers.World
                 Vector3 approachRed = center + crossDir * 3.3f;
                 BlockedLandmarks.Add(new Vector4(approachBlue.x, approachBlue.z, 1.85f, 1f));
                 BlockedLandmarks.Add(new Vector4(approachRed.x, approachRed.z, 1.85f, 1f));
+
+                if (bridgePrefab != null)
+                {
+                    GameObject bridgeInst = Object.Instantiate(bridgePrefab, _bridgesRoot, false);
+                    bridgeInst.name = $"WoodenBridge_{b}";
+                    bridgeInst.transform.position = center + Vector3.up * 0.14f;
+                    bridgeInst.transform.rotation = Quaternion.Euler(0f, crossYaw, 0f);
+                    foreach (Collider col in bridgeInst.GetComponentsInChildren<Collider>(true))
+                    {
+                        if (col != null) Object.DestroyImmediate(col);
+                    }
+                    continue;
+                }
 
                 var bridge = new GameObject($"WoodenBridge_{b}").transform;
                 bridge.SetParent(_bridgesRoot, false);

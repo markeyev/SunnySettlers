@@ -1747,14 +1747,26 @@ namespace SunnySettlers.Gameplay
                         ? (targetSide > 0f)
                         : (Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir) >= 0f);
                     float along = Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir);
-                    bool stillCrossing = wantRed
-                        ? (along < activeBridge.HalfLength - 0.20f)
-                        : (along > -(activeBridge.HalfLength - 0.20f));
-                    if (stillCrossing)
+                    float signedAlong = wantRed ? along : -along;
+                    Vector3 outCrossDir = wantRed ? activeBridge.CrossDir : -activeBridge.CrossDir;
+                    bool targetOnBridge = world.IsOnBridge(target, out _, out _);
+
+                    if (!targetOnBridge)
                     {
-                        navTarget = wantRed ? activeBridge.RedBankEntry : activeBridge.BlueBankEntry;
-                        lockBridgeDeck = !ignoringCollisions;
-                        crossingBridge = activeBridge;
+                        if (signedAlong < activeBridge.HalfLength - 0.45f)
+                        {
+                            navTarget = wantRed ? activeBridge.RedBankEntry : activeBridge.BlueBankEntry;
+                            lockBridgeDeck = !ignoringCollisions;
+                            crossingBridge = activeBridge;
+                        }
+                        else if (Vector3.Dot(toFinal, outCrossDir) < 0.05f)
+                        {
+                            float latSign = Vector3.Dot(toFinal, activeBridge.RiverDir) >= 0f ? 1f : -1f;
+                            navTarget = activeBridge.Center
+                                + outCrossDir * (activeBridge.HalfLength + 0.65f)
+                                + activeBridge.RiverDir * (latSign * (activeBridge.HalfWidth + 0.65f));
+                            lockBridgeDeck = false;
+                        }
                     }
                 }
                 else if ((mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f))
@@ -1792,7 +1804,7 @@ namespace SunnySettlers.Gameplay
                     }
                     else if (entryDist <= 1.35f || (onEntrySide && sideOff <= 1.25f && alongOff <= bridge.HalfLength + 0.85f))
                     {
-                        if (sideOff > bridge.HalfWidth * 0.65f && onStartingSide)
+                        if (sideOff > 0.95f && onStartingSide)
                         {
                             navTarget = bridge.Center;
                         }
@@ -1817,7 +1829,9 @@ namespace SunnySettlers.Gameplay
                     if (lockBridgeDeck || crossNeeded)
                     {
                         BridgeInfo recBridge = lockBridgeDeck ? crossingBridge : world.FindBestBridge(transform.position, target);
-                        float along = Mathf.Clamp(Vector3.Dot(transform.position - recBridge.Center, recBridge.CrossDir), -recBridge.HalfLength + 0.4f, recBridge.HalfLength - 0.4f);
+                        float rawAlong = Vector3.Dot(transform.position - recBridge.Center, recBridge.CrossDir);
+                        float progressStep = targetSide >= 0f ? 0.55f : -0.55f;
+                        float along = Mathf.Clamp(rawAlong + progressStep, -recBridge.HalfLength + 0.4f, recBridge.HalfLength - 0.4f);
                         Vector3 recPos = recBridge.Center + recBridge.CrossDir * along;
                         recPos.y = world.SampleWalkHeight(recPos.x, recPos.z);
                         transform.position = recPos;
@@ -1826,12 +1840,20 @@ namespace SunnySettlers.Gameplay
                     else
                     {
                         float prefSign = mySide >= 0f ? 1f : -1f;
-                        BridgeInfo nearBridge = world.FindBestBridge(transform.position, target);
-                        Vector3 outDir = nearBridge.CrossDir.sqrMagnitude > 0.01f ? nearBridge.CrossDir : Vector3.forward;
-                        Vector3 recPos = world.ClampOutOfRiverWater(transform.position + outDir * (prefSign * 1.4f), prefSign);
-                        if (Mathf.Abs(world.GetRiverSignedDistance(recPos)) < 2.8f)
+                        Vector3 recPos;
+                        if (world.IsOnBridge(transform.position, out _, out BridgeInfo exitBridge))
                         {
-                            recPos += outDir * (prefSign * 2.2f);
+                            recPos = exitBridge.Center + exitBridge.CrossDir * (prefSign * (exitBridge.HalfLength + 0.85f));
+                        }
+                        else
+                        {
+                            BridgeInfo nearBridge = world.FindBestBridge(transform.position, target);
+                            Vector3 outDir = nearBridge.CrossDir.sqrMagnitude > 0.01f ? nearBridge.CrossDir : Vector3.forward;
+                            recPos = world.ClampOutOfRiverWater(transform.position + outDir * (prefSign * 1.4f), prefSign);
+                            if (Mathf.Abs(world.GetRiverSignedDistance(recPos)) < 2.8f)
+                            {
+                                recPos += outDir * (prefSign * 2.2f);
+                            }
                         }
                         recPos = world.ClampInsidePlayableIsland(recPos, 1.4f);
                         recPos.y = world.SampleWalkHeight(recPos.x, recPos.z);
@@ -1906,7 +1928,7 @@ namespace SunnySettlers.Gameplay
                     Vector3 bRel = nextPos - crossingBridge.Center;
                     bRel.y = 0f;
                     float alongB = Vector3.Dot(bRel, crossingBridge.CrossDir);
-                    float maxLat = Mathf.Max(0.4f, crossingBridge.HalfWidth - 0.18f);
+                    float maxLat = Mathf.Min(Mathf.Max(0.4f, crossingBridge.HalfWidth - 0.55f), 1.10f);
                     float latB = Mathf.Clamp(Vector3.Dot(bRel, crossingBridge.RiverDir), -maxLat, maxLat);
                     nextPos = crossingBridge.Center + crossingBridge.CrossDir * alongB + crossingBridge.RiverDir * latB;
                 }

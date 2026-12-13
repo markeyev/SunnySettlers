@@ -24,6 +24,7 @@ namespace SunnySettlers.Editor
         public const string BannerBlueMatPath = SharedMaterialsFolder + "/M_Banner_Blue.mat";
         public const string AwningStripeBlueMatPath = SharedMaterialsFolder + "/M_AwningStripe_Blue.mat";
         public const string AssaultBannerBlueMatPath = SharedMaterialsFolder + "/M_AssaultBanner_Blue.mat";
+        public const string FactionRoofBlueMatPath = SharedMaterialsFolder + "/M_FactionRoof_Blue.mat";
 
         public static string GetPrefabPath(BuildingType type)
         {
@@ -176,6 +177,7 @@ namespace SunnySettlers.Editor
             Material bannerBlue = AssetDatabase.LoadAssetAtPath<Material>(BannerBlueMatPath);
             Material stripeBlue = AssetDatabase.LoadAssetAtPath<Material>(AwningStripeBlueMatPath);
             Material assaultBlue = AssetDatabase.LoadAssetAtPath<Material>(AssaultBannerBlueMatPath);
+            Material roofBlue = AssetDatabase.LoadAssetAtPath<Material>(FactionRoofBlueMatPath);
 
             var handled = new HashSet<(Renderer, int)>();
             if (visualPrefab.factionTintSlots != null)
@@ -187,7 +189,7 @@ namespace SunnySettlers.Editor
                     Material[] mats = slot.renderer.sharedMaterials;
                     if (mats == null || slot.materialIndex >= mats.Length) continue;
 
-                    Material blueAsset = GetBlueFactionMaterial(slot.style, bannerBlue, stripeBlue, assaultBlue);
+                    Material blueAsset = GetBlueFactionMaterial(slot.style, bannerBlue, stripeBlue, assaultBlue, roofBlue);
                     if (blueAsset != null)
                     {
                         mats[slot.materialIndex] = blueAsset;
@@ -212,7 +214,7 @@ namespace SunnySettlers.Editor
 
                     if (BuildingVisualPrefab.TryInferFactionStyle(mats[m].name, out FactionMaterialStyle style))
                     {
-                        Material blueAsset = GetBlueFactionMaterial(style, bannerBlue, stripeBlue, assaultBlue);
+                        Material blueAsset = GetBlueFactionMaterial(style, bannerBlue, stripeBlue, assaultBlue, roofBlue);
                         if (blueAsset != null)
                         {
                             mats[m] = blueAsset;
@@ -236,12 +238,14 @@ namespace SunnySettlers.Editor
             FactionMaterialStyle style,
             Material bannerBlue,
             Material stripeBlue,
-            Material assaultBlue)
+            Material assaultBlue,
+            Material roofBlue)
         {
             switch (style)
             {
                 case FactionMaterialStyle.AwningStripe: return stripeBlue;
                 case FactionMaterialStyle.AssaultBanner: return assaultBlue;
+                case FactionMaterialStyle.FactionRoof: return roofBlue;
                 case FactionMaterialStyle.BannerCloth:
                 default: return bannerBlue;
             }
@@ -368,6 +372,7 @@ namespace SunnySettlers.Editor
                 {
                     case FactionMaterialStyle.AwningStripe: return AwningStripeBlueMatPath;
                     case FactionMaterialStyle.AssaultBanner: return AssaultBannerBlueMatPath;
+                    case FactionMaterialStyle.FactionRoof: return FactionRoofBlueMatPath;
                     case FactionMaterialStyle.BannerCloth:
                     default: return BannerBlueMatPath;
                 }

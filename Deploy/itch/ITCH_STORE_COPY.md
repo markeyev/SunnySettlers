@@ -59,11 +59,20 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.33.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.33.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.34.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.34.0
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.34.0` — Ready to Paste)
+
+### Sunny Settlers v0.34.0 — New 3D Bridges, Quarry Deposits, Faction Roofs & Bridge Pathfinding
+- **New 3D Wooden Arch River Bridges**: Upgraded all river crossings with arched plank decks, handrails, capped newel posts, timber piles, and riverside boulders.
+- **Upgraded Granite Stone Quarries**: Stone deposits now showcase chiseled quarry monoliths and cut blocks that progressively deplete down to flat rubble scars as your miners work.
+- **Faction-Colored Roofs & Landmark Prefabs**: Upgraded **Town Hall**, **Watchtower**, and **Citizen Militia Reserve** 3D prefabs with crisp Blue/Red terracotta tile roofs.
+- **Smoother Bridge Crossing**: Hardened bridge navigation so settlers keep centered between the new handrails, exit cleanly onto parallel riverbanks without ping-ponging, and cross in opposing crowds without getting stuck.
+- **Online PvP**: Online PvP multiplayer servers updated to **`v0.34.0`**.
 
 ## Devlog / Release Notes (`v0.33.0` — Ready to Paste)
 

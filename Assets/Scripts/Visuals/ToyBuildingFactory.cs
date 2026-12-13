@@ -315,7 +315,8 @@ namespace SunnySettlers.Visuals
             Material plasterMat = Palette.GetLit("WattleDaub", Palette.WattleDaub, 0.18f, 0f, "plaster", null, new Vector2(1.5f, 1.5f));
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.22f, 0f, "timber_beam");
             Material oakPlank = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
-            Material roofMat = Palette.GetLit("RoofTerracottaRich", Palette.RoofTerracottaRich, 0.30f, 0f, "terracotta_tiles", null, new Vector2(1.2f, 1.2f));
+            Material roofMat = Palette.GetFactionRoofMaterial(teamColor);
+            Material clayPotMat = Palette.GetLit("ClayChimneyPot", Palette.RoofTerracottaRich, 0.28f, 0f);
             Material winMat = Palette.GetLit("WindowWarm", Palette.WindowWarm, 0.58f, 0f, null, Palette.WindowWarm * 0.45f);
             Material shutterMat = Palette.GetLit("ShutterGreen", Palette.ShutterGreen, 0.24f, 0f, "wood");
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
@@ -418,8 +419,8 @@ namespace SunnySettlers.Visuals
             MedievalBuildingMeshFactory.CreateMeshObject(p, "StoneChimney",
                 MedievalBuildingMeshFactory.CreateTaperedChimneyMesh(0.78f, 0.78f, 0.50f, 0.50f, 4.78f),
                 hallCenter + new Vector3(-1.42f, 0.02f, 0.96f), Quaternion.identity, stoneDark);
-            AddPart(p, PrimitiveType.Cylinder, "ChimneyPotL", hallCenter + new Vector3(-1.52f, 4.88f, 0.96f), new Vector3(0.12f, 0.14f, 0.12f), Vector3.zero, roofMat);
-            AddPart(p, PrimitiveType.Cylinder, "ChimneyPotR", hallCenter + new Vector3(-1.32f, 4.88f, 0.96f), new Vector3(0.12f, 0.14f, 0.12f), Vector3.zero, roofMat);
+            AddPart(p, PrimitiveType.Cylinder, "ChimneyPotL", hallCenter + new Vector3(-1.52f, 4.88f, 0.96f), new Vector3(0.12f, 0.14f, 0.12f), Vector3.zero, clayPotMat);
+            AddPart(p, PrimitiveType.Cylinder, "ChimneyPotR", hallCenter + new Vector3(-1.32f, 4.88f, 0.96f), new Vector3(0.12f, 0.14f, 0.12f), Vector3.zero, clayPotMat);
             refs.ChimneySmoke = CreateChimneySmoke(p, hallCenter + new Vector3(-1.42f, 5.06f, 0.96f));
 
             // Courtyard Supply Cart, Barrel, Crate & Flagpole
@@ -975,7 +976,7 @@ namespace SunnySettlers.Visuals
             Material stoneDark = Palette.GetLit("TowerStoneDark", Palette.GraniteDark, 0.18f, 0f, "stone", null, new Vector2(1.4f, 1.2f));
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
             Material plankMat = Palette.GetLit("TowerHoardPlanks", Palette.OakPlankWarm, 0.24f, 0f, "wood");
-            Material roofMat = Palette.GetLit("TowerRoofRich", Palette.RoofTerracottaRich, 0.30f, 0f, "terracotta_tiles", null, new Vector2(1.4f, 1.3f));
+            Material roofMat = Palette.GetFactionRoofMaterial(teamColor);
             Material bannerMat = Palette.GetLit("Banner", teamColor, 0.24f, 0f, "cloth");
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material goldMat = Palette.GetLit("Gold", Palette.AccentGold, 0.55f, 0.55f);
@@ -1130,7 +1131,7 @@ namespace SunnySettlers.Visuals
             Material stoneDark = Palette.GetLit("MilitiaStone", Palette.GraniteDark, 0.18f, 0f, "stone", null, new Vector2(1.2f, 1.0f));
             Material plankMat = Palette.GetLit("OakPlankWarm", Palette.OakPlankWarm, 0.26f, 0f, "wood");
             Material timberMat = Palette.GetLit("OakBeamDark", Palette.OakBeamDark, 0.24f, 0f, "timber_beam");
-            Material roofMat = Palette.GetLit("MilitiaRoof", Palette.RoofTerracottaRich, 0.28f, 0f, "terracotta_tiles", null, new Vector2(1.3f, 1.2f));
+            Material roofMat = Palette.GetFactionRoofMaterial(teamColor);
             Material plasterMat = Palette.GetLit("MilitiaPlaster", Palette.PlasterWarm, 0.18f, 0f, "plaster");
             Material ironMat = Palette.GetLit("IronForged", Palette.IronForged, 0.44f, 0.65f, "wrought_iron");
             Material brassMat = Palette.GetLit("BrassBell", Palette.AccentGold, 0.62f, 0.72f);

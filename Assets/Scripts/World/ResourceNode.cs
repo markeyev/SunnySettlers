@@ -23,6 +23,7 @@ namespace SunnySettlers.World
         private Transform _visualRoot;
         private Renderer _primaryRenderer;
         private Transform[] _rockChunks;
+        private StoneDepositVisualPrefab _stoneVisualPrefab;
         private float _regrowTimer;
         private bool _isFelling;
         private bool _isWobbling;
@@ -132,6 +133,24 @@ namespace SunnySettlers.World
             _baseScale = Vector3.one * scale;
             _visualRoot.localScale = _baseScale;
 
+            GameObject stonePrefab = Resources.Load<GameObject>(
+                stoneAmount >= 7 ? "Prefabs/World/StoneDeposit_Large" : "Prefabs/World/StoneDeposit_Small");
+            if (stonePrefab != null)
+            {
+                GameObject instance = Object.Instantiate(stonePrefab, _visualRoot, false);
+                instance.name = stonePrefab.name;
+                _stoneVisualPrefab = instance.GetComponent<StoneDepositVisualPrefab>();
+                if (_stoneVisualPrefab != null)
+                {
+                    _stoneVisualPrefab.StripChildColliders();
+                    _rockChunks = _stoneVisualPrefab.rockChunks;
+                    _stoneVisualPrefab.ApplyRemainingState(RemainingAmount, _maxAmount, false);
+                    enabled = false;
+                    return;
+                }
+                Object.DestroyImmediate(instance);
+            }
+
             int seed = Mathf.Abs(Mathf.RoundToInt(transform.position.x * 31f + transform.position.z * 17f)) + stoneAmount * 7;
             int varSeed = seed % 8;
 
@@ -208,7 +227,11 @@ namespace SunnySettlers.World
 
             if (Type == ResourceType.Stone)
             {
-                if (_rockChunks != null && _rockChunks.Length > 0)
+                if (_stoneVisualPrefab != null)
+                {
+                    _stoneVisualPrefab.ApplyRemainingState(RemainingAmount, _maxAmount, spawnBreakFx: true);
+                }
+                else if (_rockChunks != null && _rockChunks.Length > 0)
                 {
                     float frac = (float)RemainingAmount / Mathf.Max(1, _maxAmount);
                     int visibleChunks = RemainingAmount <= 0 ? 0 : Mathf.Clamp(Mathf.CeilToInt(frac * _rockChunks.Length), 1, _rockChunks.Length);
@@ -250,7 +273,11 @@ namespace SunnySettlers.World
             {
                 int prev = RemainingAmount;
                 RemainingAmount = clamped;
-                if (_rockChunks != null && _rockChunks.Length > 0)
+                if (_stoneVisualPrefab != null)
+                {
+                    _stoneVisualPrefab.ApplyRemainingState(RemainingAmount, _maxAmount, spawnBreakFx: true);
+                }
+                else if (_rockChunks != null && _rockChunks.Length > 0)
                 {
                     float frac = (float)RemainingAmount / Mathf.Max(1, _maxAmount);
                     int visibleChunks = RemainingAmount <= 0 ? 0 : Mathf.Clamp(Mathf.CeilToInt(frac * _rockChunks.Length), 1, _rockChunks.Length);
