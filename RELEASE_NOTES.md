@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.35.0 (2026-12-13)
+### Client (`v0.35.0`)
+- **Dynamic Sandy Footpaths (`TerrainPathWearSystem`, `SunnyIslandTerrain.shader`, `DioramaWorldBuilder`, `SettlerUnit`)**:
+  - Settler foot traffic now naturally wears organic sandy footpaths across the 3D terrain wherever units pass more than **3 times** (`4+` passes), while leaving cobblestone town plazas, bridges, and water untouched.
+  - Trails last **3 minutes** (`180s`), automatically reset their 3-minute timer whenever any unit walks that path again, and softly fade back into green meadow grass when unused (`0 B/frame` runtime GC, single `256×256` wear mask).
+- **Post-Capture Soldier Guard Fix (`SettlerUnit`)**:
+  - Fixed an issue where victorious armies capturing an enemy zone by finishing a Watchtower briefly marched back to their launching tower before returning—soldiers now stay right beside their newly built Watchtower immediately upon victory.
+
+### Server (`v0.35.0`)
+- Online PvP multiplayer servers updated to **`v0.35.0`**.
+
 ## v0.34.0 (2026-12-13)
 ### Client (`v0.34.0`)
 - **Upgraded 3D Wooden Arch River Bridges (`WoodenBridge.prefab`)**:

@@ -59,11 +59,18 @@ Cozy toy-diorama kingdom skirmish: gather wood, stone & food, expand territory w
 
 ## Pushing Updates with Butler
 ```powershell
-pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.34.0
-pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.34.0
+pwsh -File SunnySettlers/Scripts/package-release.ps1 -Version 0.35.0
+pwsh -File SunnySettlers/Scripts/publish-itch.ps1 -ItchTarget markeyev/sunny-settlers -Version 0.35.0
 ```
 
 ---
+
+## Devlog / Release Notes (`v0.35.0` — Ready to Paste)
+
+### Sunny Settlers v0.35.0 — Dynamic Sandy Footpaths & Instant Post-Capture Garrisoning
+- **Living Sandy Pathways**: Settlers walking repeatedly across the meadow (`> 3` passes) now naturally wear warm, organic sandy footpaths into the 3D hilly terrain. Trails last **3 minutes** from the last footstep—restarting the 3-minute timer whenever traffic continues and gently fading back into green grass once unused.
+- **Victorious Armies Hold New Towers Immediately**: Fixed an issue where soldiers capturing an enemy zone briefly marched back to their launching Watchtower after construction finished—armies now stay stationed directly beside the newly captured Watchtower.
+- **Online PvP**: Online PvP multiplayer servers updated to **`v0.35.0`**.
 
 ## Devlog / Release Notes (`v0.34.0` — Ready to Paste)
 

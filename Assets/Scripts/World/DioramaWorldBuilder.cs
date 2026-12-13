@@ -38,6 +38,7 @@ namespace SunnySettlers.World
         public readonly List<FertileFieldNode> FertileFields = new List<FertileFieldNode>();
         public readonly List<BridgeInfo> Bridges = new List<BridgeInfo>();
         public bool AreBridgesOpen { get; private set; }
+        public TerrainPathWearSystem PathWear { get; private set; }
 
         // (x, z, radius, kind: 1=river, 2=cliff, 3=fertile_field)
         public readonly List<Vector4> BlockedLandmarks = new List<Vector4>();
@@ -156,7 +157,20 @@ namespace SunnySettlers.World
                 SampleHeight,
                 (x, z) => Mathf.Abs(GetRiverSignedDistance(new Vector3(x, 0f, z))),
                 CurrentSeed);
-            _terrainMat = new Material(Palette.GetLit("OrganicIslandBase", Color.white, 0.10f, 0f));
+            PathWear = new TerrainPathWearSystem(96f);
+            Material baseIslandMat = Resources.Load<Material>("BaseMaterials/BaseIslandTerrain");
+            if (baseIslandMat != null && baseIslandMat.shader != null && baseIslandMat.shader.isSupported)
+            {
+                _terrainMat = new Material(baseIslandMat);
+                if (PathWear.WearTexture != null)
+                {
+                    _terrainMat.SetTexture("_WearMask", PathWear.WearTexture);
+                }
+            }
+            else
+            {
+                _terrainMat = new Material(Palette.GetLit("OrganicIslandBase", Color.white, 0.10f, 0f));
+            }
             _terrainMat.name = "M_OrganicIslandSurface";
             _terrainMat.SetTexture("_BaseMap", _terrainAlbedoTex);
 
@@ -208,6 +222,8 @@ namespace SunnySettlers.World
 
         private void DestroyProceduralWorldMeshes()
         {
+            PathWear?.Dispose();
+            PathWear = null;
             DestroyUnityObj(ref _terrainMesh);
             DestroyUnityObj(ref _coastalFoamMesh);
             DestroyUnityObj(ref _riverBedMesh);
@@ -600,6 +616,33 @@ namespace SunnySettlers.World
         {
             Vector3 hallPos = faction == Faction.Red ? RedTownHallPos : BlueTownHallPos;
             return GetRiverSignedDistance(hallPos) >= 0f ? 1f : -1f;
+        }
+
+        public bool CanWearTerrainAt(Vector3 worldPos)
+        {
+            if (PathWear == null) return false;
+            if (!IsInsidePlayableIsland(worldPos, 1.8f)) return false;
+            if (IsInRiverWater(worldPos) || IsOnBridge(worldPos, out _, out _)) return false;
+
+            float dxB = worldPos.x - BlueTownHallPos.x;
+            float dzB = worldPos.z - BlueTownHallPos.z;
+            if (dxB * dxB + dzB * dzB < 4.7f * 4.7f) return false;
+
+            float dxR = worldPos.x - RedTownHallPos.x;
+            float dzR = worldPos.z - RedTownHallPos.z;
+            if (dxR * dxR + dzR * dzR < 4.7f * 4.7f) return false;
+
+            return true;
+        }
+
+        public void RecordUnitFootstep(ref int lastCellIndex, Vector3 worldPos, float matchTime)
+        {
+            if (!CanWearTerrainAt(worldPos))
+            {
+                lastCellIndex = -1;
+                return;
+            }
+            PathWear.RecordStep(ref lastCellIndex, worldPos, matchTime);
         }
 
         public bool IsOnFactionHomeSide(Faction faction, Vector3 pos)

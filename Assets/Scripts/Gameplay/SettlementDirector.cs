@@ -960,9 +960,15 @@ namespace SunnySettlers.Gameplay
         {
             if (_matchEnded) return;
             if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing) return;
-            if (!IsAuthoritativeSimulation) return;
 
             float dt = Time.deltaTime;
+            if (World != null && World.PathWear != null)
+            {
+                float matchTime = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : Time.time;
+                World.PathWear.Tick(matchTime, dt);
+            }
+
+            if (!IsAuthoritativeSimulation) return;
 
             // Prune destroyed references
             for (int i = Units.Count - 1; i >= 0; i--)

@@ -2640,5 +2640,150 @@ namespace SunnySettlers.Tests.PlayMode
                 }
             }
         }
+
+        [UnityTest]
+        public IEnumerator DynamicSandyPathways_TerrainUsesWearShader_FourPassesAppearAndCobblePlazaStaysClean()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            var gm = GameManager.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+            Assert.IsNotNull(director.World.PathWear);
+            Assert.IsNotNull(director.World.GroundObject);
+
+            MeshRenderer groundMr = director.World.GroundObject.GetComponent<MeshRenderer>();
+            Assert.IsNotNull(groundMr);
+            Assert.IsNotNull(groundMr.sharedMaterial);
+            Assert.AreEqual("SunnySettlers/SunnyIslandTerrain", groundMr.sharedMaterial.shader.name);
+            if (director.World.PathWear.HasGpuTexture)
+            {
+                Assert.AreSame(director.World.PathWear.WearTexture, groundMr.sharedMaterial.GetTexture("_WearMask"));
+            }
+
+            // Town Hall cobble plaza must not wear into sand
+            Vector3 hallPos = director.World.BlueTownHallPos;
+            Assert.IsFalse(director.World.CanWearTerrainAt(hallPos), "Town Hall cobblestone plaza must remain protected from path wear.");
+
+            // Pick a dry grassy tile outside the Town Hall cobble plaza
+            Vector3 grassSpot = hallPos + new Vector3(7.5f, 0f, 0f);
+            grassSpot = director.World.KeepPosOnFactionSide(Faction.Blue, grassSpot, 3.5f);
+            grassSpot = director.World.ClampInsidePlayableIsland(grassSpot, 3.5f);
+            grassSpot.y = director.World.SampleHeight(grassSpot.x, grassSpot.z);
+            Assert.IsTrue(director.World.CanWearTerrainAt(grassSpot));
+
+            // Simulate 3 units passing -> stays clean green grass
+            for (int u = 0; u < 3; u++)
+            {
+                int lastCell = -1;
+                director.World.RecordUnitFootstep(ref lastCell, grassSpot, 10f);
+            }
+            director.World.PathWear.Tick(10f, 1f, forceUpload: true);
+            Assert.AreEqual(0, director.World.PathWear.GetMaskByte(grassSpot), "3 passes must not create a visible sandy pathway.");
+
+            // 4th pass (> 3) activates sandy pathway
+            int fourthCell = -1;
+            director.World.RecordUnitFootstep(ref fourthCell, grassSpot, 10f);
+            director.World.PathWear.Tick(10f, 1f, forceUpload: true);
+            Assert.Greater(director.World.PathWear.GetMaskByte(grassSpot), 0, "4th pass must create a visible sandy pathway.");
+
+            // Advancing past 180s expires pathway cleanly
+            director.World.PathWear.Tick(195f, 1f, forceUpload: true);
+            Assert.AreEqual(0, director.World.PathWear.GetMaskByte(grassSpot), "Unused pathway must fade back to grass after 3 minutes.");
+        }
+
+        [UnityTest]
+        public IEnumerator PostAssaultVictory_SoldiersStayNearNewlyCapturedTower_NeverBounceBackToOldTower()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            Assert.IsNotNull(director);
+            director.SetBridgesOpenForTest(true);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 120);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 120);
+            director.RedEconomy.AddResource(ResourceType.Wood, 120);
+            director.RedEconomy.AddResource(ResourceType.Stone, 120);
+
+            List<Vector2Int> chain = FindZonePath(director.World.Topology, new Vector2Int(0, 0), new Vector2Int(4, 4));
+            Assert.GreaterOrEqual(chain.Count, 3);
+            for (int i = 0; i < chain.Count; i++)
+            {
+                director.Fog.RevealZone(Faction.Blue, chain[i]);
+                director.Fog.RevealZone(Faction.Red, chain[i]);
+            }
+
+            int splitIdx = chain.Count / 2;
+            BuildingInstance oldFrontierTower = null;
+            for (int i = 1; i < splitIdx; i++)
+            {
+                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, chain[i], false, out Vector3 s));
+                oldFrontierTower = PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, s);
+            }
+            Assert.IsNotNull(oldFrontierTower, "Expected at least one prior Blue frontier tower to launch from.");
+
+            BuildingInstance targetRedTower = null;
+            for (int i = chain.Count - 2; i >= splitIdx; i--)
+            {
+                Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.DefenseTower, chain[i], false, out Vector3 s));
+                BuildingInstance rt = PlaceAndComplete(director, Faction.Red, BuildingType.DefenseTower, s);
+                if (i == splitIdx) targetRedTower = rt;
+            }
+            Assert.IsNotNull(targetRedTower);
+
+            // Place Blue soldiers idle near oldFrontierTower first (so their previous _moveTarget points to oldFrontierTower)
+            var attackers = new List<SettlerUnit>();
+            for (int i = 0; i < 3; i++)
+            {
+                SettlerUnit s = director.SpawnUnit(UnitType.Soldier, Faction.Blue, oldFrontierTower.GetFrontEntryPoint(), oldFrontierTower);
+                attackers.Add(s);
+            }
+            yield return null;
+            yield return null;
+
+            // Launch tower assault into targetZone
+            Vector2Int targetZone = chain[splitIdx];
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, targetZone, false, out Vector3 assaultSpot));
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.DefenseTower, assaultSpot, out string err), err);
+            BuildingInstance newCapturedTower = director.Buildings[director.Buildings.Count - 1];
+
+            // Position attackers around the new assault site and defeat Red's controlling tower
+            Vector3 newEntry = newCapturedTower.GetFrontEntryPoint();
+            for (int i = 0; i < attackers.Count; i++)
+            {
+                attackers[i].transform.position = newEntry + new Vector3((i - 1) * 0.9f, 0f, 0.4f);
+            }
+            targetRedTower.TakeSiegeDamage(9999f, assaultSpot, out bool fell);
+            Assert.IsTrue(fell);
+            yield return null;
+
+            if (newCapturedTower.State == BuildingState.AssaultContested)
+            {
+                newCapturedTower.BeginBuildFromAssault();
+            }
+            CompletePlacedBuilding(director, newCapturedTower);
+            yield return null;
+
+            // Step gameplay for ~1.5s and assert NO attacker marches back to oldFrontierTower
+            Vector3 oldEntry = oldFrontierTower.GetFrontEntryPoint();
+            for (int frame = 0; frame < 45; frame++)
+            {
+                yield return null;
+                for (int i = 0; i < attackers.Count; i++)
+                {
+                    SettlerUnit s = attackers[i];
+                    if (s == null || !s.IsAlive) continue;
+                    float distToNew = Vector2.Distance(new Vector2(s.transform.position.x, s.transform.position.z), new Vector2(newEntry.x, newEntry.z));
+                    float distToOld = Vector2.Distance(new Vector2(s.transform.position.x, s.transform.position.z), new Vector2(oldEntry.x, oldEntry.z));
+                    Assert.LessOrEqual(distToNew, 9.0f, $"Frame {frame}: victorious soldier walked away from newly captured tower (dist={distToNew:F2}m, distToOld={distToOld:F2}m).");
+                    if (s.CurrentMoveTarget != Vector3.zero)
+                    {
+                        float targetDistToNew = Vector2.Distance(new Vector2(s.CurrentMoveTarget.x, s.CurrentMoveTarget.z), new Vector2(newEntry.x, newEntry.z));
+                        Assert.LessOrEqual(targetDistToNew, 6.0f, $"Frame {frame}: soldier move target still pointed away from new tower ({s.CurrentMoveTarget}).");
+                    }
+                }
+            }
+        }
     }
 }

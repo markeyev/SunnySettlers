@@ -133,6 +133,8 @@ namespace SunnySettlers.Gameplay
         private Vector3 _netTargetPos;
         private float _netTargetYaw;
         private bool _hasNetTarget;
+        private int _lastTrailCell = -1;
+        private BuildingInstance _preferredGuardTower;
         private ResourceType? _lastReplicaCarried;
 
         private enum SubPhase
@@ -227,6 +229,8 @@ namespace SunnySettlers.Gameplay
             _stuckAnchorPos = spawnPos;
             _noProgressTimer = 0f;
             _noProgressAnchor = spawnPos;
+            _lastTrailCell = -1;
+            _preferredGuardTower = null;
 
             transform.position = spawnPos;
             MaxHealth = type == UnitType.Soldier ? GameConfig.SoldierMaxHp : 50f;
@@ -249,19 +253,27 @@ namespace SunnySettlers.Gameplay
         {
             AssignedAssault = op;
             AssignedMilitiaSiege = null;
-            _isAssaultAttacker = asAttacker;
+            _preferredGuardTower = null;
             _combatEnemy = null;
+            _moveTarget = Vector3.zero;
+            _patrolWait = 0f;
+            _isAssaultAttacker = asAttacker;
         }
 
         public void AssignToMilitiaSiege(MilitiaSiegeOperation siege)
         {
             AssignedMilitiaSiege = siege;
+            _preferredGuardTower = null;
             _combatEnemy = null;
+            _moveTarget = Vector3.zero;
+            _patrolWait = 0f;
         }
 
         public void ClearMilitiaSiege()
         {
             AssignedMilitiaSiege = null;
+            _moveTarget = Vector3.zero;
+            _patrolWait = 0f;
         }
 
         public string DebugPhase => _phase.ToString();
@@ -442,16 +454,23 @@ namespace SunnySettlers.Gameplay
             {
                 if (_hasNetTarget)
                 {
-                    float dist = Vector3.Distance(transform.position, _netTargetPos);
+                    Vector3 beforeReplica = transform.position;
+                    float dist = Vector3.Distance(beforeReplica, _netTargetPos);
                     if (dist > 8f)
                     {
                         transform.position = _netTargetPos;
                     }
                     else
                     {
-                        transform.position = Vector3.Lerp(transform.position, _netTargetPos, Mathf.Clamp01(dt * 12f));
+                        transform.position = Vector3.Lerp(beforeReplica, _netTargetPos, Mathf.Clamp01(dt * 12f));
                     }
                     transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.Euler(0f, _netTargetYaw, 0f), Mathf.Clamp01(dt * 12f));
+
+                    if (_isFogVisible && dist > 0.02f && dist <= 8f)
+                    {
+                        float matchTime = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : Time.time;
+                        _director.World?.RecordUnitFootstep(ref _lastTrailCell, transform.position, matchTime);
+                    }
                 }
                 return;
             }
@@ -1339,14 +1358,25 @@ namespace SunnySettlers.Gameplay
 
         private void UpdateSoldier(float dt)
         {
-            // Clean finished assault & fence siege references
+            // Clean finished assault & fence siege references (remember conquered tower so victors stay on post!)
             if (AssignedAssault != null && (AssignedAssault.State == AssaultState.Completed || AssignedAssault.State == AssaultState.FailedCanceled))
             {
+                if (AssignedAssault.State == AssaultState.Completed
+                    && AssignedAssault.TargetTower != null
+                    && !AssignedAssault.TargetTower.IsDestroyed
+                    && AssignedAssault.TargetTower.Owner == Owner)
+                {
+                    _preferredGuardTower = AssignedAssault.TargetTower;
+                }
                 AssignedAssault = null;
+                _moveTarget = Vector3.zero;
+                _patrolWait = 0f;
             }
             if (AssignedMilitiaSiege != null && AssignedMilitiaSiege.IsFinished)
             {
                 AssignedMilitiaSiege = null;
+                _moveTarget = Vector3.zero;
+                _patrolWait = 0f;
             }
 
             if (AssignedAssault != null && _combatEnemy != null && _combatEnemy.AssignedAssault != AssignedAssault)
@@ -1530,8 +1560,12 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            // Idle patrol near Barracks / frontier Defense Tower / Town Hall
-            BuildingInstance guardPost = _director.FindGuardPostForSoldier(Owner, _unitSeed);
+            // Idle patrol near newly captured/preferred tower, frontier Defense Tower, Barracks, or Town Hall
+            if (_preferredGuardTower != null && (_preferredGuardTower.IsDestroyed || _preferredGuardTower.Owner != Owner || _preferredGuardTower.State != BuildingState.Complete))
+            {
+                _preferredGuardTower = null;
+            }
+            BuildingInstance guardPost = _preferredGuardTower ?? _director.FindGuardPostForSoldier(Owner, _unitSeed);
             if (guardPost != null)
             {
                 WanderNear(guardPost.GetFrontEntryPoint(), 3.8f, dt);
@@ -1970,6 +2004,11 @@ namespace SunnySettlers.Gameplay
 
             transform.position = nextPos;
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(steer), dt * 10f);
+            if (world != null && (nextPos - prevPos).sqrMagnitude > 0.0001f)
+            {
+                float matchTime = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : Time.time;
+                world.RecordUnitFootstep(ref _lastTrailCell, nextPos, matchTime);
+            }
             _anim.SetAction(moveAnim);
             _anim.SetVelocityHint(1f, 0f);
             return false;
@@ -1977,14 +2016,19 @@ namespace SunnySettlers.Gameplay
 
         private void WanderNear(Vector3 anchor, float radius, float dt)
         {
-            if (_patrolWait > 0f)
+            bool staleTarget = _moveTarget == Vector3.zero || PlanarDist(_moveTarget, anchor) > radius + 1.5f;
+            if (staleTarget)
+            {
+                _patrolWait = 0f;
+            }
+            else if (_patrolWait > 0f)
             {
                 _patrolWait -= dt;
                 _anim.SetAction(UnitActionAnim.Idle);
                 return;
             }
 
-            if (PlanarDist(transform.position, _moveTarget) < 0.5f || _moveTarget == Vector3.zero)
+            if (staleTarget || PlanarDist(transform.position, _moveTarget) < 0.5f)
             {
                 DioramaWorldBuilder world = _director != null ? _director.World : null;
                 float anchorSide = world != null ? world.GetRiverSignedDistance(anchor) : 0f;

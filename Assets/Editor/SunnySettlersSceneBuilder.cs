@@ -164,6 +164,15 @@ namespace SunnySettlers.Editor
                 mat.SetColor("_BaseColor", Palette.TeamBlue);
             });
 
+            Shader islandShader = Shader.Find("SunnySettlers/SunnyIslandTerrain");
+            if (islandShader != null)
+            {
+                SaveBaseMaterial("Assets/Resources/BaseMaterials/BaseIslandTerrain.mat", islandShader, mat =>
+                {
+                    mat.SetColor("_BaseColor", Palette.PureWhitePreserve);
+                });
+            }
+
             // 3. Create & save Volume Profile (ACES Tonemapping, Bloom, Vignette, ColorAdjustments)
             string profilePath = "Assets/Settings/SunnyDioramaVolumeProfile.asset";
             if (AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath) != null)
