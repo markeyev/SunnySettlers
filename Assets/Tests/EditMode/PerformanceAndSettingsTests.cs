@@ -68,12 +68,14 @@ namespace SunnySettlers.Tests.EditMode
             Assert.LessOrEqual(mediumRp.shadowDistance, 70f);
             Assert.LessOrEqual(mediumRp.mainLightShadowmapResolution, 1024);
             Assert.IsFalse(mediumRp.supportsAdditionalLightShadows, "PC default should disable additional-light shadows");
-            Assert.IsFalse(mediumRp.supportsLightCookies, "PC default should disable light cookies");
+            Assert.IsTrue(mediumRp.supportsLightCookies, "PC Medium enables directional light cookies for cloud shadows");
 
             var lowRp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_Low_RPAsset.asset");
             var highRp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_High_RPAsset.asset");
             Assert.IsNotNull(lowRp, "PC_Low_RPAsset.asset must load");
             Assert.IsNotNull(highRp, "PC_High_RPAsset.asset must load");
+            Assert.IsFalse(lowRp.supportsLightCookies, "PC Low disables light cookies for performance");
+            Assert.IsTrue(highRp.supportsLightCookies, "PC High enables directional light cookies for cloud shadows");
             Assert.LessOrEqual(lowRp.mainLightShadowmapResolution, 512);
 
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;

@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.35.2 (2026-12-13)
+### Client (`v0.35.2`)
+- **Warm East-to-West Moving Sunlight (`SunWeatherController`, `SceneBootstrap`)**:
+  - Added a slow, pleasant daytime sun arc sweeping East → West over **`22:00` of match time** (**`11:00` at `2×` game speed**, never entering night), casting shallow diagonal shadows (`22°` early morning → `45°` midday → `22°` golden afternoon) from buildings, units, trees, rocks, and bridges.
+- **Drifting Invisible Cloud Shadows (`PC_RPAsset`, `PC_High_RPAsset`, `SunnyIslandTerrain.shader`)**:
+  - Enabled URP directional light cookies on **Medium** and **High** quality presets and added `_LIGHT_COOKIES` support to the 3D terrain shader (`0 B/frame` GC, zero visible cloud meshes).
+  - Generates a seamless `256×256` directional cloud shadow cookie combining **9 varied cloud formations** — dense irregular cumulus banks, wind-stretched clouds, compact fair-weather puffs, and shallow wispy veils — slowly gliding across the valley.
+
+### Server (`v0.35.0` — Unchanged)
+- Multiplayer servers remain at **`v0.35.0`** (`minClientVersion: "0.35.0"`) and are fully compatible with **`v0.35.2`** clients.
+
 ## v0.35.1 (2026-12-13)
 ### Client (`v0.35.1`)
 - **Cleaner Dynamic Sandy Footpaths (`TerrainPathWearSystem`)**:

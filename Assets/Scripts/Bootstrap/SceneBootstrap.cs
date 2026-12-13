@@ -29,6 +29,7 @@ namespace SunnySettlers.Bootstrap
             Palette.SetBaseMaterials(baseLitMaterial, baseLitEmissiveMaterial, baseLitTransparentMaterial, baseUnlitMaterial);
 
             EnsureAtmosphereDefaults();
+            EnsureSunWeather();
             EnsureMainCamera();
             EnsureEventSystem();
 
@@ -99,6 +100,48 @@ namespace SunnySettlers.Bootstrap
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = Palette.FogMist;
             RenderSettings.fogDensity = 0.0018f;
+        }
+
+        private void EnsureSunWeather()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                return;
+
+            Light sunLight = null;
+            GameObject namedSun = GameObject.Find("SunKeyLight");
+            if (namedSun != null)
+                sunLight = namedSun.GetComponent<Light>();
+
+            if (sunLight == null)
+            {
+                foreach (Light l in FindObjectsByType<Light>())
+                {
+                    if (l.type == LightType.Directional && l.gameObject.activeInHierarchy)
+                    {
+                        sunLight = l;
+                        break;
+                    }
+                }
+            }
+
+            if (sunLight == null)
+                return;
+
+            Material runtimeSky = RenderSettings.skybox;
+            if (runtimeSky != null && !runtimeSky.name.StartsWith("RuntimeSunnyToySkybox"))
+            {
+                runtimeSky = new Material(runtimeSky)
+                {
+                    name = "RuntimeSunnyToySkybox",
+                    hideFlags = HideFlags.DontSave
+                };
+                RenderSettings.skybox = runtimeSky;
+            }
+
+            var weatherObj = new GameObject("SunWeatherController");
+            var weather = weatherObj.AddComponent<SunWeatherController>();
+            weather.Bind(sunLight, runtimeSky, ensureCloudCookie: true);
+            weather.ApplyAtTime(190f, 0f);
         }
 
         private void EnsureMainCamera()
