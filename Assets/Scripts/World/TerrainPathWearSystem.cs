@@ -19,15 +19,17 @@ namespace SunnySettlers.World
         public const float FadeOutSeconds = 20f;
         public const float UploadIntervalSeconds = 0.25f;
 
+        private readonly int _gridSize;
+        private readonly int _cellCount;
         private readonly float _halfSpan;
         private readonly float _worldToGridScale;
         private readonly bool _useR8;
 
-        private readonly byte[] _passCount = new byte[CellCount];
-        private readonly float[] _lastStepTime = new float[CellCount];
+        private readonly byte[] _passCount;
+        private readonly float[] _lastStepTime;
         private readonly byte[] _maskPixels;
-        private readonly int[] _activeCells = new int[CellCount];
-        private readonly bool[] _isActive = new bool[CellCount];
+        private readonly int[] _activeCells;
+        private readonly bool[] _isActive;
 
         private int _activeCount;
         private float _uploadTimer;
@@ -38,18 +40,25 @@ namespace SunnySettlers.World
         public int ActiveCellCount => _activeCount;
         public bool HasGpuTexture => _wearTexture != null;
 
-        public TerrainPathWearSystem(float halfSpan = DefaultHalfSpan)
+        public TerrainPathWearSystem(float halfSpan = DefaultHalfSpan, int gridResolution = GridSize)
         {
+            _gridSize = Mathf.Clamp(gridResolution, 64, 512);
+            _cellCount = _gridSize * _gridSize;
+            _passCount = new byte[_cellCount];
+            _lastStepTime = new float[_cellCount];
+            _activeCells = new int[_cellCount];
+            _isActive = new bool[_cellCount];
+
             _halfSpan = Mathf.Max(8f, halfSpan);
-            _worldToGridScale = GridSize / (_halfSpan * 2f);
+            _worldToGridScale = _gridSize / (_halfSpan * 2f);
             bool headless = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null;
             _useR8 = headless || SystemInfo.SupportsTextureFormat(TextureFormat.R8);
             TextureFormat fmt = _useR8 ? TextureFormat.R8 : TextureFormat.RGBA32;
-            _maskPixels = new byte[_useR8 ? CellCount : CellCount * 4];
+            _maskPixels = new byte[_useR8 ? _cellCount : _cellCount * 4];
 
             if (!headless)
             {
-                _wearTexture = new Texture2D(GridSize, GridSize, fmt, false, true)
+                _wearTexture = new Texture2D(_gridSize, _gridSize, fmt, false, true)
                 {
                     name = "T_TerrainPathWearMask",
                     wrapMode = TextureWrapMode.Clamp,
@@ -71,13 +80,13 @@ namespace SunnySettlers.World
         {
             ix = Mathf.FloorToInt((worldPos.x + _halfSpan) * _worldToGridScale);
             iz = Mathf.FloorToInt((worldPos.z + _halfSpan) * _worldToGridScale);
-            if ((uint)ix >= GridSize || (uint)iz >= GridSize)
+            if ((uint)ix >= _gridSize || (uint)iz >= _gridSize)
             {
                 cellIndex = -1;
                 return false;
             }
 
-            cellIndex = iz * GridSize + ix;
+            cellIndex = iz * _gridSize + ix;
             return true;
         }
 
@@ -252,8 +261,8 @@ namespace SunnySettlers.World
                     float tPasses = Mathf.Clamp01((passes - MinPassesToShow) / (float)Mathf.Max(1, FullWearPasses - MinPassesToShow));
                     float centerStrength = Mathf.Lerp(0.56f, 1.0f, tPasses) * fade;
 
-                    int cx = cell % GridSize;
-                    int cz = cell / GridSize;
+                    int cx = cell % _gridSize;
+                    int cz = cell / _gridSize;
                     StampKernel(cx, cz, centerStrength);
                 }
             }
@@ -270,13 +279,13 @@ namespace SunnySettlers.World
             for (int dz = -1; dz <= 1; dz++)
             {
                 int z = cz + dz;
-                if ((uint)z >= GridSize) continue;
+                if ((uint)z >= _gridSize) continue;
 
-                int rowOffset = z * GridSize;
+                int rowOffset = z * _gridSize;
                 for (int dx = -1; dx <= 1; dx++)
                 {
                     int x = cx + dx;
-                    if ((uint)x >= GridSize) continue;
+                    if ((uint)x >= _gridSize) continue;
 
                     int distSq = dx * dx + dz * dz;
                     float weight = distSq == 0 ? 1.0f : (distSq == 1 ? 0.62f : 0.34f);

@@ -43,10 +43,13 @@ namespace SunnySettlers.Networking
     {
         public string matchId;
         public string queue;
+        public string format;
+        public int playerCount;
         public string serverHost;
         public int serverPort;
         public string joinToken;
         public string faction;
+        public int teamId;
         public string opponentName;
         public int opponentElo;
         public int seed;
@@ -63,6 +66,9 @@ namespace SunnySettlers.Networking
         public int maxConcurrentMatches;
         public int rankedQueueSize;
         public int casualQueueSize;
+        public int public3pQueueSize;
+        public int public4p2v2QueueSize;
+        public int public4pFfaQueueSize;
     }
 
     /// <summary>
@@ -99,13 +105,17 @@ namespace SunnySettlers.Networking
             public string ticketId;
             public string status;
             public int queueSize;
+            public int requiredPlayers;
             public int searchWindowElo;
             public string matchId;
             public string queue;
+            public string format;
+            public int playerCount;
             public string serverHost;
             public int serverPort;
             public string joinToken;
             public string faction;
+            public int teamId;
             public string opponentName;
             public int opponentElo;
             public int seed;
@@ -231,14 +241,14 @@ namespace SunnySettlers.Networking
 
         private IEnumerator JoinAndPollCoroutine(MatchQueueType queue, string serverUrl, string playerId, string displayName)
         {
-            string queueLabel = queue == MatchQueueType.Ranked ? "Ranked" : "Public";
+            string queueLabel = MatchQueueUtility.ToDisplayName(queue);
             OnQueueStatusUpdated?.Invoke($"Connecting to {queueLabel} queue...", true);
 
             string reqJson = JsonUtility.ToJson(new QueueJoinRequestDto
             {
                 playerId = string.IsNullOrEmpty(playerId) ? Guid.NewGuid().ToString("N") : playerId,
                 displayName = MatchmakingRatingUtility.SanitizeDisplayName(displayName),
-                queue = queue == MatchQueueType.Ranked ? "ranked" : "casual",
+                queue = MatchQueueUtility.ToWireName(queue),
                 clientVersion = Application.version
             });
 
@@ -355,10 +365,13 @@ namespace SunnySettlers.Networking
                         {
                             matchId = statusDto.matchId,
                             queue = statusDto.queue,
+                            format = !string.IsNullOrEmpty(statusDto.format) ? statusDto.format : MatchQueueUtility.FormatToWireName(MatchQueueUtility.GetFormat(queue)),
+                            playerCount = statusDto.playerCount > 0 ? statusDto.playerCount : MatchQueueUtility.GetPlayerCount(queue),
                             serverHost = host,
                             serverPort = statusDto.serverPort > 0 ? statusDto.serverPort : 7777,
                             joinToken = statusDto.joinToken,
                             faction = statusDto.faction,
+                            teamId = statusDto.teamId,
                             opponentName = statusDto.opponentName,
                             opponentElo = statusDto.opponentElo,
                             seed = statusDto.seed,
@@ -366,9 +379,10 @@ namespace SunnySettlers.Networking
                         };
                         if (!string.IsNullOrEmpty(statusDto.serverVersion)) SetRemoteServerVersion(statusDto.serverVersion);
 
-                        OnQueueStatusUpdated?.Invoke(
-                            $"Match found vs {assignment.opponentName} ({assignment.opponentElo})! Connecting...",
-                            false);
+                        string matchSummary = assignment.playerCount >= 3
+                            ? $"{assignment.playerCount}P Match found ({assignment.faction})! Connecting..."
+                            : $"Match found vs {assignment.opponentName} ({assignment.opponentElo})! Connecting...";
+                        OnQueueStatusUpdated?.Invoke(matchSummary, false);
                         OnMatchFound?.Invoke(assignment);
 
                         bool isRanked = string.Equals(assignment.queue, "ranked", StringComparison.OrdinalIgnoreCase);
@@ -394,11 +408,15 @@ namespace SunnySettlers.Networking
                     }
 
                     int elapsedSec = Mathf.RoundToInt(Time.realtimeSinceStartup - _searchStartTime);
+                    int reqPlayers = statusDto.requiredPlayers > 0 ? statusDto.requiredPlayers : MatchQueueUtility.GetPlayerCount(queue);
                     string windowTxt = queue == MatchQueueType.Ranked
                         ? (statusDto.searchWindowElo > 0 ? $" ±{statusDto.searchWindowElo} ELO" : " (any ELO)")
                         : "";
+                    string countTxt = reqPlayers >= 3
+                        ? $"{Mathf.Max(1, statusDto.queueSize)}/{reqPlayers} players"
+                        : $"{Mathf.Max(1, statusDto.queueSize)} in queue";
                     OnQueueStatusUpdated?.Invoke(
-                        $"Searching {queueLabel}{windowTxt}... {elapsedSec}s | {Mathf.Max(1, statusDto.queueSize)} in queue",
+                        $"Searching {queueLabel}{windowTxt}... {elapsedSec}s | {countTxt}",
                         true);
                 }
 

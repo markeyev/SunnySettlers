@@ -13,23 +13,81 @@ namespace SunnySettlers.World
     /// </summary>
     public class TerritorySystem : MonoBehaviour
     {
-        private readonly Faction[,] _zoneOwners = new Faction[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly BuildingInstance[,] _zoneControllers = new BuildingInstance[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly bool[,] _zoneContested = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly Faction[,] _zoneOwners = new Faction[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private readonly BuildingInstance[,] _zoneControllers = new BuildingInstance[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private readonly bool[,] _zoneContested = new bool[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private static readonly Vector2Int[] FallbackCoords5x5 = BuildFallbackCoords5x5();
+
+        private static Vector2Int[] BuildFallbackCoords5x5()
+        {
+            var arr = new Vector2Int[GameConfig.TotalZones];
+            int idx = 0;
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    arr[idx++] = new Vector2Int(x, z);
+                }
+            }
+            return arr;
+        }
+
+        private IReadOnlyList<Vector2Int> GetAllZoneCoords() =>
+            _world != null && _world.Topology != null ? _world.Topology.AllZoneCoords : FallbackCoords5x5;
 
         private Transform _borderVisualRoot;
         private DioramaWorldBuilder _world;
         private FogOfWarSystem _fog;
         private ZoneFenceSystem _fences;
+        private MatchConfig _matchConfig;
         private readonly List<Mesh> _ownedBorderMeshes = new List<Mesh>();
+        private readonly int[] _ownedCounts = new int[FactionUtility.MaxPlayableFactions];
 
-        public int BlueZoneCount { get; private set; }
-        public int RedZoneCount { get; private set; }
+        public int BlueZoneCount => _ownedCounts[0];
+        public int RedZoneCount => _ownedCounts[1];
+        public int GoldZoneCount => _ownedCounts[2];
+        public int PurpleZoneCount => _ownedCounts[3];
+        public int TotalZoneCount => _world != null && _world.Topology != null ? _world.Topology.TotalZones : GameConfig.TotalZones;
         public Faction ViewerFaction { get; private set; } = Faction.Blue;
-        public float BluePercent => (BlueZoneCount / (float)GameConfig.TotalZones) * 100f;
-        public float RedPercent => (RedZoneCount / (float)GameConfig.TotalZones) * 100f;
+        public float BluePercent => (BlueZoneCount / (float)TotalZoneCount) * 100f;
+        public float RedPercent => (RedZoneCount / (float)TotalZoneCount) * 100f;
 
-        public float GetOwnedPercent(Faction faction) => faction == Faction.Blue ? BluePercent : (faction == Faction.Red ? RedPercent : 0f);
+        public float GetOwnedPercent(Faction faction) => (GetOwnedZoneCount(faction) / (float)TotalZoneCount) * 100f;
+
+        public void SetMatchConfig(MatchConfig matchConfig)
+        {
+            _matchConfig = matchConfig;
+        }
+
+        public bool AreAllies(Faction a, Faction b)
+        {
+            if (a == Faction.None || b == Faction.None) return false;
+            if (_matchConfig != null) return _matchConfig.AreAllies(a, b);
+            return a == b;
+        }
+
+        public bool AreEnemies(Faction a, Faction b)
+        {
+            if (a == Faction.None || b == Faction.None || a == b) return false;
+            if (_matchConfig != null) return _matchConfig.AreEnemies(a, b);
+            return a != b;
+        }
+
+        public int GetTeamOwnedZoneCount(int teamId, MatchConfig config = null)
+        {
+            MatchConfig cfg = config ?? _matchConfig;
+            if (cfg == null) return 0;
+            int total = 0;
+            for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+            {
+                Faction f = FactionUtility.FromIndex(i);
+                if (cfg.IsFactionActive(f) && cfg.GetTeamId(f) == teamId)
+                {
+                    total += _ownedCounts[i];
+                }
+            }
+            return total;
+        }
 
         public void SetViewerFaction(Faction viewerFaction)
         {
@@ -50,14 +108,16 @@ namespace SunnySettlers.World
             _fences = fences;
         }
 
-        public bool IsValidCoordPublic(Vector2Int zone) =>
-            zone.x >= 0 && zone.y >= 0 && zone.x < GameConfig.ZoneGridCount && zone.y < GameConfig.ZoneGridCount;
+        public bool IsValidCoordPublic(Vector2Int zone)
+        {
+            if (_world != null && _world.Topology != null) return _world.Topology.IsValidCoord(zone);
+            return zone.x >= 0 && zone.y >= 0 && zone.x < GameConfig.ZoneGridCount && zone.y < GameConfig.ZoneGridCount;
+        }
 
         public int GetOwnedZoneCount(Faction faction)
         {
-            if (faction == Faction.Blue) return BlueZoneCount;
-            if (faction == Faction.Red) return RedZoneCount;
-            return 0;
+            int idx = FactionUtility.ToIndex(faction);
+            return idx >= 0 ? _ownedCounts[idx] : 0;
         }
 
         private void OnDestroy()
@@ -220,7 +280,7 @@ namespace SunnySettlers.World
 
         public Faction GetZoneOwner(Vector2Int zone)
         {
-            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
+            if (!IsValidCoordPublic(zone))
             {
                 return Faction.None;
             }
@@ -235,7 +295,7 @@ namespace SunnySettlers.World
 
         public BuildingInstance GetZoneController(Vector2Int zone)
         {
-            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
+            if (!IsValidCoordPublic(zone))
             {
                 return null;
             }
@@ -250,7 +310,7 @@ namespace SunnySettlers.World
                 for (int i = 0; i < neighbors.Count; i++)
                 {
                     Vector2Int nb = neighbors[i];
-                    if (nb.x < 0 || nb.y < 0 || nb.x >= GameConfig.ZoneGridCount || nb.y >= GameConfig.ZoneGridCount) continue;
+                    if (!IsValidCoordPublic(nb)) continue;
                     if (_zoneOwners[nb.x, nb.y] == faction) return true;
                 }
                 return false;
@@ -270,10 +330,9 @@ namespace SunnySettlers.World
 
         public void Recalculate(IReadOnlyList<BuildingInstance> buildings, IReadOnlyList<AssaultOperation> assaults = null)
         {
-            int n = GameConfig.ZoneGridCount;
-            for (int x = 0; x < n; x++)
+            for (int x = 0; x < GameConfig.MaxZoneGridCount; x++)
             {
-                for (int z = 0; z < n; z++)
+                for (int z = 0; z < GameConfig.MaxZoneGridCount; z++)
                 {
                     _zoneOwners[x, z] = Faction.None;
                     _zoneControllers[x, z] = null;
@@ -306,22 +365,20 @@ namespace SunnySettlers.World
                     AssaultOperation op = assaults[i];
                     if (op == null || op.State == AssaultState.Completed || op.State == AssaultState.FailedCanceled) continue;
                     Vector2Int zc = op.TargetZone;
-                    if (zc.x >= 0 && zc.y >= 0 && zc.x < n && zc.y < n)
+                    if (IsValidCoordPublic(zc))
                     {
                         _zoneContested[zc.x, zc.y] = true;
                     }
                 }
             }
 
-            BlueZoneCount = 0;
-            RedZoneCount = 0;
-            for (int x = 0; x < n; x++)
+            for (int f = 0; f < _ownedCounts.Length; f++) _ownedCounts[f] = 0;
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int z = 0; z < n; z++)
-                {
-                    if (_zoneOwners[x, z] == Faction.Blue) BlueZoneCount++;
-                    else if (_zoneOwners[x, z] == Faction.Red) RedZoneCount++;
-                }
+                Vector2Int c = coords[i];
+                int idx = FactionUtility.ToIndex(_zoneOwners[c.x, c.y]);
+                if (idx >= 0) _ownedCounts[idx]++;
             }
 
             RebuildBorderMarkers();
@@ -437,7 +494,6 @@ namespace SunnySettlers.World
             }
 
             Faction zoneOwner = GetZoneOwner(zone);
-            Faction enemyFaction = builderFaction == Faction.Blue ? Faction.Red : Faction.Blue;
 
             if (type != BuildingType.DefenseTower)
             {
@@ -513,9 +569,11 @@ namespace SunnySettlers.World
                     }
                     return true;
                 }
-                reason = zoneOwner == enemyFaction
-                    ? $"Zone ({zone.x},{zone.y}) is Enemy land! Conquer it with a Defense Tower first."
-                    : $"Zone ({zone.x},{zone.y}) is unowned! Claim it with a Defense Tower first.";
+                reason = AreEnemies(builderFaction, zoneOwner)
+                    ? $"Zone ({zone.x},{zone.y}) is Enemy land ({FactionUtility.GetDisplayName(zoneOwner)})! Conquer it first."
+                    : (zoneOwner != Faction.None
+                        ? $"Zone ({zone.x},{zone.y}) belongs to your Ally ({FactionUtility.GetDisplayName(zoneOwner)})!"
+                        : $"Zone ({zone.x},{zone.y}) is unowned! Claim it with a Defense Tower first.");
                 return false;
             }
 
@@ -523,6 +581,11 @@ namespace SunnySettlers.World
             if (zoneOwner == builderFaction)
             {
                 reason = $"You already control Zone ({zone.x},{zone.y}) (1 tower max per zone)!";
+                return false;
+            }
+            if (zoneOwner != Faction.None && AreAllies(builderFaction, zoneOwner))
+            {
+                reason = $"Zone ({zone.x},{zone.y}) is controlled by Ally {FactionUtility.GetDisplayName(zoneOwner)}!";
                 return false;
             }
 
@@ -569,9 +632,10 @@ namespace SunnySettlers.World
                 return false;
             }
 
-            // Check if an enemy controlling structure or unfinished enemy tower is inside this zone
-            BuildingInstance enemyTowerInZone = FindEnemyTowerOrHallInZone(zone, enemyFaction, buildings);
-            if (zoneOwner == enemyFaction || enemyTowerInZone != null)
+            // Check if any hostile controlling structure or unfinished hostile tower is inside this zone
+            BuildingInstance enemyTowerInZone = FindAnyEnemyTowerOrHallInZone(zone, builderFaction, buildings);
+            bool hostileOwner = AreEnemies(builderFaction, zoneOwner);
+            if (hostileOwner || enemyTowerInZone != null)
             {
                 if (_world != null && !_world.AreBridgesOpen && enemyTowerInZone != null && !_world.IsOnFactionHomeSide(builderFaction, enemyTowerInZone.transform.position))
                 {
@@ -579,7 +643,7 @@ namespace SunnySettlers.World
                     reason = $"River bridges open in {GameConfig.FormatCountdownMMSS(rem)}! Cannot cross the river yet.";
                     return false;
                 }
-                BuildingInstance garrison = FindCompletedMilitiaGarrisonInZone(zone, enemyFaction, buildings);
+                BuildingInstance garrison = FindAnyEnemyMilitiaGarrisonInZone(zone, builderFaction, buildings);
                 if (garrison != null)
                 {
                     reason = $"Zone ({zone.x},{zone.y}) is Protected by Citizen Militia! Click it to attack first ({Mathf.CeilToInt(garrison.CurrentHp)} HP).";
@@ -622,6 +686,21 @@ namespace SunnySettlers.World
             return false;
         }
 
+        public BuildingInstance FindAnyEnemyMilitiaGarrisonInZone(Vector2Int zone, Faction attackerFaction, IReadOnlyList<BuildingInstance> buildings)
+        {
+            if (buildings == null) return null;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                BuildingInstance b = buildings[i];
+                if (b == null || b.IsDestroyed || !AreEnemies(attackerFaction, b.Owner)) continue;
+                if (b.Type == BuildingType.MilitiaGarrison && b.State == BuildingState.Complete && b.CurrentHp > 0f && WorldToZone(b.transform.position) == zone)
+                {
+                    return b;
+                }
+            }
+            return null;
+        }
+
         public BuildingInstance FindEnemyTowerOrHallInZone(Vector2Int zone, Faction enemyFaction, IReadOnlyList<BuildingInstance> buildings)
         {
             if (buildings == null) return null;
@@ -630,6 +709,24 @@ namespace SunnySettlers.World
             {
                 BuildingInstance b = buildings[i];
                 if (b == null || b.IsDestroyed || b.Owner != enemyFaction) continue;
+                if (WorldToZone(b.transform.position) != zone) continue;
+                if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
+                {
+                    if (b.State == BuildingState.Complete) return b;
+                    if (best == null) best = b;
+                }
+            }
+            return best;
+        }
+
+        public BuildingInstance FindAnyEnemyTowerOrHallInZone(Vector2Int zone, Faction attackerFaction, IReadOnlyList<BuildingInstance> buildings)
+        {
+            if (buildings == null) return null;
+            BuildingInstance best = null;
+            for (int i = 0; i < buildings.Count; i++)
+            {
+                BuildingInstance b = buildings[i];
+                if (b == null || b.IsDestroyed || !AreEnemies(attackerFaction, b.Owner)) continue;
                 if (WorldToZone(b.transform.position) != zone) continue;
                 if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
                 {
@@ -654,8 +751,13 @@ namespace SunnySettlers.World
                 Destroy(oldChild.gameObject);
             }
 
-            Material blueBand = Palette.GetUnlit("BlueBorder", Palette.TeamBlue);
-            Material redBand = Palette.GetUnlit("RedBorder", Palette.TeamRed);
+            Material[] factionBands =
+            {
+                Palette.GetUnlit("BlueBorder", Palette.TeamBlue),
+                Palette.GetUnlit("RedBorder", Palette.TeamRed),
+                Palette.GetUnlit("GoldBorder", Palette.TeamGold),
+                Palette.GetUnlit("PurpleBorder", Palette.TeamPurple)
+            };
             Material neutralBand = Palette.GetLit("NeutralBorder", Palette.StoneLight, 0.15f, 0f);
             Material contestedBand = Palette.GetUnlit("ContestedBorder", Palette.AccentGold);
             Material postMat = Palette.GetLit("BorderPost", Palette.TimberDark, 0.2f, 0f, "wood");
@@ -663,25 +765,26 @@ namespace SunnySettlers.World
             int n = GameConfig.ZoneGridCount;
             bool hasTopology = _world != null && _world.Topology != null;
 
+            Material ResolveBandMat(Faction owner, bool contested)
+            {
+                if (contested) return contestedBand;
+                int idx = FactionUtility.ToIndex(owner);
+                return (idx >= 0 && idx < factionBands.Length) ? factionBands[idx] : neutralBand;
+            }
+
             if (hasTopology)
             {
-                for (int x = 0; x < n; x++)
+                IReadOnlyList<Vector2Int> coords = _world.Topology.AllZoneCoords;
+                for (int i = 0; i < coords.Count; i++)
                 {
-                    for (int z = 0; z < n; z++)
-                    {
-                        Vector2Int coord = new Vector2Int(x, z);
-                        bool localSeen = _fog == null || _fog.IsZoneExplored(ViewerFaction, coord);
-                        Faction owner = localSeen ? _zoneOwners[x, z] : Faction.None;
-                        bool contested = localSeen && _zoneContested[x, z];
+                    Vector2Int coord = coords[i];
+                    bool localSeen = _fog == null || _fog.IsZoneExplored(ViewerFaction, coord);
+                    Faction owner = localSeen ? _zoneOwners[coord.x, coord.y] : Faction.None;
+                    bool contested = localSeen && _zoneContested[coord.x, coord.y];
 
-                        Material bandMat = contested ? contestedBand
-                            : owner == Faction.Blue ? blueBand
-                            : owner == Faction.Red ? redBand
-                            : neutralBand;
-
-                        bool ownedOrContested = owner != Faction.None || contested;
-                        AddVoronoiPolygonBorders(coord, bandMat, postMat, ownedOrContested);
-                    }
+                    Material bandMat = ResolveBandMat(owner, contested);
+                    bool ownedOrContested = owner != Faction.None || contested;
+                    AddVoronoiPolygonBorders(coord, bandMat, postMat, ownedOrContested);
                 }
             }
             else
@@ -700,10 +803,7 @@ namespace SunnySettlers.World
                         Faction owner = localSeen ? _zoneOwners[x, z] : Faction.None;
                         bool contested = localSeen && _zoneContested[x, z];
 
-                        Material bandMat = contested ? contestedBand
-                            : owner == Faction.Blue ? blueBand
-                            : owner == Faction.Red ? redBand
-                            : neutralBand;
+                        Material bandMat = ResolveBandMat(owner, contested);
 
                         float inset = owner == Faction.None && !contested ? 0.0f : 0.22f;
                         float edgeThickness = owner == Faction.None && !contested ? 0.14f : 0.24f;

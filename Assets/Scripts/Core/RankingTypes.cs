@@ -6,7 +6,117 @@ namespace SunnySettlers.Core
     public enum MatchQueueType
     {
         Casual = 0,
-        Ranked = 1
+        Ranked = 1,
+        Public3P = 2,
+        Public4PTeams2v2 = 3,
+        Public4PFreeForAll = 4
+    }
+
+    public static class MatchQueueUtility
+    {
+        public static string ToWireName(MatchQueueType queue)
+        {
+            switch (queue)
+            {
+                case MatchQueueType.Ranked: return "ranked";
+                case MatchQueueType.Public3P: return "public_3p";
+                case MatchQueueType.Public4PTeams2v2: return "public_4p_2v2";
+                case MatchQueueType.Public4PFreeForAll: return "public_4p_ffa";
+                default: return "casual";
+            }
+        }
+
+        public static MatchQueueType ParseWireName(string raw)
+        {
+            switch ((raw ?? "").Trim().ToLowerInvariant())
+            {
+                case "ranked": return MatchQueueType.Ranked;
+                case "public_3p": return MatchQueueType.Public3P;
+                case "public_4p_2v2": return MatchQueueType.Public4PTeams2v2;
+                case "public_4p_ffa": return MatchQueueType.Public4PFreeForAll;
+                default: return MatchQueueType.Casual;
+            }
+        }
+
+        public static string ToDisplayName(MatchQueueType queue)
+        {
+            switch (queue)
+            {
+                case MatchQueueType.Ranked: return "Ranked 1v1";
+                case MatchQueueType.Public3P: return "Public 3P FFA";
+                case MatchQueueType.Public4PTeams2v2: return "Public 4P 2v2";
+                case MatchQueueType.Public4PFreeForAll: return "Public 4P FFA";
+                default: return "Public 1v1";
+            }
+        }
+
+        public static MatchFormat GetFormat(MatchQueueType queue)
+        {
+            switch (queue)
+            {
+                case MatchQueueType.Public3P: return MatchFormat.FreeForAll3P;
+                case MatchQueueType.Public4PTeams2v2: return MatchFormat.Teams2v2;
+                case MatchQueueType.Public4PFreeForAll: return MatchFormat.FreeForAll4P;
+                default: return MatchFormat.Duel1v1;
+            }
+        }
+
+        public static int GetPlayerCount(MatchQueueType queue)
+        {
+            switch (queue)
+            {
+                case MatchQueueType.Public3P: return 3;
+                case MatchQueueType.Public4PTeams2v2:
+                case MatchQueueType.Public4PFreeForAll: return 4;
+                default: return 2;
+            }
+        }
+
+        public static bool IsRanked(MatchQueueType queue) => queue == MatchQueueType.Ranked;
+
+        public static string FormatToWireName(MatchFormat format)
+        {
+            switch (format)
+            {
+                case MatchFormat.FreeForAll3P: return "ffa3p";
+                case MatchFormat.Teams2v2: return "teams2v2";
+                case MatchFormat.FreeForAll4P: return "ffa4p";
+                default: return "duel1v1";
+            }
+        }
+
+        public static MatchFormat ParseFormatWireName(string raw)
+        {
+            switch ((raw ?? "").Trim().ToLowerInvariant())
+            {
+                case "ffa3p":
+                case "3p":
+                case "freeforall3p": return MatchFormat.FreeForAll3P;
+                case "teams2v2":
+                case "4p_2v2":
+                case "2v2": return MatchFormat.Teams2v2;
+                case "ffa4p":
+                case "4p":
+                case "freeforall4p": return MatchFormat.FreeForAll4P;
+                default: return MatchFormat.Duel1v1;
+            }
+        }
+
+        public static MatchConfig CreateMatchConfigForFormat(MatchFormat format, Faction localFaction, bool allHumanSeats = true)
+        {
+            bool fillAi = !allHumanSeats;
+            switch (format)
+            {
+                case MatchFormat.FreeForAll3P:
+                    return MatchConfig.Create3PFreeForAll(localFaction, fillAi);
+                case MatchFormat.Teams2v2:
+                    return MatchConfig.Create4PTeams2v2(localFaction, fillAi);
+                case MatchFormat.FreeForAll4P:
+                    return MatchConfig.Create4PFreeForAll(localFaction, fillAi);
+                default:
+                    return MatchConfig.Create1v1(localFaction, fillAi);
+            }
+        }
     }
 
     public struct EloMatchDelta
@@ -103,18 +213,44 @@ namespace SunnySettlers.Core
         public int Port = 7777;
         public string MatchId = "";
         public MatchQueueType Queue = MatchQueueType.Casual;
+        public MatchFormat Format = MatchFormat.Duel1v1;
+        public int PlayerCount = 2;
         public int Seed;
         public string BlueToken = "";
         public string RedToken = "";
+        public string GoldToken = "";
+        public string PurpleToken = "";
         public string BlueName = "Blue";
         public string RedName = "Red";
+        public string GoldName = "Gold";
+        public string PurpleName = "Purple";
         public int BlueElo = MatchmakingRatingUtility.StartingElo;
         public int RedElo = MatchmakingRatingUtility.StartingElo;
+        public int GoldElo = MatchmakingRatingUtility.StartingElo;
+        public int PurpleElo = MatchmakingRatingUtility.StartingElo;
         public string CoordinatorUrl = "";
         public string ServerSecret = "";
         public float NoShowTimeoutSeconds = 45f;
         public int TargetTickRate = 30;
         public string ServerVersion = "";
+
+        public bool HasAnyToken =>
+            !string.IsNullOrEmpty(BlueToken) ||
+            !string.IsNullOrEmpty(RedToken) ||
+            !string.IsNullOrEmpty(GoldToken) ||
+            !string.IsNullOrEmpty(PurpleToken);
+
+        public string GetToken(Faction faction)
+        {
+            switch (faction)
+            {
+                case Faction.Blue: return BlueToken;
+                case Faction.Red: return RedToken;
+                case Faction.Gold: return GoldToken;
+                case Faction.Purple: return PurpleToken;
+                default: return "";
+            }
+        }
     }
 
     /// <summary>
@@ -184,9 +320,21 @@ namespace SunnySettlers.Core
 
             if (TryGetCliArgValue(args, "-queue", out string queueStr))
             {
-                cfg.Queue = string.Equals(queueStr.Trim(), "ranked", StringComparison.OrdinalIgnoreCase)
-                    ? MatchQueueType.Ranked
-                    : MatchQueueType.Casual;
+                cfg.Queue = MatchQueueUtility.ParseWireName(queueStr);
+            }
+            cfg.Format = MatchQueueUtility.GetFormat(cfg.Queue);
+            cfg.PlayerCount = MatchQueueUtility.GetPlayerCount(cfg.Queue);
+
+            if (TryGetCliArgValue(args, "-format", out string formatStr))
+            {
+                cfg.Format = MatchQueueUtility.ParseFormatWireName(formatStr);
+                cfg.PlayerCount = cfg.Format == MatchFormat.Duel1v1 ? 2 : (cfg.Format == MatchFormat.FreeForAll3P ? 3 : 4);
+            }
+
+            if (TryGetCliArgValue(args, "-player-count", out string pcStr) &&
+                int.TryParse(pcStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pc))
+            {
+                cfg.PlayerCount = Math.Max(2, Math.Min(4, pc));
             }
 
             if (TryGetCliArgValue(args, "-seed", out string seedStr) &&
@@ -198,6 +346,8 @@ namespace SunnySettlers.Core
 
             if (TryGetCliArgValue(args, "-blue-token", out string blueTok)) cfg.BlueToken = blueTok.Trim();
             if (TryGetCliArgValue(args, "-red-token", out string redTok)) cfg.RedToken = redTok.Trim();
+            if (TryGetCliArgValue(args, "-gold-token", out string goldTok)) cfg.GoldToken = goldTok.Trim();
+            if (TryGetCliArgValue(args, "-purple-token", out string purpleTok)) cfg.PurpleToken = purpleTok.Trim();
             if (TryGetCliArgValue(args, "-blue-name", out string blueName) && !string.IsNullOrWhiteSpace(blueName))
             {
                 cfg.BlueName = MatchmakingRatingUtility.SanitizeDisplayName(blueName);
@@ -205,6 +355,14 @@ namespace SunnySettlers.Core
             if (TryGetCliArgValue(args, "-red-name", out string redName) && !string.IsNullOrWhiteSpace(redName))
             {
                 cfg.RedName = MatchmakingRatingUtility.SanitizeDisplayName(redName);
+            }
+            if (TryGetCliArgValue(args, "-gold-name", out string goldName) && !string.IsNullOrWhiteSpace(goldName))
+            {
+                cfg.GoldName = MatchmakingRatingUtility.SanitizeDisplayName(goldName);
+            }
+            if (TryGetCliArgValue(args, "-purple-name", out string purpleName) && !string.IsNullOrWhiteSpace(purpleName))
+            {
+                cfg.PurpleName = MatchmakingRatingUtility.SanitizeDisplayName(purpleName);
             }
 
             if (TryGetCliArgValue(args, "-blue-elo", out string blueEloStr) &&
@@ -217,6 +375,18 @@ namespace SunnySettlers.Core
                 int.TryParse(redEloStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int redElo))
             {
                 cfg.RedElo = Math.Max(MatchmakingRatingUtility.MinElo, redElo);
+            }
+
+            if (TryGetCliArgValue(args, "-gold-elo", out string goldEloStr) &&
+                int.TryParse(goldEloStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int goldElo))
+            {
+                cfg.GoldElo = Math.Max(MatchmakingRatingUtility.MinElo, goldElo);
+            }
+
+            if (TryGetCliArgValue(args, "-purple-elo", out string purpleEloStr) &&
+                int.TryParse(purpleEloStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int purpleElo))
+            {
+                cfg.PurpleElo = Math.Max(MatchmakingRatingUtility.MinElo, purpleElo);
             }
 
             if (TryGetCliArgValue(args, "-coordinator-url", out string coordUrl))

@@ -18,78 +18,151 @@ namespace SunnySettlers.World
         public event Action<Faction, Vector2Int> OnZoneRevealed;
 
         public Faction ViewerFaction { get; private set; } = Faction.Blue;
+        public MatchConfig MatchConfig => _matchConfig;
+        public int TotalZoneCount => _world != null && _world.Topology != null ? _world.Topology.TotalZones : GameConfig.TotalZones;
 
-        private readonly bool[,] _blueExplored = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly bool[,] _redExplored = new bool[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly GameObject[,] _fogTiles = new GameObject[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly Vector3[,] _fogTileRestPos = new Vector3[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly Coroutine[,] _dissipateCoroutines = new Coroutine[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly bool[,,] _explored = new bool[FactionUtility.MaxPlayableFactions, GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private MatchConfig _matchConfig = MatchConfig.Create1v1();
+        private readonly GameObject[,] _fogTiles = new GameObject[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private readonly Vector3[,] _fogTileRestPos = new Vector3[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private readonly Coroutine[,] _dissipateCoroutines = new Coroutine[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
 
         private DioramaWorldBuilder _world;
         private TerritorySystem _territory;
         private Transform _fogVisualRoot;
         private Mesh _sharedCloudMesh;
-        private readonly Mesh[,] _zoneCloudMeshes = new Mesh[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
+        private readonly Mesh[,] _zoneCloudMeshes = new Mesh[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private static readonly Vector2Int[] FallbackCoords5x5 = BuildFallbackCoords5x5();
 
-        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, Faction viewerFaction = Faction.Blue)
+        private static Vector2Int[] BuildFallbackCoords5x5()
+        {
+            var arr = new Vector2Int[GameConfig.TotalZones];
+            int idx = 0;
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    arr[idx++] = new Vector2Int(x, z);
+                }
+            }
+            return arr;
+        }
+
+        private IReadOnlyList<Vector2Int> GetAllZoneCoords() =>
+            _world != null && _world.Topology != null ? _world.Topology.AllZoneCoords : FallbackCoords5x5;
+
+        private bool IsValidZone(Vector2Int zone)
+        {
+            if (_world != null && _world.Topology != null) return _world.Topology.IsValidCoord(zone);
+            return zone.x >= 0 && zone.y >= 0 && zone.x < GameConfig.ZoneGridCount && zone.y < GameConfig.ZoneGridCount;
+        }
+
+        public void SetMatchConfig(MatchConfig matchConfig)
+        {
+            _matchConfig = matchConfig != null ? matchConfig.Clone() : MatchConfig.Create1v1();
+        }
+
+        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, Faction viewerFaction = Faction.Blue, MatchConfig matchConfig = null)
         {
             _world = world;
             _territory = territory;
             ViewerFaction = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
+            _matchConfig = matchConfig != null ? matchConfig.Clone() : MatchConfig.Create1v1();
 
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            for (int f = 0; f < FactionUtility.MaxPlayableFactions; f++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                for (int x = 0; x < GameConfig.MaxZoneGridCount; x++)
                 {
-                    _blueExplored[x, z] = false;
-                    _redExplored[x, z] = false;
+                    for (int z = 0; z < GameConfig.MaxZoneGridCount; z++)
+                    {
+                        _explored[f, x, z] = false;
+                    }
                 }
             }
 
-            Vector2Int blueHome = WorldToZone(_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
-            Vector2Int redHome = WorldToZone(_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos);
-            _blueExplored[blueHome.x, blueHome.y] = true;
-            _redExplored[redHome.x, redHome.y] = true;
+            var active = new List<Faction>(4);
+            _matchConfig.GetActiveFactions(active);
+            for (int i = 0; i < active.Count; i++)
+            {
+                Faction f = active[i];
+                Vector2Int home = _world != null && _world.Topology != null
+                    ? _world.Topology.GetHomeZoneCoord(f)
+                    : WorldToZone(GetFactionTownHallPos(f));
+                MarkExploredWithAllies(f, home);
+            }
 
-            Vector2Int viewerHome = ViewerFaction == Faction.Red ? redHome : blueHome;
+            Vector2Int viewerHome = _world != null && _world.Topology != null
+                ? _world.Topology.GetHomeZoneCoord(ViewerFaction)
+                : WorldToZone(GetFactionTownHallPos(ViewerFaction));
             BuildFogBlanketVisuals(viewerHome);
         }
 
-        public uint PackExploredBitmask(Faction faction)
+        private Vector3 GetFactionTownHallPos(Faction faction)
         {
-            uint mask = 0u;
-            int bit = 0;
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            if (_world != null)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                Vector3 pos = _world.GetTownHallPos(faction);
+                if (pos != Vector3.zero) return pos;
+            }
+            return GameConfig.GetDefaultTownHallPos(faction);
+        }
+
+        private void MarkExploredWithAllies(Faction faction, Vector2Int zone)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx >= 0) _explored[idx, zone.x, zone.y] = true;
+            if (_matchConfig == null) return;
+
+            for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+            {
+                Faction other = FactionUtility.FromIndex(i);
+                if (other != faction && _matchConfig.AreAllies(faction, other))
                 {
-                    if (IsZoneExplored(faction, new Vector2Int(x, z)))
-                    {
-                        mask |= (1u << bit);
-                    }
-                    bit++;
+                    _explored[i, zone.x, zone.y] = true;
+                }
+            }
+        }
+
+        public uint PackExploredBitmask(Faction faction) => (uint)PackExploredBitmask64(faction);
+
+        public ulong PackExploredBitmask64(Faction faction)
+        {
+            ulong mask = 0UL;
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            int count = Mathf.Min(coords.Count, 64);
+            for (int bit = 0; bit < count; bit++)
+            {
+                if (IsZoneExplored(faction, coords[bit]))
+                {
+                    mask |= (1UL << bit);
                 }
             }
             return mask;
         }
 
-        public void ApplyExploredBitmask(Faction faction, uint mask)
+        public void ApplyExploredBitmask(Faction faction, ulong mask)
         {
-            int bit = 0;
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            int count = Mathf.Min(coords.Count, 64);
+            for (int bit = 0; bit < count; bit++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                if ((mask & (1UL << bit)) != 0UL)
                 {
-                    if ((mask & (1u << bit)) != 0u)
+                    Vector2Int zone = coords[bit];
+                    if (!IsZoneExplored(faction, zone))
                     {
-                        Vector2Int zone = new Vector2Int(x, z);
-                        if (!IsZoneExplored(faction, zone))
-                        {
-                            RevealZone(faction, zone);
-                        }
+                        RevealZone(faction, zone);
                     }
-                    bit++;
                 }
+            }
+        }
+
+        public void RevealAllZones(Faction faction)
+        {
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
+            {
+                RevealZone(faction, coords[i]);
             }
         }
 
@@ -98,9 +171,9 @@ namespace SunnySettlers.World
             Faction resolved = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
             ViewerFaction = resolved;
 
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            for (int x = 0; x < GameConfig.MaxZoneGridCount; x++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                for (int z = 0; z < GameConfig.MaxZoneGridCount; z++)
                 {
                     if (_dissipateCoroutines[x, z] != null)
                     {
@@ -136,9 +209,9 @@ namespace SunnySettlers.World
                 _sharedCloudMesh = null;
             }
 
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            for (int x = 0; x < GameConfig.MaxZoneGridCount; x++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                for (int z = 0; z < GameConfig.MaxZoneGridCount; z++)
                 {
                     if (_zoneCloudMeshes[x, z] != null)
                     {
@@ -152,13 +225,13 @@ namespace SunnySettlers.World
 
         public bool IsZoneExplored(Faction faction, Vector2Int zone)
         {
-            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
+            if (!IsValidZone(zone))
             {
                 return false;
             }
-            if (faction == Faction.Blue) return _blueExplored[zone.x, zone.y];
-            if (faction == Faction.Red) return _redExplored[zone.x, zone.y];
-            return true;
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0) return true;
+            return _explored[idx, zone.x, zone.y];
         }
 
         public bool IsPositionExplored(Faction faction, Vector3 worldPos)
@@ -175,29 +248,49 @@ namespace SunnySettlers.World
 
         public int GetExploredCount(Faction faction)
         {
-            bool[,] grid = faction == Faction.Red ? _redExplored : _blueExplored;
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0) return TotalZoneCount;
             int count = 0;
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
-                {
-                    if (grid[x, z]) count++;
-                }
+                Vector2Int c = coords[i];
+                if (_explored[idx, c.x, c.y]) count++;
             }
             return count;
         }
 
         public bool RevealZone(Faction faction, Vector2Int zone)
         {
-            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
+            if (!IsValidZone(zone))
             {
                 return false;
             }
 
-            bool[,] grid = faction == Faction.Red ? _redExplored : _blueExplored;
-            if (grid[zone.x, zone.y]) return false;
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0) return false;
 
-            grid[zone.x, zone.y] = true;
+            bool anyNew = RevealZoneSingle(faction, idx, zone);
+            if (_matchConfig != null)
+            {
+                for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+                {
+                    if (i == idx) continue;
+                    Faction other = FactionUtility.FromIndex(i);
+                    if (_matchConfig.AreAllies(faction, other))
+                    {
+                        RevealZoneSingle(other, i, zone);
+                    }
+                }
+            }
+            return anyNew;
+        }
+
+        private bool RevealZoneSingle(Faction faction, int factionIdx, Vector2Int zone)
+        {
+            if (_explored[factionIdx, zone.x, zone.y]) return false;
+
+            _explored[factionIdx, zone.x, zone.y] = true;
 
             if (faction == ViewerFaction)
             {
@@ -234,71 +327,99 @@ namespace SunnySettlers.World
             float bestScore = float.MaxValue;
             bool found = false;
 
-            Vector3 heartlandPos = faction == Faction.Red ? GameConfig.RedTownHallPos : GameConfig.BlueTownHallPos;
+            Vector3 heartlandPos = GetFactionTownHallPos(faction);
             int[] dx = { -1, 1, 0, 0 };
             int[] dz = { 0, 0, -1, 1 };
 
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                Vector2Int cand = coords[i];
+                if (IsZoneExplored(faction, cand)) continue;
+                if (_world != null && !_world.AreBridgesOpen && !_world.ZoneHasDryLandOnFactionSide(cand, faction)) continue;
+
+                // Pick the closest explored neighbor (Voronoi adjacency) with a reachable border vantage
+                Vector2Int bestNeighbor = default;
+                float bestNeighborDist = float.MaxValue;
+                float bestNeighborRank = float.MaxValue;
+                bool bestHasReachableEdge = true;
+                bool hasExploredNeighbor = false;
+
+                if (_world != null && _world.Topology != null)
                 {
-                    var cand = new Vector2Int(x, z);
-                    if (IsZoneExplored(faction, cand)) continue;
-                    if (_world != null && !_world.AreBridgesOpen && !_world.ZoneHasDryLandOnFactionSide(cand, faction)) continue;
-
-                    // Pick the closest explored neighbor (Voronoi adjacency) as the departure vantage zone
-                    Vector2Int bestNeighbor = default;
-                    float bestNeighborDist = float.MaxValue;
-                    bool hasExploredNeighbor = false;
-
-                    if (_world != null && _world.Topology != null)
+                    IReadOnlyList<Vector2Int> neighbors = _world.Topology.GetNeighbors(cand);
+                    for (int k = 0; k < neighbors.Count; k++)
                     {
-                        IReadOnlyList<Vector2Int> neighbors = _world.Topology.GetNeighbors(cand);
-                        for (int k = 0; k < neighbors.Count; k++)
+                        Vector2Int nb = neighbors[k];
+                        if (!IsZoneExplored(faction, nb)) continue;
+                        if (_world != null && !_world.AreBridgesOpen && !_world.ZoneHasDryLandOnFactionSide(nb, faction)) continue;
+                        float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
+                        bool reachableEdge = HasReachableBorderVantage(nb, cand, faction);
+                        float rank = d + (reachableEdge ? 0f : 1000f);
+                        if (rank < bestNeighborRank)
                         {
-                            Vector2Int nb = neighbors[k];
-                            if (!IsZoneExplored(faction, nb)) continue;
-                            if (_world != null && !_world.AreBridgesOpen && !_world.ZoneHasDryLandOnFactionSide(nb, faction)) continue;
-                            float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
-                            if (d < bestNeighborDist)
-                            {
-                                bestNeighborDist = d;
-                                bestNeighbor = nb;
-                                hasExploredNeighbor = true;
-                            }
+                            bestNeighborRank = rank;
+                            bestNeighborDist = d;
+                            bestNeighbor = nb;
+                            bestHasReachableEdge = reachableEdge;
+                            hasExploredNeighbor = true;
                         }
                     }
-                    else
+                }
+                else
+                {
+                    for (int k = 0; k < 4; k++)
                     {
-                        for (int k = 0; k < 4; k++)
+                        var nb = new Vector2Int(cand.x + dx[k], cand.y + dz[k]);
+                        if (!IsZoneExplored(faction, nb)) continue;
+                        float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
+                        if (d < bestNeighborDist)
                         {
-                            var nb = new Vector2Int(x + dx[k], z + dz[k]);
-                            if (!IsZoneExplored(faction, nb)) continue;
-                            float d = Vector3.Distance(GetZoneCenter(nb), fromPos);
-                            if (d < bestNeighborDist)
-                            {
-                                bestNeighborDist = d;
-                                bestNeighbor = nb;
-                                hasExploredNeighbor = true;
-                            }
+                            bestNeighborDist = d;
+                            bestNeighbor = nb;
+                            hasExploredNeighbor = true;
                         }
                     }
+                }
 
-                    if (!hasExploredNeighbor) continue;
+                if (!hasExploredNeighbor) continue;
 
-                    Vector3 candCenter = GetZoneCenter(cand);
-                    float score = Vector3.Distance(candCenter, heartlandPos) * 0.65f + bestNeighborDist * 0.35f;
-                    if (score < bestScore)
-                    {
-                        bestScore = score;
-                        targetZone = cand;
-                        fromExploredZone = bestNeighbor;
-                        found = true;
-                    }
+                Vector3 candCenter = GetZoneCenter(cand);
+                float score = Vector3.Distance(candCenter, heartlandPos) * 0.65f + bestNeighborDist * 0.35f + (bestHasReachableEdge ? 0f : 1000f);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    targetZone = cand;
+                    fromExploredZone = bestNeighbor;
+                    found = true;
                 }
             }
 
             return found;
+        }
+
+        private bool HasReachableBorderVantage(Vector2Int nb, Vector2Int cand, Faction faction)
+        {
+            if (_world == null || _world.Topology == null) return true;
+            if (!_world.Topology.TryGetSharedEdge(nb, cand, out _, out Vector3 inwardDir, out Vector3 edgeA, out Vector3 edgeB))
+                return true;
+
+            float[] ts = { 0.5f, 0.25f, 0.75f, 0.1f, 0.9f };
+            float[] dists = { 2.2f, 3.5f };
+            for (int di = 0; di < dists.Length; di++)
+            {
+                float d = dists[di];
+                for (int ti = 0; ti < ts.Length; ti++)
+                {
+                    Vector3 pt = ClampInsideZone(Vector3.Lerp(edgeA, edgeB, ts[ti]) + inwardDir * d, nb, 1.15f);
+                    pt = _world.ClampInsidePlayableIsland(pt, 1.85f);
+                    if (Mathf.Abs(_world.GetRiverSignedDistance(pt)) < 2.95f) continue;
+                    if (!_world.AreBridgesOpen && !_world.IsOnFactionHomeSide(faction, pt)) continue;
+                    if (IsBlockedByHardCliff(pt, 0.55f)) continue;
+                    if (_world.Topology.GetDistanceToZoneBorder(cand, pt) <= 7.5f) return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -455,9 +576,9 @@ namespace SunnySettlers.World
 
         private void BuildFogBlanketVisuals(Vector2Int viewerHome)
         {
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            for (int x = 0; x < GameConfig.MaxZoneGridCount; x++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                for (int z = 0; z < GameConfig.MaxZoneGridCount; z++)
                 {
                     if (_dissipateCoroutines[x, z] != null)
                     {
@@ -470,6 +591,7 @@ namespace SunnySettlers.World
                         else DestroyImmediate(_zoneCloudMeshes[x, z]);
                         _zoneCloudMeshes[x, z] = null;
                     }
+                    _fogTiles[x, z] = null;
                 }
             }
             if (_fogVisualRoot != null)
@@ -496,47 +618,47 @@ namespace SunnySettlers.World
                 _sharedCloudMesh = CreateFogCloudTileMesh(GameConfig.ZoneSize, 2.0f, 3.8f, 1.45f);
             }
 
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                Vector2Int coord = coords[i];
+                int x = coord.x;
+                int z = coord.y;
+                var go = new GameObject($"FogTile_{x}_{z}");
+                go.transform.SetParent(_fogVisualRoot, false);
+
+                var mf = go.AddComponent<MeshFilter>();
+                if (hasTopology)
                 {
-                    Vector2Int coord = new Vector2Int(x, z);
-                    var go = new GameObject($"FogTile_{x}_{z}");
-                    go.transform.SetParent(_fogVisualRoot, false);
+                    Vector2 centroid = _world.Topology.GetZoneCentroidXZ(coord);
+                    Mesh polyMesh = CreatePolygonFogTileMesh(
+                        _world.Topology.GetZonePolygon(coord),
+                        centroid,
+                        _world.SampleHeight,
+                        x * 7 + z * 13);
+                    _zoneCloudMeshes[x, z] = polyMesh;
+                    mf.sharedMesh = polyMesh;
+                    go.transform.localPosition = new Vector3(centroid.x, 0f, centroid.y);
+                    go.transform.localRotation = Quaternion.identity;
+                }
+                else
+                {
+                    Vector3 center = GetZoneCenter(coord);
+                    go.transform.localPosition = center;
+                    go.transform.localRotation = Quaternion.Euler(0f, ((x * 3 + z * 5) % 4) * 90f, 0f);
+                    mf.sharedMesh = _sharedCloudMesh;
+                }
 
-                    var mf = go.AddComponent<MeshFilter>();
-                    if (hasTopology)
-                    {
-                        Vector2 centroid = _world.Topology.GetZoneCentroidXZ(coord);
-                        Mesh polyMesh = CreatePolygonFogTileMesh(
-                            _world.Topology.GetZonePolygon(coord),
-                            centroid,
-                            _world.SampleHeight,
-                            x * 7 + z * 13);
-                        _zoneCloudMeshes[x, z] = polyMesh;
-                        mf.sharedMesh = polyMesh;
-                        go.transform.localPosition = new Vector3(centroid.x, 0f, centroid.y);
-                        go.transform.localRotation = Quaternion.identity;
-                    }
-                    else
-                    {
-                        Vector3 center = GetZoneCenter(coord);
-                        go.transform.localPosition = center;
-                        go.transform.localRotation = Quaternion.Euler(0f, ((x * 3 + z * 5) % 4) * 90f, 0f);
-                        mf.sharedMesh = _sharedCloudMesh;
-                    }
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = fogMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
 
-                    var mr = go.AddComponent<MeshRenderer>();
-                    mr.sharedMaterial = fogMat;
-                    mr.shadowCastingMode = ShadowCastingMode.Off;
-                    mr.receiveShadows = false;
-
-                    _fogTiles[x, z] = go;
-                    _fogTileRestPos[x, z] = go.transform.localPosition;
-                    if (x == viewerHome.x && z == viewerHome.y)
-                    {
-                        go.SetActive(false);
-                    }
+                _fogTiles[x, z] = go;
+                _fogTileRestPos[x, z] = go.transform.localPosition;
+                if (IsZoneExplored(ViewerFaction, coord) || (x == viewerHome.x && z == viewerHome.y))
+                {
+                    go.SetActive(false);
                 }
             }
         }

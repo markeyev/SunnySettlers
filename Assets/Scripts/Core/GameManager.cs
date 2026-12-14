@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using SunnySettlers.Audio;
+using SunnySettlers.CameraRig;
 using SunnySettlers.Gameplay;
 using SunnySettlers.Platform;
 using SunnySettlers.UI;
@@ -23,7 +24,9 @@ namespace SunnySettlers.Core
 
         public GameState State { get; private set; } = GameState.Title;
         public MatchMode CurrentMatchMode { get; private set; } = MatchMode.SinglePlayerVsAI;
+        public MatchConfig CurrentMatchConfig { get; private set; } = MatchConfig.Create1v1();
         public Faction LocalFaction { get; private set; } = Faction.Blue;
+        public bool IsLocalEliminatedSpectating { get; private set; }
         public bool IsDedicatedServer => CurrentMatchMode == MatchMode.DedicatedServer;
         public bool IsRankedMatch { get; private set; }
         public bool IsLocalLiveMenuOpen { get; private set; }
@@ -69,10 +72,19 @@ namespace SunnySettlers.Core
 
         public void ConfigureMatch(MatchMode mode, Faction localFaction, bool isRanked = false)
         {
+            MatchConfig cfg = CurrentMatchConfig != null ? CurrentMatchConfig.Clone() : MatchConfig.Create1v1(localFaction);
+            cfg.LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            ConfigureMatch(mode, cfg, isRanked);
+        }
+
+        public void ConfigureMatch(MatchMode mode, MatchConfig config, bool isRanked = false)
+        {
             CurrentMatchMode = mode;
-            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            CurrentMatchConfig = config != null ? config.Clone() : MatchConfig.Create1v1();
+            LocalFaction = CurrentMatchConfig.LocalFaction == Faction.None ? Faction.Blue : CurrentMatchConfig.LocalFaction;
             IsRankedMatch = isRanked && (mode == MatchMode.OnlinePvPClient || mode == MatchMode.DedicatedServer);
             IsLocalLiveMenuOpen = false;
+            IsLocalEliminatedSpectating = false;
             if (IsOnlinePvP)
             {
                 SpeedMultiplier = 1f;
@@ -81,6 +93,18 @@ namespace SunnySettlers.Core
                     Time.timeScale = 1f;
                 }
             }
+        }
+
+        public void SetLocalEliminatedSpectating(bool spectating = true)
+        {
+            IsLocalEliminatedSpectating = spectating;
+        }
+
+        public void NotifyMatchWinningTeam(int winningTeamId)
+        {
+            int localTeam = CurrentMatchConfig != null ? CurrentMatchConfig.GetTeamId(LocalFaction) : -1;
+            bool playerWon = localTeam >= 0 && localTeam == winningTeamId;
+            TriggerMatchEnd(playerWon);
         }
 
         public void SetMatchElapsedFromNetwork(float elapsed)
@@ -108,6 +132,24 @@ namespace SunnySettlers.Core
             State = GameState.Playing;
             IsLocalLiveMenuOpen = false;
             if (IsDedicatedServer) return;
+
+            var director = SettlementDirector.Instance;
+            if (CurrentMatchMode == MatchMode.SinglePlayerVsAI && director != null && CurrentMatchConfig != null)
+            {
+                bool needsRebuild = director.MatchConfig == null
+                    || director.MatchConfig.PlayerCount != CurrentMatchConfig.PlayerCount
+                    || director.MatchConfig.Format != CurrentMatchConfig.Format
+                    || director.LocalFaction != LocalFaction;
+                if (needsRebuild)
+                {
+                    int seed = director.World != null && director.World.CurrentSeed != 0
+                        ? director.World.CurrentSeed
+                        : UnityEngine.Random.Range(1000, 999999);
+                    director.ResetForSeed(seed, LocalFaction, authoritativeSim: true, matchConfig: CurrentMatchConfig);
+                    FindAnyObjectByType<DioramaCameraController>()?.FocusOnFactionHome(LocalFaction);
+                }
+            }
+
             ToyAudioManager.Instance?.SetPausedDuck(false);
             DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.SyncState(GameState.Playing);
@@ -175,11 +217,11 @@ namespace SunnySettlers.Core
             {
                 Platform?.UnlockAchievement("FIRST_CONQUEST");
                 ToyAudioManager.Instance?.PlayVictoryFanfare();
-                Faction enemy = FactionUtility.GetEnemy(LocalFaction);
                 var world = SettlementDirector.Instance != null ? SettlementDirector.Instance.World : null;
-                Vector3 confettiPos = enemy == Faction.Blue
-                    ? (world != null ? world.BlueTownHallPos : GameConfig.BlueTownHallPos)
-                    : (world != null ? world.RedTownHallPos : GameConfig.RedTownHallPos);
+                Vector3 confettiPos = world != null
+                    ? world.GetTownHallPos(LocalFaction)
+                    : GameConfig.GetDefaultTownHallPos(LocalFaction);
+                if (confettiPos == Vector3.zero) confettiPos = GameConfig.GetDefaultTownHallPos(LocalFaction);
                 FloatingFeedback.SpawnVictoryConfetti(confettiPos);
             }
             else

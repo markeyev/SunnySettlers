@@ -24,6 +24,7 @@ namespace SunnySettlers.Networking
         public string PendingJoinToken { get; private set; } = "";
         public string ActiveMatchId { get; private set; } = "";
         public bool ActiveMatchIsRanked { get; set; }
+        public MatchConfig PendingMatchConfig { get; private set; } = MatchConfig.Create1v1();
         public RankedResultSummary? LastRankedResult { get; set; }
         public bool IsBusy { get; private set; }
         public bool IsInSession => _activeSession != null || (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening);
@@ -74,9 +75,9 @@ namespace SunnySettlers.Networking
             }
         }
 
-        public async void StartHostRelayFromUI()
+        public async void StartHostRelayFromUI(MatchConfig matchConfig = null)
         {
-            await HostRelayMatchAsync();
+            await HostRelayMatchAsync(matchConfig);
         }
 
         public async void StartJoinRelayFromUI(string joinCode)
@@ -84,12 +85,15 @@ namespace SunnySettlers.Networking
             await JoinRelayMatchAsync(joinCode);
         }
 
-        public async Task<string> HostRelayMatchAsync()
+        public async Task<string> HostRelayMatchAsync(MatchConfig matchConfig = null)
         {
             if (IsBusy) return "";
             IsBusy = true;
             _intentionalLeave = false;
             CurrentJoinCode = "";
+            PendingMatchConfig = matchConfig != null
+                ? matchConfig.Clone()
+                : MatchQueueUtility.CreateMatchConfigForFormat(MatchFormat.Duel1v1, Faction.Blue, allHumanSeats: true);
 
             try
             {
@@ -99,7 +103,7 @@ namespace SunnySettlers.Networking
                 OnLobbyStatusChanged?.Invoke("Creating Relay room...");
                 var options = new SessionOptions
                 {
-                    MaxPlayers = PvPConfig.MaxPlayers
+                    MaxPlayers = Mathf.Clamp(PendingMatchConfig.PlayerCount, 2, PvPConfig.MaxPlayers)
                 }.WithRelayNetwork();
 
                 IHostSession hostSession = await MultiplayerService.Instance.CreateSessionAsync(options);
@@ -110,7 +114,10 @@ namespace SunnySettlers.Networking
                 SpawnNetworkControllerIfHost();
 
                 OnJoinCodeReady?.Invoke(CurrentJoinCode);
-                OnLobbyStatusChanged?.Invoke($"Room Ready! Code: {CurrentJoinCode} — Waiting for Red opponent...");
+                string waitLabel = PendingMatchConfig.PlayerCount > 2
+                    ? $"Waiting for players ({PendingMatchConfig.PlayerCount}P {PendingMatchConfig.Format})..."
+                    : "Waiting for Red opponent...";
+                OnLobbyStatusChanged?.Invoke($"Room Ready! Code: {CurrentJoinCode} — {waitLabel}");
                 return CurrentJoinCode;
             }
             catch (Exception ex)
@@ -166,7 +173,7 @@ namespace SunnySettlers.Networking
             }
         }
 
-        public bool HostDirectMatch(string listenAddress = "127.0.0.1", ushort port = 7777)
+        public bool HostDirectMatch(string listenAddress = "127.0.0.1", ushort port = 7777, MatchConfig matchConfig = null)
         {
             NetworkManager nm = NetworkManager.Singleton;
             if (nm == null)
@@ -186,6 +193,9 @@ namespace SunnySettlers.Networking
             PendingJoinToken = "";
             ActiveMatchId = "";
             ActiveMatchIsRanked = false;
+            PendingMatchConfig = matchConfig != null
+                ? matchConfig.Clone()
+                : MatchQueueUtility.CreateMatchConfigForFormat(MatchFormat.Duel1v1, Faction.Blue, allHumanSeats: true);
             LastRankedResult = null;
             if (!nm.StartHost())
             {
@@ -197,6 +207,12 @@ namespace SunnySettlers.Networking
             SpawnNetworkControllerIfHost();
             OnLobbyStatusChanged?.Invoke($"Direct Host listening on {listenAddress}:{port}");
             return true;
+        }
+
+        public bool StartPrivateMatchNowWithAI()
+        {
+            if (_spawnedController == null || !_spawnedController.IsSpawned) return false;
+            return _spawnedController.StartPrivateMatchWithAIFill();
         }
 
         public bool StartDedicatedServer(DedicatedServerLaunchConfig config)
@@ -281,9 +297,16 @@ namespace SunnySettlers.Networking
             GameObject go = Instantiate(pvpControllerPrefab);
             var netObj = go.GetComponent<NetworkObject>();
             _spawnedController = go.GetComponent<PvPNetworkController>();
-            if (_spawnedController != null && dedicatedConfig != null)
+            if (_spawnedController != null)
             {
-                _spawnedController.ConfigureDedicatedServer(dedicatedConfig);
+                if (dedicatedConfig != null)
+                {
+                    _spawnedController.ConfigureDedicatedServer(dedicatedConfig);
+                }
+                else
+                {
+                    _spawnedController.ConfigureMatchFormat(PendingMatchConfig);
+                }
             }
             if (netObj != null && !netObj.IsSpawned)
             {

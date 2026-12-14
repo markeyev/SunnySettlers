@@ -334,3 +334,134 @@ test('Coordinator enforces minClientVersion (426), sanitizes display names, expo
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Public 3P FFA, 4P 2v2 Teams, and 4P FFA queues match N players with unique tokens and settle winners accurately', async () => {
+  const { dir, file } = makeTempDataPath();
+  const coord = createCoordinatorServer({
+    port: 0,
+    dataPath: file,
+    publicHost: '127.0.0.1',
+    udpPortStart: 7850,
+    maxConcurrentMatches: 4,
+    rateLimitPerMinute: 100,
+    mockServerMode: true
+  });
+
+  const addr = await coord.listen(0, '127.0.0.1');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Public 3P FFA waits at 1/3 and 2/3, matches at 3/3 with Blue/Red/Gold
+    const join = (playerId, displayName, queue) =>
+      fetch(`${baseUrl}/api/queue/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId, displayName, queue })
+      }).then((r) => r.json());
+
+    const status = (ticketId) => fetch(`${baseUrl}/api/queue/status/${ticketId}`).then((r) => r.json());
+
+    const t3a = await join('p3_a', 'ThreeA', 'public_3p');
+    const t3b = await join('p3_b', 'ThreeB', 'public_3p');
+    const s3aWait = await status(t3a.ticketId);
+    assert.equal(s3aWait.status, 'waiting');
+    assert.equal(s3aWait.requiredPlayers, 3);
+    assert.equal(s3aWait.queueSize, 2);
+
+    const t3c = await join('p3_c', 'ThreeC', 'public_3p');
+    const [s3a, s3b, s3c] = await Promise.all([status(t3a.ticketId), status(t3b.ticketId), status(t3c.ticketId)]);
+    for (const s of [s3a, s3b, s3c]) {
+      assert.equal(s.status, 'matched');
+      assert.equal(s.format, 'ffa3p');
+      assert.equal(s.playerCount, 3);
+      assert.equal(s.matchId, s3a.matchId);
+    }
+    assert.deepEqual(new Set([s3a.faction, s3b.faction, s3c.faction]), new Set(['Blue', 'Red', 'Gold']));
+    assert.equal(new Set([s3a.joinToken, s3b.joinToken, s3c.joinToken]).size, 3);
+
+    // 2. Public 4P 2v2 Teams matches 4 players into Team 0 (Blue+Gold) vs Team 1 (Red+Purple)
+    const t22 = await Promise.all([
+      join('p22_1', 'Team1', 'public_4p_2v2'),
+      join('p22_2', 'Team2', 'public_4p_2v2'),
+      join('p22_3', 'Team3', 'public_4p_2v2'),
+      join('p22_4', 'Team4', 'public_4p_2v2')
+    ]);
+    const s22 = await Promise.all(t22.map((t) => status(t.ticketId)));
+    const match22Id = s22[0].matchId;
+    for (const s of s22) {
+      assert.equal(s.status, 'matched');
+      assert.equal(s.format, 'teams2v2');
+      assert.equal(s.playerCount, 4);
+      assert.equal(s.matchId, match22Id);
+    }
+    assert.deepEqual(new Set(s22.map((s) => s.faction)), new Set(['Blue', 'Gold', 'Red', 'Purple']));
+    assert.equal(new Set(s22.map((s) => s.joinToken)).size, 4);
+
+    // Settling 4P 2v2 with winnerFaction='Gold' credits casualWins to BOTH Blue & Gold (team 0)
+    const alloc22 = coord.store.getMatch(match22Id);
+    const settle22 = await fetch(`${baseUrl}/internal/matches/${match22Id}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Server-Secret': alloc22.serverSecret },
+      body: JSON.stringify({ winnerFaction: 'Gold', reason: 'conquest', durationSeconds: 240 })
+    }).then((r) => r.json());
+    assert.equal(settle22.ok, true);
+    assert.equal(settle22.winnerFaction, 'Gold');
+    assert.equal(settle22.winnerTeamId, 0);
+
+    // Duplicate POST must be idempotent
+    const dup22 = await fetch(`${baseUrl}/internal/matches/${match22Id}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Server-Secret': alloc22.serverSecret },
+      body: JSON.stringify({ winnerFaction: 'Gold', reason: 'conquest', durationSeconds: 240 })
+    }).then((r) => r.json());
+    assert.equal(dup22.winnerFaction, 'Gold');
+
+    for (const s of s22) {
+      const prof = await fetch(`${baseUrl}/api/profile/${s.playerId || alloc22.players.find((p) => p.faction === s.faction).playerId}`).then((r) => r.json());
+      if (s.faction === 'Blue' || s.faction === 'Gold') {
+        assert.equal(prof.casualWins, 1);
+        assert.equal(prof.casualLosses, 0);
+      } else {
+        assert.equal(prof.casualWins, 0);
+        assert.equal(prof.casualLosses, 1);
+      }
+    }
+
+    // 3. Public 4P FFA settles single winning player (Purple)
+    const tFfa = await Promise.all([
+      join('p4f_1', 'Ffa1', 'public_4p_ffa'),
+      join('p4f_2', 'Ffa2', 'public_4p_ffa'),
+      join('p4f_3', 'Ffa3', 'public_4p_ffa'),
+      join('p4f_4', 'Ffa4', 'public_4p_ffa')
+    ]);
+    const sFfa = await Promise.all(tFfa.map((t) => status(t.ticketId)));
+    const matchFfaId = sFfa[0].matchId;
+    const allocFfa = coord.store.getMatch(matchFfaId);
+    const settleFfa = await fetch(`${baseUrl}/internal/matches/${matchFfaId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Server-Secret': allocFfa.serverSecret },
+      body: JSON.stringify({ winnerFaction: 'Purple', reason: 'conquest', durationSeconds: 300 })
+    }).then((r) => r.json());
+    assert.equal(settleFfa.ok, true);
+    assert.equal(settleFfa.winnerFaction, 'Purple');
+
+    for (const p of allocFfa.players) {
+      const prof = await fetch(`${baseUrl}/api/profile/${p.playerId}`).then((r) => r.json());
+      if (p.faction === 'Purple') {
+        assert.equal(prof.casualWins, 1);
+        assert.equal(prof.casualLosses, 0);
+      } else {
+        assert.equal(prof.casualWins, 0);
+        assert.equal(prof.casualLosses, 1);
+      }
+    }
+
+    const health = await fetch(`${baseUrl}/health`).then((r) => r.json());
+    assert.equal(health.public3pQueueSize, 0);
+    assert.equal(health.public4p2v2QueueSize, 0);
+    assert.equal(health.public4pFfaQueueSize, 0);
+  } finally {
+    await coord.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -49,9 +49,9 @@ namespace SunnySettlers.Networking
             if (string.IsNullOrEmpty(_displayName)) _displayName = "E2EClient";
 
             if (DedicatedServerArgsParser.TryGetCliArgValue(args, "-e2e-queue", out string qStr) &&
-                string.Equals(qStr.Trim(), "casual", StringComparison.OrdinalIgnoreCase))
+                !string.IsNullOrWhiteSpace(qStr))
             {
-                _queue = MatchQueueType.Casual;
+                _queue = MatchQueueUtility.ParseWireName(qStr);
             }
 
             if (DedicatedServerArgsParser.TryGetCliArgValue(args, "-e2e-role", out string roleStr) &&
@@ -127,7 +127,7 @@ namespace SunnySettlers.Networking
             yield return new WaitForSecondsRealtime(0.5f);
 
             Faction localFaction = gm.LocalFaction;
-            if (localFaction != Faction.Blue && localFaction != Faction.Red)
+            if (localFaction == Faction.None)
             {
                 FailAndQuit($"Invalid LocalFaction={localFaction}");
                 yield break;
@@ -266,9 +266,9 @@ namespace SunnySettlers.Networking
         {
             spot = Vector3.zero;
             if (director == null || director.Territory == null || director.World == null) return false;
-            Vector2Int homeZone = faction == Faction.Red
-                ? new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1)
-                : Vector2Int.zero;
+            Vector2Int homeZone = director.World.Topology != null
+                ? director.World.Topology.GetHomeZoneCoord(faction)
+                : (faction == Faction.Red ? new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1) : Vector2Int.zero);
             Vector3 center = director.Territory.GetZoneCenter(homeZone);
 
             BuildingSpec spec = GameConfig.GetSpec(type);

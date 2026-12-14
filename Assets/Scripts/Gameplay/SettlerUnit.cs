@@ -1142,7 +1142,7 @@ namespace SunnySettlers.Gameplay
                 }
 
                 if (_director.Territory.GetZoneOwner(HomeBuilding.ZoneCoord) == Owner
-                    && _director.Fog.GetExploredCount(Owner) >= GameConfig.TotalZones)
+                    && _director.Fog.GetExploredCount(Owner) >= _director.Fog.TotalZoneCount)
                 {
                     if (_forageCooldown > 0f)
                     {
@@ -1691,6 +1691,28 @@ namespace SunnySettlers.Gameplay
             return true;
         }
 
+        private static int SectorRingDist(int a, int b, int playerCount)
+        {
+            int d = Mathf.Abs(a - b);
+            return Mathf.Min(d, playerCount - d);
+        }
+
+        private static bool ShouldExitBridgePlusSide(DioramaWorldBuilder world, BridgeInfo bridge, Vector3 target, float targetSide, Vector3 currentPos)
+        {
+            if (world != null && world.PlayerCount >= 3 && world.Topology != null)
+            {
+                int tSec = world.Topology.GetSectorForPosition(target);
+                int dA = SectorRingDist(bridge.SectorA, tSec, world.PlayerCount);
+                int dB = SectorRingDist(bridge.SectorB, tSec, world.PlayerCount);
+                if (dB < dA) return true;
+                if (dA < dB) return false;
+                return Vector3.Dot(currentPos - bridge.Center, bridge.CrossDir) >= 0f;
+            }
+            return Mathf.Abs(targetSide) >= 0.4f
+                ? (targetSide > 0f)
+                : (Vector3.Dot(currentPos - bridge.Center, bridge.CrossDir) >= 0f);
+        }
+
         private bool MoveTowards(Vector3 target, float speed, float dt, UnitActionAnim moveAnim)
         {
             if (_director != null)
@@ -1777,9 +1799,7 @@ namespace SunnySettlers.Gameplay
                 if (world.IsOnBridge(transform.position, out _, out BridgeInfo activeBridge))
                 {
                     sepWeight = 0f;
-                    bool wantRed = Mathf.Abs(targetSide) >= 0.4f
-                        ? (targetSide > 0f)
-                        : (Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir) >= 0f);
+                    bool wantRed = ShouldExitBridgePlusSide(world, activeBridge, target, targetSide, transform.position);
                     float along = Vector3.Dot(transform.position - activeBridge.Center, activeBridge.CrossDir);
                     float signedAlong = wantRed ? along : -along;
                     Vector3 outCrossDir = wantRed ? activeBridge.CrossDir : -activeBridge.CrossDir;
@@ -1803,73 +1823,98 @@ namespace SunnySettlers.Gameplay
                         }
                     }
                 }
-                else if ((mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f))
+                else if (world.NeedsBridgeCrossing(transform.position, target))
                 {
                     if (!world.AreBridgesOpen)
                     {
-                        navTarget = world.ClampOutOfRiverWater(target, mySide >= 0f ? 1f : -1f);
-                        if (world.GetRiverSignedDistance(navTarget) * mySide <= 0f)
+                        if (world.PlayerCount >= 3 && world.Topology != null)
                         {
-                            navTarget = transform.position;
+                            int mySec = world.Topology.GetSectorForPosition(transform.position);
+                            navTarget = world.KeepPosOnSector(mySec, target, 2.6f);
+                            if (world.Topology.GetSectorForPosition(navTarget) != mySec)
+                            {
+                                navTarget = transform.position;
+                            }
+                        }
+                        else
+                        {
+                            navTarget = world.ClampOutOfRiverWater(target, mySide >= 0f ? 1f : -1f);
+                            if (world.GetRiverSignedDistance(navTarget) * mySide <= 0f)
+                            {
+                                navTarget = transform.position;
+                            }
                         }
                     }
                     else
                     {
                         BridgeInfo bridge = world.FindBestBridge(transform.position, target);
-                    Vector3 entry = mySide < 0f ? bridge.BlueBankEntry : bridge.RedBankEntry;
-                    Vector3 exit = mySide < 0f ? bridge.RedBankEntry : bridge.BlueBankEntry;
-
-                    Vector3 rel = transform.position - bridge.Center;
-                    rel.y = 0f;
-                    float sideOff = Mathf.Abs(Vector3.Dot(rel, bridge.RiverDir));
-                    float alongSigned = Vector3.Dot(rel, bridge.CrossDir);
-                    float alongOff = Mathf.Abs(alongSigned);
-                    float entryDist = PlanarDist(transform.position, entry);
-                    bool onStartingSide = (mySide < 0f && alongSigned < 0f) || (mySide > 0f && alongSigned > 0f);
-                    bool onEntrySide = (mySide < 0f && alongSigned <= 0.5f) || (mySide > 0f && alongSigned >= -0.5f);
-
-                    if (ignoringCollisions)
-                    {
-                        navTarget = (onStartingSide && PlanarDist(transform.position, bridge.Center) > 1.2f)
-                            ? bridge.Center
-                            : exit;
-                        sepWeight = 0f;
-                        lockBridgeDeck = false;
-                    }
-                    else if (entryDist <= 1.35f || (onEntrySide && sideOff <= 1.25f && alongOff <= bridge.HalfLength + 0.85f))
-                    {
-                        if (sideOff > 0.95f && onStartingSide)
+                        bool startOnMinusSide;
+                        if (world.PlayerCount >= 3 && world.Topology != null)
                         {
-                            navTarget = bridge.Center;
+                            int mySec = world.Topology.GetSectorForPosition(transform.position);
+                            startOnMinusSide = mySec == bridge.SectorA ||
+                                (mySec != bridge.SectorB && Vector3.Dot(transform.position - bridge.Center, bridge.CrossDir) < 0f);
                         }
                         else
                         {
-                            navTarget = exit;
+                            startOnMinusSide = mySide < 0f;
                         }
-                        sepWeight = 0f;
-                    }
-                    else
-                    {
-                        navTarget = entry;
-                        sepWeight = entryDist <= 5.5f ? 0.20f : 0.65f;
-                    }
+
+                        Vector3 entry = startOnMinusSide ? bridge.BlueBankEntry : bridge.RedBankEntry;
+                        Vector3 exit = startOnMinusSide ? bridge.RedBankEntry : bridge.BlueBankEntry;
+
+                        Vector3 rel = transform.position - bridge.Center;
+                        rel.y = 0f;
+                        float sideOff = Mathf.Abs(Vector3.Dot(rel, bridge.RiverDir));
+                        float alongSigned = Vector3.Dot(rel, bridge.CrossDir);
+                        float alongOff = Mathf.Abs(alongSigned);
+                        float entryDist = PlanarDist(transform.position, entry);
+                        bool onStartingSide = (startOnMinusSide && alongSigned < 0f) || (!startOnMinusSide && alongSigned > 0f);
+                        bool onEntrySide = (startOnMinusSide && alongSigned <= 0.5f) || (!startOnMinusSide && alongSigned >= -0.5f);
+
+                        if (ignoringCollisions)
+                        {
+                            navTarget = (onStartingSide && PlanarDist(transform.position, bridge.Center) > 1.2f)
+                                ? bridge.Center
+                                : exit;
+                            sepWeight = 0f;
+                            lockBridgeDeck = false;
+                        }
+                        else if (entryDist <= 1.35f || (onEntrySide && sideOff <= 1.25f && alongOff <= bridge.HalfLength + 0.85f))
+                        {
+                            if (sideOff > 0.95f && onStartingSide)
+                            {
+                                navTarget = bridge.Center;
+                            }
+                            else
+                            {
+                                navTarget = exit;
+                            }
+                            sepWeight = 0f;
+                        }
+                        else
+                        {
+                            navTarget = entry;
+                            sepWeight = entryDist <= 5.5f ? 0.20f : 0.65f;
+                        }
                     }
                 }
 
                 // Recover immediately if a settler wedges against an abutment, corner, or crowd near the river
                 if (world.AreBridgesOpen && _stuckTimer >= 2.2f && Mathf.Abs(mySide) < 5.0f)
                 {
-                    bool crossNeeded = (mySide < 0f && targetSide > 0f) || (mySide > 0f && targetSide < 0f);
+                    bool crossNeeded = world.NeedsBridgeCrossing(transform.position, target);
                     if (lockBridgeDeck || crossNeeded)
                     {
                         BridgeInfo recBridge = lockBridgeDeck ? crossingBridge : world.FindBestBridge(transform.position, target);
+                        bool wantPlusSide = ShouldExitBridgePlusSide(world, recBridge, target, targetSide, transform.position);
                         float rawAlong = Vector3.Dot(transform.position - recBridge.Center, recBridge.CrossDir);
-                        float progressStep = targetSide >= 0f ? 0.55f : -0.55f;
+                        float progressStep = wantPlusSide ? 0.55f : -0.55f;
                         float along = Mathf.Clamp(rawAlong + progressStep, -recBridge.HalfLength + 0.4f, recBridge.HalfLength - 0.4f);
                         Vector3 recPos = recBridge.Center + recBridge.CrossDir * along;
                         recPos.y = world.SampleWalkHeight(recPos.x, recPos.z);
                         transform.position = recPos;
-                        navTarget = (targetSide >= 0f) ? recBridge.RedBankEntry : recBridge.BlueBankEntry;
+                        navTarget = wantPlusSide ? recBridge.RedBankEntry : recBridge.BlueBankEntry;
                     }
                     else
                     {
@@ -1878,6 +1923,10 @@ namespace SunnySettlers.Gameplay
                         if (world.IsOnBridge(transform.position, out _, out BridgeInfo exitBridge))
                         {
                             recPos = exitBridge.Center + exitBridge.CrossDir * (prefSign * (exitBridge.HalfLength + 0.85f));
+                        }
+                        else if (world.PlayerCount >= 3 && world.Topology != null)
+                        {
+                            recPos = world.KeepPosOnSector(world.Topology.GetSectorForPosition(transform.position), transform.position, 2.8f);
                         }
                         else
                         {

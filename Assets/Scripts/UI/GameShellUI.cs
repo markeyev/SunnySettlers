@@ -55,7 +55,19 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _mmServerStatusText;
         private GameObject _mmFindRankedBtn;
         private GameObject _mmFindCasualBtn;
+        private GameObject _mmFindPublic3PBtn;
+        private GameObject _mmFindPublic4P2v2Btn;
+        private GameObject _mmFindPublic4PFfaBtn;
         private GameObject _mmCancelBtn;
+        private MatchFormat _selectedSkirmishFormat = MatchFormat.Duel1v1;
+        private Faction _selectedSkirmishFaction = Faction.Blue;
+        private readonly Dictionary<MatchFormat, Image> _skirmishFmtBgs = new Dictionary<MatchFormat, Image>();
+        private readonly Dictionary<MatchFormat, TextMeshProUGUI> _skirmishFmtLabels = new Dictionary<MatchFormat, TextMeshProUGUI>();
+        private TextMeshProUGUI _skirmishFactionLabel;
+        private MatchFormat _selectedPrivateFormat = MatchFormat.Duel1v1;
+        private readonly Dictionary<MatchFormat, Image> _privateFmtBgs = new Dictionary<MatchFormat, Image>();
+        private readonly Dictionary<MatchFormat, TextMeshProUGUI> _privateFmtLabels = new Dictionary<MatchFormat, TextMeshProUGUI>();
+        private GameObject _privateStartAiFillBtn;
         private TextMeshProUGUI _leaderboardBodyText;
         private TextMeshProUGUI _pvpHeadingText;
         private TextMeshProUGUI _pvpCodeText;
@@ -77,6 +89,12 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _blueZoneCountText;
         private TextMeshProUGUI _redZoneCountText;
         private TextMeshProUGUI _territoryText;
+        private RectTransform _territoryCrestRect;
+        private RectTransform _enemyArmyPillRect;
+        private RectTransform _territoryLabelRect;
+        private GameObject _terr2pContainer;
+        private GameObject _terrMultiContainer;
+        private TextMeshProUGUI _terrMultiSummaryText;
         private Image _blueTerritoryFill;
         private Image _redTerritoryFill;
         private Button _speedBtn;
@@ -84,6 +102,10 @@ namespace SunnySettlers.UI
         private TextMeshProUGUI _speedBtnLabel;
         private TextMeshProUGUI _placementBannerText;
         private GameObject _placementBannerObj;
+        private GameObject _spectatorBannerObj;
+        private TextMeshProUGUI _spectatorBannerText;
+        private int _lastMultiTerrSignature = -1;
+        private bool _lastSpectatingState;
         private TextMeshProUGUI _netStallBannerText;
         private GameObject _netStallBannerObj;
         private TextMeshProUGUI _toastText;
@@ -120,6 +142,8 @@ namespace SunnySettlers.UI
         private string _lastHoverCardStateKey;
 
         private int _activeBuildTab;
+        private GameObject _buildDockTabEconObj;
+        private GameObject _buildDockTabMilObj;
         private CanvasGroup _econTabGroup;
         private CanvasGroup _milTabGroup;
         private RectTransform _econTabRowRect;
@@ -182,6 +206,25 @@ namespace SunnySettlers.UI
         public void SelectPvPLobbyTabForTest(int tabIndex)
         {
             SelectPvPLobbyTab(tabIndex);
+        }
+
+        public MatchFormat SelectedSkirmishFormat => _selectedSkirmishFormat;
+        public Faction SelectedSkirmishFaction => _selectedSkirmishFaction;
+        public bool IsSpectatorBannerVisible => _spectatorBannerObj != null && _spectatorBannerObj.activeSelf;
+
+        public void SelectSkirmishFormatForTest(MatchFormat format, Faction humanFaction = Faction.Blue)
+        {
+            SelectSkirmishFormat(format);
+            if (IsFactionValidForFormat(humanFaction, format))
+            {
+                _selectedSkirmishFaction = humanFaction;
+                RefreshSkirmishControlsVisual();
+            }
+        }
+
+        public void LaunchSkirmishFromMenuForTest()
+        {
+            LaunchConfiguredSkirmish();
         }
 
         private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
@@ -274,6 +317,16 @@ namespace SunnySettlers.UI
             }
             _hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
             _director?.Fog?.SetFogVisualsVisible(state != GameState.Title);
+            if (state == GameState.Title || (state == GameState.Playing && (GameManager.Instance == null || !GameManager.Instance.IsLocalEliminatedSpectating)))
+            {
+                _lastMultiTerrSignature = -1;
+                _lastEnemySoldiers = -1;
+                _lastSpectatingState = false;
+                if (_buildDockObj != null) _buildDockObj.SetActive(true);
+                if (_buildDockTabEconObj != null) _buildDockTabEconObj.SetActive(true);
+                if (_buildDockTabMilObj != null) _buildDockTabMilObj.SetActive(true);
+                if (_spectatorBannerObj != null) _spectatorBannerObj.SetActive(false);
+            }
 
             bool liveRankedMenu = state == GameState.Playing && GameManager.Instance != null && GameManager.Instance.IsLocalLiveMenuOpen;
             _pausePanel.SetActive(state == GameState.Paused || liveRankedMenu);
@@ -433,79 +486,161 @@ namespace SunnySettlers.UI
             subTmp.characterSpacing = 1.6f;
 
             // Bottom-Center Translucent Glass Command Deck
-            float deckH = IsWebGlRuntime() ? 204f : 228f;
-            var deck = CreateShadedPanel("TitleCommandDeck", _titlePanel.transform, new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f), new Vector2(400f, deckH), Vector2.zero, _glassPanelSprite);
+            float deckH = IsWebGlRuntime() ? 232f : 256f;
+            var deck = CreateShadedPanel("TitleCommandDeck", _titlePanel.transform, new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f), new Vector2(436f, deckH), Vector2.zero, _glassPanelSprite);
 
-            var playBtn = CreateGlassButton(deck.transform, "PlayButton", "PLAY VS AI", new Vector2(0.5f, 0.5f), new Vector2(346f, 58f), _glassHeroGoldSprite, new Color(0.11f, 0.08f, 0.03f, 1f), 20, () =>
+            float fmtY = IsWebGlRuntime() ? 86f : 96f;
+            CreateSkirmishFormatButton(deck.transform, "SkirmishFmt_1v1", "1v1", MatchFormat.Duel1v1, new Vector2(-158f, fmtY));
+            CreateSkirmishFormatButton(deck.transform, "SkirmishFmt_3P", "3P FFA", MatchFormat.FreeForAll3P, new Vector2(-76f, fmtY));
+            CreateSkirmishFormatButton(deck.transform, "SkirmishFmt_2v2", "2v2", MatchFormat.Teams2v2, new Vector2(6f, fmtY));
+            CreateSkirmishFormatButton(deck.transform, "SkirmishFmt_4P", "4P FFA", MatchFormat.FreeForAll4P, new Vector2(88f, fmtY));
+
+            var factionBtn = CreateGlassButton(deck.transform, "SkirmishFactionBtn", "YOU: BLUE", new Vector2(0.5f, 0.5f), new Vector2(82f, 30f), _glassSubPillSprite, Palette.TeamBlueLight, 10, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
-                GameManager.Instance?.ConfigureMatch(MatchMode.SinglePlayerVsAI, Faction.Blue);
-                GameManager.Instance?.StartNewGame();
+                CycleSkirmishFaction();
             });
-            playBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, IsWebGlRuntime() ? 52f : 62f);
+            factionBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(172f, fmtY);
+            _skirmishFactionLabel = factionBtn.GetComponentInChildren<TextMeshProUGUI>();
+            RefreshSkirmishControlsVisual();
+
+            var playBtn = CreateGlassButton(deck.transform, "PlayButton", "PLAY VS AI", new Vector2(0.5f, 0.5f), new Vector2(396f, 54f), _glassHeroGoldSprite, new Color(0.11f, 0.08f, 0.03f, 1f), 20, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                LaunchConfiguredSkirmish();
+            });
+            playBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, IsWebGlRuntime() ? 36f : 44f);
             _titlePromptText = playBtn.GetComponentInChildren<TextMeshProUGUI>();
 
             if (IsWebGlRuntime())
             {
-                var lbBtn = CreateGlassButton(deck.transform, "LeaderboardWebBtn", "RANKED LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(346f, 48f), _glassTileNormalSprite, new Color(0.98f, 0.85f, 0.42f, 1f), 14, () =>
+                var lbBtn = CreateGlassButton(deck.transform, "LeaderboardWebBtn", "RANKED LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(396f, 46f), _glassTileNormalSprite, new Color(0.98f, 0.85f, 0.42f, 1f), 14, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     OpenPvPLobby(tabIndex: 1);
                 });
-                lbBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -2f);
+                lbBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -20f);
 
-                var howBtn = CreateGlassButton(deck.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(168f, 44f), _glassSubPillSprite, Palette.UiTextLight, 13, () =>
+                var howBtn = CreateGlassButton(deck.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(192f, 42f), _glassSubPillSprite, Palette.UiTextLight, 13, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     if (_howToPlayPanel != null) _howToPlayPanel.SetActive(true);
                 });
-                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-88f, -54f);
+                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-100f, -72f);
 
-                var desktopBtn = CreateGlassButton(deck.transform, "DesktopOnlineBtn", "ONLINE 1v1", new Vector2(0.5f, 0.5f), new Vector2(168f, 44f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
+                var desktopBtn = CreateGlassButton(deck.transform, "DesktopOnlineBtn", "ONLINE 2-4P", new Vector2(0.5f, 0.5f), new Vector2(192f, 42f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     if (_desktopPromoPanel != null) _desktopPromoPanel.SetActive(true);
                 });
-                desktopBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(88f, -54f);
+                desktopBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(100f, -72f);
             }
             else
             {
-                var publicBtn = CreateGlassButton(deck.transform, "PublicPvpButton", "RANKED / PUBLIC 1v1", new Vector2(0.5f, 0.5f), new Vector2(168f, 52f), _glassAccentBlueSprite, Palette.UiTextLight, 12, () =>
+                var publicBtn = CreateGlassButton(deck.transform, "PublicPvpButton", "ONLINE MATCHMAKING", new Vector2(0.5f, 0.5f), new Vector2(192f, 48f), _glassAccentBlueSprite, Palette.UiTextLight, 12, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     OpenPvPLobby(tabIndex: 0);
                 });
-                publicBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-88f, 0f);
+                publicBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-100f, -16f);
 
-                var privateBtn = CreateGlassButton(deck.transform, "PrivatePvpButton", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(168f, 52f), _glassTileNormalSprite, new Color(0.98f, 0.85f, 0.42f, 1f), 13, () =>
+                var privateBtn = CreateGlassButton(deck.transform, "PrivatePvpButton", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(192f, 48f), _glassTileNormalSprite, new Color(0.98f, 0.85f, 0.42f, 1f), 13, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     OpenPvPLobby(tabIndex: 2);
                 });
-                privateBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(88f, 0f);
+                privateBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(100f, -16f);
 
-                var howBtn = CreateGlassButton(deck.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(168f, 46f), _glassSubPillSprite, Palette.UiTextLight, 13, () =>
+                var howBtn = CreateGlassButton(deck.transform, "HowToPlayTitleBtn", "HOW TO PLAY", new Vector2(0.5f, 0.5f), new Vector2(192f, 44f), _glassSubPillSprite, Palette.UiTextLight, 13, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     if (_howToPlayPanel != null) _howToPlayPanel.SetActive(true);
                 });
-                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-88f, -58f);
+                howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-100f, -74f);
 
-                var quitBtn = CreateGlassButton(deck.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.5f), new Vector2(168f, 46f), _glassSubPillSprite, Palette.UiGlassTextMuted, 12, () =>
+                var quitBtn = CreateGlassButton(deck.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.5f), new Vector2(192f, 44f), _glassSubPillSprite, Palette.UiGlassTextMuted, 12, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     GameManager.Instance?.QuitGame();
                 });
-                quitBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(88f, -58f);
+                quitBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(100f, -74f);
             }
+        }
+
+        private void CreateSkirmishFormatButton(Transform parent, string name, string label, MatchFormat format, Vector2 pos)
+        {
+            var go = CreateGlassButton(parent, name, label, new Vector2(0.5f, 0.5f), new Vector2(76f, 30f), _glassTabInactiveSprite, Palette.UiGlassTextMuted, 10, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                SelectSkirmishFormat(format);
+            });
+            go.GetComponent<RectTransform>().anchoredPosition = pos;
+            _skirmishFmtBgs[format] = go.GetComponent<Image>();
+            _skirmishFmtLabels[format] = go.GetComponentInChildren<TextMeshProUGUI>();
+        }
+
+        private void SelectSkirmishFormat(MatchFormat format)
+        {
+            _selectedSkirmishFormat = format;
+            if (!IsFactionValidForFormat(_selectedSkirmishFaction, format))
+            {
+                _selectedSkirmishFaction = Faction.Blue;
+            }
+            RefreshSkirmishControlsVisual();
+        }
+
+        private void CycleSkirmishFaction()
+        {
+            int count = MatchConfig.GetPlayerCountForFormat(_selectedSkirmishFormat);
+            int idx = FactionUtility.ToIndex(_selectedSkirmishFaction);
+            idx = (idx + 1) % count;
+            _selectedSkirmishFaction = FactionUtility.FromIndex(idx);
+            RefreshSkirmishControlsVisual();
+        }
+
+        private static bool IsFactionValidForFormat(Faction faction, MatchFormat format)
+        {
+            int count = MatchConfig.GetPlayerCountForFormat(format);
+            int idx = FactionUtility.ToIndex(faction);
+            return idx >= 0 && idx < count;
+        }
+
+        private void RefreshSkirmishControlsVisual()
+        {
+            foreach (var kv in _skirmishFmtBgs)
+            {
+                bool active = kv.Key == _selectedSkirmishFormat;
+                if (kv.Value != null)
+                {
+                    kv.Value.sprite = active ? _glassTabActiveSprite : _glassTabInactiveSprite;
+                    kv.Value.color = Color.white;
+                }
+                if (_skirmishFmtLabels.TryGetValue(kv.Key, out var lbl) && lbl != null)
+                {
+                    lbl.color = active ? Palette.UiTextDark : Palette.UiGlassTextMuted;
+                }
+            }
+            if (_skirmishFactionLabel != null)
+            {
+                string fName = FactionUtility.GetDisplayName(_selectedSkirmishFaction).ToUpperInvariant();
+                _skirmishFactionLabel.text = $"YOU: {fName}";
+                _skirmishFactionLabel.color = Palette.GetFactionColor(_selectedSkirmishFaction, true);
+            }
+        }
+
+        private void LaunchConfiguredSkirmish()
+        {
+            MatchConfig cfg = MatchQueueUtility.CreateMatchConfigForFormat(_selectedSkirmishFormat, _selectedSkirmishFaction, allHumanSeats: false);
+            GameManager.Instance?.ConfigureMatch(MatchMode.SinglePlayerVsAI, cfg);
+            GameManager.Instance?.StartNewGame();
         }
 
         private void BuildPvPLobbyOverlay()
         {
             _pvpLobbyPanel = CreatePanel("PvPLobbyOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.72f));
-            var card = CreateShadedPanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(660f, 490f), Vector2.zero, _glassPanelSprite);
+            var card = CreateShadedPanel("PvPLobbyCard", _pvpLobbyPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(680f, 520f), Vector2.zero, _glassPanelSprite);
 
-            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "ONLINE 1v1 MULTIPLAYER", 24, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 200f), new Vector2(580f, 40f));
+            _pvpHeadingText = CreateText(card.transform, "PvPHeading", "ONLINE MULTIPLAYER", 24, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 222f), new Vector2(600f, 40f));
             _pvpHeadingText.characterSpacing = 1.6f;
 
             // Top Glass Pill Tabs
@@ -514,7 +649,7 @@ namespace SunnySettlers.UI
                 ToyAudioManager.Instance?.PlayUiClick();
                 SelectPvPLobbyTab(0);
             });
-            mmTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(-194f, 152f);
+            mmTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(-194f, 172f);
             _tabMmBtn = mmTabGo.GetComponent<Button>();
 
             var lbTabGo = CreateGlassButton(card.transform, "TabLeaderboardBtn", "LEADERBOARD", new Vector2(0.5f, 0.5f), new Vector2(188f, 40f), _glassTabInactiveSprite, Palette.UiGlassTextMuted, 13, () =>
@@ -522,7 +657,7 @@ namespace SunnySettlers.UI
                 ToyAudioManager.Instance?.PlayUiClick();
                 SelectPvPLobbyTab(1);
             });
-            lbTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 152f);
+            lbTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 172f);
             _tabLbBtn = lbTabGo.GetComponent<Button>();
 
             var privTabGo = CreateGlassButton(card.transform, "TabPrivateBtn", "PRIVATE ROOM", new Vector2(0.5f, 0.5f), new Vector2(188f, 40f), _glassTabInactiveSprite, Palette.UiGlassTextMuted, 13, () =>
@@ -530,59 +665,80 @@ namespace SunnySettlers.UI
                 ToyAudioManager.Instance?.PlayUiClick();
                 SelectPvPLobbyTab(2);
             });
-            privTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(194f, 152f);
+            privTabGo.GetComponent<RectTransform>().anchoredPosition = new Vector2(194f, 172f);
             _tabPrivBtn = privTabGo.GetComponent<Button>();
 
-            // Tab 0: Public & Ranked Matchmaking
+            // Tab 0: Public & Ranked Matchmaking (2P, 3P, 4P)
             _mmSection = CreateContainer("MatchmakingSection", card.transform, Vector2.zero, Vector2.one);
-            CreateText(_mmSection.transform, "NameLbl", "PLAYER", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(-215f, 110f), new Vector2(130f, 20f));
-            _mmNameInput = CreateInputField(_mmSection.transform, "MmNameInput", new Vector2(-190f, 82f), new Vector2(184f, 42f), "SETTLER", 15, 18, TMP_InputField.CharacterValidation.None);
+            CreateText(_mmSection.transform, "NameLbl", "PLAYER", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(-215f, 132f), new Vector2(130f, 20f));
+            _mmNameInput = CreateInputField(_mmSection.transform, "MmNameInput", new Vector2(-190f, 104f), new Vector2(184f, 40f), "SETTLER", 15, 18, TMP_InputField.CharacterValidation.None);
 
-            CreateText(_mmSection.transform, "ServerLbl", "COORDINATOR URL", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(44f, 110f), new Vector2(240f, 20f));
-            _mmServerUrlInput = CreateInputField(_mmSection.transform, "MmServerInput", new Vector2(46f, 82f), new Vector2(268f, 42f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 12, 120, TMP_InputField.CharacterValidation.None);
+            CreateText(_mmSection.transform, "ServerLbl", "COORDINATOR URL", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(44f, 132f), new Vector2(240f, 20f));
+            _mmServerUrlInput = CreateInputField(_mmSection.transform, "MmServerInput", new Vector2(46f, 104f), new Vector2(268f, 40f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 12, 120, TMP_InputField.CharacterValidation.None);
 
-            var refreshProfileBtn = CreateGlassButton(_mmSection.transform, "RefreshProfileBtn", "SYNC", new Vector2(0.5f, 0.5f), new Vector2(102f, 42f), _glassTileNormalSprite, Palette.UiTextLight, 13, () =>
+            var refreshProfileBtn = CreateGlassButton(_mmSection.transform, "RefreshProfileBtn", "SYNC", new Vector2(0.5f, 0.5f), new Vector2(102f, 40f), _glassTileNormalSprite, Palette.UiTextLight, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 SaveMatchmakingSettingsFromUI();
                 RefreshPlayerProfile();
             });
-            refreshProfileBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(236f, 82f);
+            refreshProfileBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(236f, 104f);
 
-            var profileBanner = CreateShadedPanel("ProfileBanner", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(568f, 48f), new Vector2(0f, 28f), _glassSubPillSprite);
-            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "ELO 1000 · BRONZE   |   0W - 0L (Ranked)", 15, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(540f, 36f));
+            var profileBanner = CreateShadedPanel("ProfileBanner", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(592f, 44f), new Vector2(0f, 52f), _glassSubPillSprite);
+            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "ELO 1000 · BRONZE   |   0W - 0L (Ranked)", 15, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(560f, 34f));
             _mmProfileText.characterSpacing = 0.8f;
 
-            _mmFindRankedBtn = CreateGlassButton(_mmSection.transform, "FindRankedBtn", "FIND RANKED (ELO)", new Vector2(0.5f, 0.5f), new Vector2(272f, 56f), _glassHeroGoldSprite, Palette.UiTextDark, 15, () =>
+            _mmFindRankedBtn = CreateGlassButton(_mmSection.transform, "FindRankedBtn", "RANKED 1v1 (ELO)", new Vector2(0.5f, 0.5f), new Vector2(288f, 50f), _glassHeroGoldSprite, Palette.UiTextDark, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 StartMatchmakingSearch(MatchQueueType.Ranked);
             });
-            _mmFindRankedBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-144f, -32f);
+            _mmFindRankedBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-150f, -6f);
 
-            _mmFindCasualBtn = CreateGlassButton(_mmSection.transform, "FindCasualBtn", "FIND PUBLIC MATCH", new Vector2(0.5f, 0.5f), new Vector2(272f, 56f), _glassAccentBlueSprite, Palette.UiTextLight, 15, () =>
+            _mmFindCasualBtn = CreateGlassButton(_mmSection.transform, "FindCasualBtn", "PUBLIC 1v1", new Vector2(0.5f, 0.5f), new Vector2(288f, 50f), _glassAccentBlueSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 StartMatchmakingSearch(MatchQueueType.Casual);
             });
-            _mmFindCasualBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(144f, -32f);
+            _mmFindCasualBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(150f, -6f);
 
-            _mmCancelBtn = CreateGlassButton(_mmSection.transform, "CancelSearchBtn", "CANCEL SEARCH", new Vector2(0.5f, 0.5f), new Vector2(246f, 50f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
+            _mmFindPublic3PBtn = CreateGlassButton(_mmSection.transform, "FindPublic3PBtn", "PUBLIC 3P FFA", new Vector2(0.5f, 0.5f), new Vector2(190f, 44f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                StartMatchmakingSearch(MatchQueueType.Public3P);
+            });
+            _mmFindPublic3PBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-200f, -64f);
+
+            _mmFindPublic4P2v2Btn = CreateGlassButton(_mmSection.transform, "FindPublic4P2v2Btn", "PUBLIC 4P 2v2", new Vector2(0.5f, 0.5f), new Vector2(190f, 44f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                StartMatchmakingSearch(MatchQueueType.Public4PTeams2v2);
+            });
+            _mmFindPublic4P2v2Btn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -64f);
+
+            _mmFindPublic4PFfaBtn = CreateGlassButton(_mmSection.transform, "FindPublic4PFfaBtn", "PUBLIC 4P FFA", new Vector2(0.5f, 0.5f), new Vector2(190f, 44f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                StartMatchmakingSearch(MatchQueueType.Public4PFreeForAll);
+            });
+            _mmFindPublic4PFfaBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(200f, -64f);
+
+            _mmCancelBtn = CreateGlassButton(_mmSection.transform, "CancelSearchBtn", "CANCEL SEARCH", new Vector2(0.5f, 0.5f), new Vector2(260f, 50f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 MatchmakingClient.Instance?.CancelQueue();
                 UpdateMatchmakingButtonsState(false);
             });
-            _mmCancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -32f);
+            _mmCancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -34f);
             _mmCancelBtn.SetActive(false);
 
-            _mmServerStatusText = CreateText(_mmSection.transform, "MmServerStatusTxt", "Checking dedicated server status...", 12, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -77f), new Vector2(560f, 22f));
+            _mmServerStatusText = CreateText(_mmSection.transform, "MmServerStatusTxt", "Checking dedicated server status...", 12, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -108f), new Vector2(592f, 22f));
             _mmServerStatusText.characterSpacing = 0.4f;
 
             // Tab 1: Ranked Leaderboard
             _leaderboardSection = CreateContainer("LeaderboardSection", card.transform, Vector2.zero, Vector2.one);
-            var lbBox = CreateShadedPanel("LeaderboardBox", _leaderboardSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(572f, 212f), new Vector2(0f, 16f), _glassSubPillSprite);
-            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH to load top Ranked kingdoms.", 14, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(532f, 184f));
+            var lbBox = CreateShadedPanel("LeaderboardBox", _leaderboardSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(588f, 226f), new Vector2(0f, 14f), _glassSubPillSprite);
+            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH to load top Ranked kingdoms.", 14, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(548f, 196f));
             _leaderboardBodyText.characterSpacing = 0.4f;
 
             var lbRefreshBtn = CreateGlassButton(_leaderboardSection.transform, "LbRefreshBtn", "REFRESH STANDINGS", new Vector2(0.5f, 0.5f), new Vector2(228f, 42f), _glassTileNormalSprite, Palette.AccentGold, 13, () =>
@@ -590,27 +746,34 @@ namespace SunnySettlers.UI
                 ToyAudioManager.Instance?.PlayUiClick();
                 RefreshLeaderboard();
             });
-            lbRefreshBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -110f);
+            lbRefreshBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -120f);
 
-            // Tab 2: Private Room (Relay Host / Join by Code)
+            // Tab 2: Private Room (Relay Host / Join by Code, 2-4P)
             _privateSection = CreateContainer("PrivateRoomSection", card.transform, Vector2.zero, Vector2.one);
-            var hostBtn = CreateGlassButton(_privateSection.transform, "PrivateCreateBtn", "CREATE ROOM CODE", new Vector2(0.5f, 0.5f), new Vector2(208f, 50f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
+            CreatePrivateFormatButton(_privateSection.transform, "PrivFmt_1v1", "1v1 DUEL", MatchFormat.Duel1v1, new Vector2(-216f, 116f));
+            CreatePrivateFormatButton(_privateSection.transform, "PrivFmt_3P", "3P FFA", MatchFormat.FreeForAll3P, new Vector2(-72f, 116f));
+            CreatePrivateFormatButton(_privateSection.transform, "PrivFmt_2v2", "4P 2v2", MatchFormat.Teams2v2, new Vector2(72f, 116f));
+            CreatePrivateFormatButton(_privateSection.transform, "PrivFmt_4P", "4P FFA", MatchFormat.FreeForAll4P, new Vector2(216f, 116f));
+            RefreshPrivateFormatButtonsVisual();
+
+            var hostBtn = CreateGlassButton(_privateSection.transform, "PrivateCreateBtn", "CREATE ROOM CODE", new Vector2(0.5f, 0.5f), new Vector2(208f, 48f), _glassAccentBlueSprite, Palette.UiTextLight, 13, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 if (_pvpCodeText != null) _pvpCodeText.text = "CREATING...";
                 if (_pvpStatusText != null)
                 {
                     _pvpStatusText.color = Palette.UiTextLight;
-                    _pvpStatusText.text = "Signing in and allocating Relay room...";
+                    _pvpStatusText.text = $"Signing in and allocating {_selectedPrivateFormat} Relay room...";
                 }
-                PvPSessionManager.Instance?.StartHostRelayFromUI();
+                MatchConfig cfg = MatchQueueUtility.CreateMatchConfigForFormat(_selectedPrivateFormat, Faction.Blue, allHumanSeats: true);
+                PvPSessionManager.Instance?.StartHostRelayFromUI(cfg);
             });
-            hostBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-180f, 70f);
+            hostBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(-186f, 58f);
 
-            var codeBg = CreateShadedPanel("CodeBox", _privateSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(210f, 50f), new Vector2(36f, 70f), _glassSubPillSprite);
+            var codeBg = CreateShadedPanel("CodeBox", _privateSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(210f, 48f), new Vector2(32f, 58f), _glassSubPillSprite);
             _pvpCodeText = CreateText(codeBg.transform, "RoomCode", "---", 22, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(190f, 40f));
 
-            var copyBtn = CreateGlassButton(_privateSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(102f, 50f), _glassTileNormalSprite, Palette.UiTextLight, 14, () =>
+            var copyBtn = CreateGlassButton(_privateSection.transform, "CopyCodeBtn", "COPY", new Vector2(0.5f, 0.5f), new Vector2(102f, 48f), _glassTileNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 string code = PvPSessionManager.Instance != null ? PvPSessionManager.Instance.CurrentJoinCode : "";
@@ -620,11 +783,11 @@ namespace SunnySettlers.UI
                     ShowToast($"Copied code: {code}", false);
                 }
             });
-            copyBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(196f, 70f);
+            copyBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(196f, 58f);
 
-            _pvpJoinInput = CreateInputField(_privateSection.transform, "JoinCodeInput", new Vector2(-72f, -4f), new Vector2(284f, 50f), "ENTER ROOM CODE", 18, 10, TMP_InputField.CharacterValidation.Alphanumeric);
+            _pvpJoinInput = CreateInputField(_privateSection.transform, "JoinCodeInput", new Vector2(-74f, -8f), new Vector2(284f, 48f), "ENTER ROOM CODE", 18, 10, TMP_InputField.CharacterValidation.Alphanumeric);
 
-            var joinGoBtn = CreateGlassButton(_privateSection.transform, "ConfirmJoinBtn", "JOIN CODE", new Vector2(0.5f, 0.5f), new Vector2(146f, 50f), _glassHeroGoldSprite, Palette.UiTextDark, 15, () =>
+            var joinGoBtn = CreateGlassButton(_privateSection.transform, "ConfirmJoinBtn", "JOIN CODE", new Vector2(0.5f, 0.5f), new Vector2(146f, 48f), _glassHeroGoldSprite, Palette.UiTextDark, 15, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 if (_pvpJoinInput != null)
@@ -632,21 +795,58 @@ namespace SunnySettlers.UI
                     PvPSessionManager.Instance?.StartJoinRelayFromUI(_pvpJoinInput.text);
                 }
             });
-            joinGoBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(154f, -4f);
+            joinGoBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(154f, -8f);
 
-            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Ready.", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -124f), new Vector2(580f, 44f));
+            _privateStartAiFillBtn = CreateGlassButton(_privateSection.transform, "PrivStartAiFillBtn", "START MATCH WITH AI FILL", new Vector2(0.5f, 0.5f), new Vector2(300f, 40f), _glassTileNormalSprite, Palette.AccentGold, 12, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                PvPSessionManager.Instance?.StartPrivateMatchNowWithAI();
+            });
+            _privateStartAiFillBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -68f);
+
+            _pvpStatusText = CreateText(card.transform, "PvPStatus", "Ready.", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -152f), new Vector2(592f, 44f));
             _pvpStatusText.characterSpacing = 0.4f;
 
-            var cancelBtn = CreateGlassButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(228f, 46f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
+            var cancelBtn = CreateGlassButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(228f, 44f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 MatchmakingClient.Instance?.CancelQueueSilently();
                 PvPSessionManager.Instance?.ShutdownImmediate();
                 _pvpLobbyPanel.SetActive(false);
             });
-            cancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -186f);
+            cancelBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -214f);
 
             _pvpLobbyPanel.SetActive(false);
+        }
+
+        private void CreatePrivateFormatButton(Transform parent, string name, string label, MatchFormat format, Vector2 pos)
+        {
+            var go = CreateGlassButton(parent, name, label, new Vector2(0.5f, 0.5f), new Vector2(134f, 34f), _glassTabInactiveSprite, Palette.UiGlassTextMuted, 11, () =>
+            {
+                ToyAudioManager.Instance?.PlayUiClick();
+                _selectedPrivateFormat = format;
+                RefreshPrivateFormatButtonsVisual();
+            });
+            go.GetComponent<RectTransform>().anchoredPosition = pos;
+            _privateFmtBgs[format] = go.GetComponent<Image>();
+            _privateFmtLabels[format] = go.GetComponentInChildren<TextMeshProUGUI>();
+        }
+
+        private void RefreshPrivateFormatButtonsVisual()
+        {
+            foreach (var kv in _privateFmtBgs)
+            {
+                bool active = kv.Key == _selectedPrivateFormat;
+                if (kv.Value != null)
+                {
+                    kv.Value.sprite = active ? _glassTabActiveSprite : _glassTabInactiveSprite;
+                    kv.Value.color = Color.white;
+                }
+                if (_privateFmtLabels.TryGetValue(kv.Key, out var lbl) && lbl != null)
+                {
+                    lbl.color = active ? Palette.UiTextDark : Palette.UiGlassTextMuted;
+                }
+            }
         }
 
         private TMP_InputField CreateInputField(
@@ -732,8 +932,8 @@ namespace SunnySettlers.UI
             if (_pvpHeadingText != null)
             {
                 _pvpHeadingText.text = _activePvpTab == 0
-                    ? "ONLINE MATCHMAKING (DEDICATED)"
-                    : (_activePvpTab == 1 ? "RANKED ELO LEADERBOARD" : "PRIVATE ROOM (JOIN CODE)");
+                    ? "ONLINE MATCHMAKING (2-4P)"
+                    : (_activePvpTab == 1 ? "RANKED ELO LEADERBOARD" : "PRIVATE ROOM (2-4P)");
             }
 
             if (_activePvpTab == 0)
@@ -818,6 +1018,9 @@ namespace SunnySettlers.UI
         {
             _mmFindRankedBtn?.SetActive(!searching);
             _mmFindCasualBtn?.SetActive(!searching);
+            _mmFindPublic3PBtn?.SetActive(!searching);
+            _mmFindPublic4P2v2Btn?.SetActive(!searching);
+            _mmFindPublic4PFfaBtn?.SetActive(!searching);
             _mmCancelBtn?.SetActive(searching);
         }
 
@@ -916,7 +1119,7 @@ namespace SunnySettlers.UI
         private void HandleHealthUpdated(HealthResponseDto health)
         {
             if (_mmServerStatusText == null) return;
-            int queued = health.rankedQueueSize + health.casualQueueSize;
+            int queued = health.rankedQueueSize + health.casualQueueSize + health.public3pQueueSize + health.public4p2v2QueueSize + health.public4pFfaQueueSize;
             _mmServerStatusText.color = Palette.ValidMint;
             _mmServerStatusText.text = $"Server Online (v{health.serverVersion}) · {queued} in queue · {health.activeMatches}/{health.maxConcurrentMatches} active matches";
         }
@@ -1115,13 +1318,15 @@ namespace SunnySettlers.UI
             // 2. Top-Center Minimal Territory Crest Pill
             var crest = CreateShadedPanel("TerritoryCrest", _hudPanel.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(268f, 54f), new Vector2(0f, -31f), _glassPillSprite);
             crest.GetComponent<Image>().raycastTarget = false;
+            _territoryCrestRect = crest.GetComponent<RectTransform>();
 
             _blueZoneCountText = CreateText(crest.transform, "BlueZoneCount", "1", 18, Palette.TeamBlueLight, TextAlignmentOptions.Center, new Vector2(-96f, 0f), new Vector2(36f, 28f));
             _blueZoneCountText.characterSpacing = 0f;
             _redZoneCountText = CreateText(crest.transform, "RedZoneCount", "1", 18, Palette.TeamRedLight, TextAlignmentOptions.Center, new Vector2(96f, 0f), new Vector2(36f, 28f));
             _redZoneCountText.characterSpacing = 0f;
 
-            var terrBg = CreatePanel("TerritoryBarBg", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(146f, 10f), Vector2.zero, new Color(0.10f, 0.14f, 0.20f, 0.95f));
+            _terr2pContainer = CreateContainer("Terr2PContainer", crest.transform, Vector2.zero, Vector2.one);
+            var terrBg = CreatePanel("TerritoryBarBg", _terr2pContainer.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(146f, 10f), Vector2.zero, new Color(0.10f, 0.14f, 0.20f, 0.95f));
             terrBg.GetComponent<Image>().raycastTarget = false;
             var blueFillObj = CreatePanel("BlueTerrFill", terrBg.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Palette.TeamBlue);
             _blueTerritoryFill = blueFillObj.GetComponent<Image>();
@@ -1146,10 +1351,19 @@ namespace SunnySettlers.UI
             ctImg.color = Palette.UiTextLight;
             ctImg.raycastTarget = false;
 
+            _terrMultiContainer = CreateContainer("TerrMultiContainer", crest.transform, Vector2.zero, Vector2.one);
+            _terrMultiSummaryText = CreateText(_terrMultiContainer.transform, "MultiTerritoryTxt", "B:1  R:1  G:1  P:1", 15, Palette.UiTextLight, TextAlignmentOptions.Center, Vector2.zero, new Vector2(360f, 28f));
+            _terrMultiSummaryText.richText = true;
+            _terrMultiSummaryText.characterSpacing = 0.2f;
+            _terrMultiContainer.SetActive(false);
+
             var enemySub = CreateShadedPanel("EnemyArmyPill", crest.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(246f, 30f), new Vector2(0f, -33f), _glassSubPillSprite);
             enemySub.GetComponent<Image>().raycastTarget = false;
-            _territoryText = CreateText(enemySub.transform, "TerritoryLabel", "Red Army: 2", 11, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(120f, 20f));
-            _territoryText.characterSpacing = 0.5f;
+            _enemyArmyPillRect = enemySub.GetComponent<RectTransform>();
+            _territoryText = CreateText(enemySub.transform, "TerritoryLabel", "Red Army: 2", 11, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(232f, 20f));
+            _territoryText.richText = true;
+            _territoryText.characterSpacing = 0.4f;
+            _territoryLabelRect = _territoryText.GetComponent<RectTransform>();
 
             // 3. Top-Right Circular Shaded Glass Controls
             var speedGo = CreateShadedCircleButton("SpeedButton", _hudPanel.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-138f, -34f), 54f, out _speedBtnBg, () =>
@@ -1205,6 +1419,7 @@ namespace SunnySettlers.UI
 
             // 4. Compact Bottom-Center 2-Tab Build Drawer
             var econTab = CreateShadedPanel("Tab_Economy", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(138f, 38f), new Vector2(-82f, 118f), _glassTabActiveSprite);
+            _buildDockTabEconObj = econTab;
             _econTabBg = econTab.GetComponent<Image>();
             _econTabLabel = CreateText(econTab.transform, "Label", "ECONOMY", 11, Palette.UiTextDark, TextAlignmentOptions.Center, Vector2.zero, new Vector2(118f, 22f));
             _econTabLabel.characterSpacing = 0.8f;
@@ -1215,6 +1430,7 @@ namespace SunnySettlers.UI
             });
 
             var milTab = CreateShadedPanel("Tab_Military", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(202f, 38f), new Vector2(88f, 118f), _glassTabInactiveSprite);
+            _buildDockTabMilObj = milTab;
             _milTabBg = milTab.GetComponent<Image>();
             _milTabLabel = CreateText(milTab.transform, "Label", "MILITARY & DEFENSE", 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, Vector2.zero, new Vector2(180f, 22f));
             _milTabLabel.characterSpacing = 0.8f;
@@ -1225,6 +1441,12 @@ namespace SunnySettlers.UI
             });
 
             _buildDockObj = CreateShadedPanel("BuildDock", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(600f, 106f), new Vector2(0f, 56f), _glassPanelSprite);
+
+            _spectatorBannerObj = CreateShadedPanel("SpectatorBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(560f, 52f), new Vector2(0f, 44f), _glassPanelSprite);
+            _spectatorBannerObj.GetComponent<Image>().raycastTarget = false;
+            _spectatorBannerText = CreateText(_spectatorBannerObj.transform, "SpectatorTxt", "ELIMINATED — SPECTATING MATCH (YOU MAY LEAVE ANYTIME)", 13, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(528f, 30f));
+            _spectatorBannerText.characterSpacing = 0.5f;
+            _spectatorBannerObj.SetActive(false);
 
             var econRow = CreateContainer("EconomyTabRow", _buildDockObj.transform, Vector2.zero, Vector2.one);
             _econTabRowRect = econRow.GetComponent<RectTransform>();
@@ -1770,7 +1992,24 @@ namespace SunnySettlers.UI
         {
             if (_endSummary == null || _director == null) return;
             float mins = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds / 60f : 0f;
+            MatchConfig cfg = GameManager.Instance != null ? GameManager.Instance.CurrentMatchConfig : null;
+            string formatLine = string.Empty;
+            if (cfg != null && cfg.PlayerCount >= 3)
+            {
+                if (cfg.Format == MatchFormat.Teams2v2)
+                {
+                    int teamId = cfg.GetTeamId(LocalFaction);
+                    int teamZones = _director.Territory.GetTeamOwnedZoneCount(teamId);
+                    int totalZones = Mathf.Max(1, _director.Territory.TotalZoneCount);
+                    formatLine = $"2v2 Teams · Team Land: {teamZones}/{totalZones} zones\n";
+                }
+                else
+                {
+                    formatLine = $"{MatchQueueUtility.FormatToWireName(cfg.Format).ToUpperInvariant()} ({cfg.PlayerCount}P)\n";
+                }
+            }
             string baseText =
+                $"{formatLine}" +
                 $"Land Controlled: {_director.Territory.GetOwnedPercent(LocalFaction):F0}%\n" +
                 $"Houses Built: {_director.PlayerBuildingsBuilt}   |   Assaults Won: {_director.PlayerBattlesWon}\n" +
                 $"Match Time: {mins:F1} min";
@@ -1836,6 +2075,19 @@ namespace SunnySettlers.UI
                 _lastLocalFaction = localFaction;
                 if (_soldiersText != null) _soldiersText.color = Palette.GetFactionColor(localFaction, true);
                 _lastEnemySoldiers = -1;
+                _lastMultiTerrSignature = -1;
+            }
+
+            bool spectating = GameManager.Instance != null && GameManager.Instance.IsLocalEliminatedSpectating;
+            if (spectating != _lastSpectatingState)
+            {
+                _lastSpectatingState = spectating;
+                if (_buildDockObj != null) _buildDockObj.SetActive(!spectating);
+                if (_buildDockTabEconObj != null) _buildDockTabEconObj.SetActive(!spectating);
+                if (_buildDockTabMilObj != null) _buildDockTabMilObj.SetActive(!spectating);
+                if (spectating && _cardHoverObj != null) _cardHoverObj.SetActive(false);
+                if (spectating && _placementBannerObj != null) _placementBannerObj.SetActive(false);
+                if (_spectatorBannerObj != null) _spectatorBannerObj.SetActive(spectating);
             }
 
             FactionEconomy econ = _director.GetEconomy(localFaction);
@@ -1909,27 +2161,109 @@ namespace SunnySettlers.UI
                 _villagersText.text = totalPop.ToString();
             }
 
-            int blueZones = _director.Territory.BlueZoneCount;
-            int redZones = _director.Territory.RedZoneCount;
-            int enemySoldiers = _director.CountUnits(enemyFaction, UnitType.Soldier);
+            MatchConfig matchCfg = GameManager.Instance != null ? GameManager.Instance.CurrentMatchConfig : null;
+            int playerCount = matchCfg != null ? matchCfg.PlayerCount : 2;
             int bridgeRemSec = _director.AreBridgesOpen ? -1 : Mathf.CeilToInt(_director.BridgesOpenRemainingSeconds);
-            if (blueZones != _lastBlueZones || redZones != _lastRedZones || enemySoldiers != _lastEnemySoldiers || bridgeRemSec != _lastBridgeRemSec)
+            if (playerCount <= 2)
             {
-                _lastBlueZones = blueZones;
-                _lastRedZones = redZones;
-                _lastEnemySoldiers = enemySoldiers;
-                _lastBridgeRemSec = bridgeRemSec;
-                int leftZ = localFaction == Faction.Red ? redZones : blueZones;
-                int rightZ = localFaction == Faction.Red ? blueZones : redZones;
-                float sum = Mathf.Max(1f, blueZones + redZones);
-                _blueTerritoryFill.fillAmount = blueZones / sum;
-                _redTerritoryFill.fillAmount = redZones / sum;
-                if (_blueZoneCountText != null) _blueZoneCountText.text = leftZ.ToString();
-                if (_redZoneCountText != null) _redZoneCountText.text = rightZ.ToString();
-                string enemyLabel = enemyFaction == Faction.Red ? "Red" : "Blue";
-                _territoryText.text = bridgeRemSec > 0
-                    ? $"{enemyLabel} Army: {enemySoldiers} · Bridges {GameConfig.FormatCountdownMMSS(bridgeRemSec)}"
-                    : $"{enemyLabel} Army: {enemySoldiers}";
+                if (_terr2pContainer != null && !_terr2pContainer.activeSelf)
+                {
+                    _terr2pContainer.SetActive(true);
+                    if (_terrMultiContainer != null) _terrMultiContainer.SetActive(false);
+                    if (_blueZoneCountText != null) _blueZoneCountText.gameObject.SetActive(true);
+                    if (_redZoneCountText != null) _redZoneCountText.gameObject.SetActive(true);
+                    if (_territoryCrestRect != null) _territoryCrestRect.sizeDelta = new Vector2(268f, 54f);
+                    if (_enemyArmyPillRect != null) _enemyArmyPillRect.sizeDelta = new Vector2(246f, 30f);
+                    if (_territoryLabelRect != null) _territoryLabelRect.sizeDelta = new Vector2(232f, 20f);
+                }
+
+                int blueZones = _director.Territory.BlueZoneCount;
+                int redZones = _director.Territory.RedZoneCount;
+                int enemySoldiers = _director.CountUnits(enemyFaction, UnitType.Soldier);
+                if (blueZones != _lastBlueZones || redZones != _lastRedZones || enemySoldiers != _lastEnemySoldiers || bridgeRemSec != _lastBridgeRemSec)
+                {
+                    _lastBlueZones = blueZones;
+                    _lastRedZones = redZones;
+                    _lastEnemySoldiers = enemySoldiers;
+                    _lastBridgeRemSec = bridgeRemSec;
+                    int leftZ = localFaction == Faction.Red ? redZones : blueZones;
+                    int rightZ = localFaction == Faction.Red ? blueZones : redZones;
+                    float sum = Mathf.Max(1f, blueZones + redZones);
+                    _blueTerritoryFill.fillAmount = blueZones / sum;
+                    _redTerritoryFill.fillAmount = redZones / sum;
+                    if (_blueZoneCountText != null) _blueZoneCountText.text = leftZ.ToString();
+                    if (_redZoneCountText != null) _redZoneCountText.text = rightZ.ToString();
+                    string enemyLabel = enemyFaction == Faction.Red ? "Red" : "Blue";
+                    _territoryText.text = bridgeRemSec > 0
+                        ? $"{enemyLabel} Army: {enemySoldiers} · Bridges {GameConfig.FormatCountdownMMSS(bridgeRemSec)}"
+                        : $"{enemyLabel} Army: {enemySoldiers}";
+                }
+            }
+            else
+            {
+                if (_terrMultiContainer != null && !_terrMultiContainer.activeSelf)
+                {
+                    if (_terr2pContainer != null) _terr2pContainer.SetActive(false);
+                    _terrMultiContainer.SetActive(true);
+                    if (_blueZoneCountText != null) _blueZoneCountText.gameObject.SetActive(false);
+                    if (_redZoneCountText != null) _redZoneCountText.gameObject.SetActive(false);
+                    if (_territoryCrestRect != null) _territoryCrestRect.sizeDelta = new Vector2(396f, 54f);
+                    if (_enemyArmyPillRect != null) _enemyArmyPillRect.sizeDelta = new Vector2(372f, 30f);
+                    if (_territoryLabelRect != null) _territoryLabelRect.sizeDelta = new Vector2(354f, 20f);
+                    _lastMultiTerrSignature = -1;
+                }
+
+                int zB = _director.Territory.GetOwnedZoneCount(Faction.Blue);
+                int zR = _director.Territory.GetOwnedZoneCount(Faction.Red);
+                int zG = _director.Territory.GetOwnedZoneCount(Faction.Gold);
+                int zP = playerCount >= 4 ? _director.Territory.GetOwnedZoneCount(Faction.Purple) : 0;
+                int sB = _director.CountUnits(Faction.Blue, UnitType.Soldier);
+                int sR = _director.CountUnits(Faction.Red, UnitType.Soldier);
+                int sG = _director.CountUnits(Faction.Gold, UnitType.Soldier);
+                int sP = playerCount >= 4 ? _director.CountUnits(Faction.Purple, UnitType.Soldier) : 0;
+                int elimMask = (_director.IsFactionEliminated(Faction.Blue) ? 1 : 0)
+                    | (_director.IsFactionEliminated(Faction.Red) ? 2 : 0)
+                    | (_director.IsFactionEliminated(Faction.Gold) ? 4 : 0)
+                    | (_director.IsFactionEliminated(Faction.Purple) ? 8 : 0);
+                int sig = ((zB * 31 + zR) * 31 + zG) * 31 + zP;
+                sig = ((sig * 17 + sB) * 17 + sR) * 17 + sG + sP * 97;
+                sig = (sig * 19 + elimMask) * 37 + bridgeRemSec + (int)matchCfg.Format * 7;
+                if (sig != _lastMultiTerrSignature)
+                {
+                    _lastMultiTerrSignature = sig;
+                    string cB = FormatFactionZoneTag(Faction.Blue, "B", "#62A8FF", zB, _director.IsFactionEliminated(Faction.Blue));
+                    string cR = FormatFactionZoneTag(Faction.Red, "R", "#FF7262", zR, _director.IsFactionEliminated(Faction.Red));
+                    string cG = FormatFactionZoneTag(Faction.Gold, "G", "#F7CE46", zG, _director.IsFactionEliminated(Faction.Gold));
+                    if (matchCfg.Format == MatchFormat.Teams2v2)
+                    {
+                        string cP = FormatFactionZoneTag(Faction.Purple, "P", "#C98BFF", zP, _director.IsFactionEliminated(Faction.Purple));
+                        if (_terrMultiSummaryText != null)
+                        {
+                            _terrMultiSummaryText.text = $"{cB} + {cG}   vs   {cR} + {cP}";
+                        }
+                        int localTeam = matchCfg.GetTeamId(localFaction);
+                        int alliedArmies = localTeam == 0 ? (sB + sG) : (sR + sP);
+                        int enemyArmies = localTeam == 0 ? (sR + sP) : (sB + sG);
+                        _territoryText.text = bridgeRemSec > 0
+                            ? $"Allies: {alliedArmies} vs Foes: {enemyArmies} · Bridges {GameConfig.FormatCountdownMMSS(bridgeRemSec)}"
+                            : $"Allies: {alliedArmies} vs Foes: {enemyArmies}";
+                    }
+                    else
+                    {
+                        string cP = playerCount >= 4 ? "  " + FormatFactionZoneTag(Faction.Purple, "P", "#C98BFF", zP, _director.IsFactionEliminated(Faction.Purple)) : string.Empty;
+                        if (_terrMultiSummaryText != null)
+                        {
+                            _terrMultiSummaryText.text = $"{cB}  {cR}  {cG}{cP}";
+                        }
+                        int foeArmies = (localFaction != Faction.Blue ? sB : 0)
+                            + (localFaction != Faction.Red ? sR : 0)
+                            + (localFaction != Faction.Gold ? sG : 0)
+                            + (playerCount >= 4 && localFaction != Faction.Purple ? sP : 0);
+                        _territoryText.text = bridgeRemSec > 0
+                            ? $"Foe Armies: {foeArmies} · Bridges {GameConfig.FormatCountdownMMSS(bridgeRemSec)}"
+                            : $"Foe Armies: {foeArmies}";
+                    }
+                }
             }
 
             if (_speedBtnLabel != null && GameManager.Instance != null)
@@ -2298,6 +2632,13 @@ namespace SunnySettlers.UI
             slider.maxValue = 1f;
             slider.value = initialVal;
             slider.onValueChanged.AddListener(onChanged);
+        }
+
+        private static string FormatFactionZoneTag(Faction faction, string tag, string hexColor, int zones, bool eliminated)
+        {
+            return eliminated
+                ? $"<color=#7A828F>{tag}:0</color>"
+                : $"<color={hexColor}>{tag}:{zones}</color>";
         }
     }
 }

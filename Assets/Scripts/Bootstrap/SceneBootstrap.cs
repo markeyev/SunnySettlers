@@ -67,8 +67,13 @@ namespace SunnySettlers.Bootstrap
             ambient.Initialize(world, fog, director);
 
             var aiObj = new GameObject("EnemyAIController");
-            var enemyAi = aiObj.AddComponent<EnemyAIController>();
-            enemyAi.Initialize(director);
+            // Red first so FindAnyObjectByType<EnemyAIController>() consistently returns Red AI in 1v1 tests
+            Faction[] aiOrder = { Faction.Red, Faction.Gold, Faction.Purple, Faction.Blue };
+            for (int f = 0; f < aiOrder.Length; f++)
+            {
+                var aiCtrl = aiObj.AddComponent<EnemyAIController>();
+                aiCtrl.Initialize(director, aiOrder[f]);
+            }
 
             var placeObj = new GameObject("BuildPlacementController");
             var placement = placeObj.AddComponent<BuildPlacementController>();

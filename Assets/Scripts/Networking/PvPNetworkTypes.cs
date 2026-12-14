@@ -10,8 +10,8 @@ namespace SunnySettlers.Networking
     /// </summary>
     public static class PvPConfig
     {
-        public const int MaxPlayers = 2;
-        public const int MaxRelevantObjects = 160;
+        public const int MaxPlayers = 4;
+        public const int MaxRelevantObjects = 240;
         public const float UnitSnapshotRateHz = 10f;
         public const float BuildingSnapshotRateHz = 2f;
         public const float ResourceSnapshotRateHz = 2f;
@@ -37,12 +37,17 @@ namespace SunnySettlers.Networking
 
         public static bool TryResolveClientVictory(Faction winner, Faction localFaction, out bool clientWon)
         {
+            return TryResolveClientVictory(winner, localFaction, null, out clientWon);
+        }
+
+        public static bool TryResolveClientVictory(Faction winner, Faction localFaction, MatchConfig matchConfig, out bool clientWon)
+        {
             if (winner == Faction.None || localFaction == Faction.None)
             {
                 clientWon = false;
                 return false;
             }
-            clientWon = winner == localFaction;
+            clientWon = matchConfig != null ? matchConfig.AreAllies(winner, localFaction) : (winner == localFaction);
             return true;
         }
     }
@@ -72,13 +77,42 @@ namespace SunnySettlers.Networking
     {
         public short BlueWood, BlueStone, BlueFood, BlueReservedWood, BlueReservedStone;
         public short RedWood, RedStone, RedFood, RedReservedWood, RedReservedStone;
-        public byte FedFlags; // bit 0: blue fed, bit 1: red fed
-        public uint BlueFogMask;
-        public uint RedFogMask;
+        public short GoldWood, GoldStone, GoldFood, GoldReservedWood, GoldReservedStone;
+        public short PurpleWood, PurpleStone, PurpleFood, PurpleReservedWood, PurpleReservedStone;
+        public byte FedFlags; // bits 0..3: Blue, Red, Gold, Purple
+        public byte EliminatedFlags; // bits 0..3: Blue, Red, Gold, Purple
+        public ulong BlueFogMask;
+        public ulong RedFogMask;
+        public ulong GoldFogMask;
+        public ulong PurpleFogMask;
         public float MatchElapsedSeconds;
 
         public bool BlueFed => (FedFlags & 1) != 0;
         public bool RedFed => (FedFlags & 2) != 0;
+
+        public bool IsFed(Faction faction)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            return idx >= 0 && (FedFlags & (1 << idx)) != 0;
+        }
+
+        public bool IsEliminated(Faction faction)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            return idx >= 0 && (EliminatedFlags & (1 << idx)) != 0;
+        }
+
+        public ulong GetFogMask(Faction faction)
+        {
+            switch (faction)
+            {
+                case Faction.Blue: return BlueFogMask;
+                case Faction.Red: return RedFogMask;
+                case Faction.Gold: return GoldFogMask;
+                case Faction.Purple: return PurpleFogMask;
+                default: return 0UL;
+            }
+        }
 
         public bool Equals(PvPEconomySnapshot other)
         {
@@ -92,9 +126,22 @@ namespace SunnySettlers.Networking
                 && RedFood == other.RedFood
                 && RedReservedWood == other.RedReservedWood
                 && RedReservedStone == other.RedReservedStone
+                && GoldWood == other.GoldWood
+                && GoldStone == other.GoldStone
+                && GoldFood == other.GoldFood
+                && GoldReservedWood == other.GoldReservedWood
+                && GoldReservedStone == other.GoldReservedStone
+                && PurpleWood == other.PurpleWood
+                && PurpleStone == other.PurpleStone
+                && PurpleFood == other.PurpleFood
+                && PurpleReservedWood == other.PurpleReservedWood
+                && PurpleReservedStone == other.PurpleReservedStone
                 && FedFlags == other.FedFlags
+                && EliminatedFlags == other.EliminatedFlags
                 && BlueFogMask == other.BlueFogMask
                 && RedFogMask == other.RedFogMask
+                && GoldFogMask == other.GoldFogMask
+                && PurpleFogMask == other.PurpleFogMask
                 && Mathf.Abs(MatchElapsedSeconds - other.MatchElapsedSeconds) < 0.25f;
         }
     }

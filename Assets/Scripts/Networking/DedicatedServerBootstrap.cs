@@ -47,9 +47,10 @@ namespace SunnySettlers.Networking
 
             if (GameManager.Instance != null)
             {
+                MatchConfig matchCfg = MatchQueueUtility.CreateMatchConfigForFormat(_config.Format, Faction.None, allHumanSeats: true);
                 GameManager.Instance.ConfigureMatch(
                     MatchMode.DedicatedServer,
-                    Faction.None,
+                    matchCfg,
                     _config.Queue == MatchQueueType.Ranked);
             }
 

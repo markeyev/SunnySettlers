@@ -21,8 +21,11 @@ namespace SunnySettlers.Gameplay
         public FogOfWarSystem Fog { get; private set; }
         public ZoneFenceSystem Fences { get; private set; }
 
-        public FactionEconomy BlueEconomy { get; private set; }
-        public FactionEconomy RedEconomy { get; private set; }
+        public MatchConfig MatchConfig { get; private set; } = MatchConfig.Create1v1();
+        public FactionEconomy BlueEconomy => _economies[0];
+        public FactionEconomy RedEconomy => _economies[1];
+        public FactionEconomy GoldEconomy => _economies[2];
+        public FactionEconomy PurpleEconomy => _economies[3];
         public Faction LocalFaction { get; private set; } = Faction.Blue;
         public Faction EnemyFaction => FactionUtility.GetEnemy(LocalFaction);
         public FactionEconomy LocalEconomy => GetEconomy(LocalFaction);
@@ -68,30 +71,63 @@ namespace SunnySettlers.Gameplay
         private static string[] _trainingPctStrings;
         private int _unitGridFrame = -1;
         private int _unitGridCount = -1;
-        private bool _blueArmyFed = true;
-        private bool _redArmyFed = true;
+        private readonly FactionEconomy[] _economies = new FactionEconomy[FactionUtility.MaxPlayableFactions];
+        private readonly bool[] _armyFed = { true, true, true, true };
+        private readonly bool[] _eliminated = new bool[FactionUtility.MaxPlayableFactions];
+        private readonly List<Faction> _activeFactionsScratch = new List<Faction>(FactionUtility.MaxPlayableFactions);
+        private readonly int[] _soldiersByFaction = new int[FactionUtility.MaxPlayableFactions];
+        private readonly int[] _trainingByFaction = new int[FactionUtility.MaxPlayableFactions];
+        private readonly int[] _maxSoldiersByFaction = new int[FactionUtility.MaxPlayableFactions];
         private float _lastCombatTime = -99f;
         private Vector3 _lastCombatPos;
         private bool _matchEnded;
 
-        public bool IsFactionArmyFed(Faction faction) => faction == Faction.Red ? _redArmyFed : _blueArmyFed;
+        public bool IsFactionArmyFed(Faction faction)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            return idx >= 0 && idx < _armyFed.Length ? _armyFed[idx] : true;
+        }
+
+        public bool AreAllies(Faction a, Faction b) => MatchConfig != null ? MatchConfig.AreAllies(a, b) : (a != Faction.None && a == b);
+        public bool AreEnemies(Faction a, Faction b) => MatchConfig != null ? MatchConfig.AreEnemies(a, b) : (a != Faction.None && b != Faction.None && a != b);
+        public bool IsFactionActive(Faction faction) => MatchConfig != null ? MatchConfig.IsFactionActive(faction) : (faction == Faction.Blue || faction == Faction.Red);
+        public bool IsFactionEliminated(Faction faction)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            return idx < 0 || !IsFactionActive(faction) || _eliminated[idx];
+        }
+
+        public Vector3 GetFactionTownHallDefaultPos(Faction faction)
+        {
+            if (World != null)
+            {
+                Vector3 pos = World.GetTownHallPos(faction);
+                if (pos != Vector3.zero) return pos;
+            }
+            return GameConfig.GetDefaultTownHallPos(faction);
+        }
 
         private void Awake()
         {
             Instance = this;
         }
 
-        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, FogOfWarSystem fog = null, Faction localFaction = Faction.Blue)
+        public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, FogOfWarSystem fog = null, Faction localFaction = Faction.Blue, MatchConfig matchConfig = null)
         {
             World = world;
             Territory = territory;
             Fog = fog;
-            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            MatchConfig = ResolveMatchConfig(matchConfig, localFaction);
+            LocalFaction = MatchConfig.LocalFaction == Faction.None ? Faction.Blue : MatchConfig.LocalFaction;
+
             if (Fog != null)
             {
+                Fog.OnZoneRevealed -= HandleZoneRevealed;
+                Fog.SetMatchConfig(MatchConfig);
                 Fog.OnZoneRevealed += HandleZoneRevealed;
                 Fog.SetViewerFaction(LocalFaction);
             }
+            Territory?.SetMatchConfig(MatchConfig);
             Territory?.SetViewerFaction(LocalFaction);
 
             Fences = gameObject.GetComponent<ZoneFenceSystem>() ?? gameObject.AddComponent<ZoneFenceSystem>();
@@ -104,14 +140,46 @@ namespace SunnySettlers.Gameplay
             _unitsRoot = new GameObject("SettlerUnits").transform;
             _unitsRoot.SetParent(transform, false);
 
-            BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingBlueWood, GameConfig.StartingBlueStone, GameConfig.StartingBlueFood);
-            RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingRedWood, GameConfig.StartingRedStone, GameConfig.StartingRedFood);
-
-            SetupStarterKingdom(Faction.Blue, World != null ? World.BlueTownHallPos : GameConfig.BlueTownHallPos);
-            SetupStarterKingdom(Faction.Red, World != null ? World.RedTownHallPos : GameConfig.RedTownHallPos);
+            InitializeEconomiesAndStarterKingdoms(spawnStarterUnitsAndHalls: true);
 
             Territory.Recalculate(Buildings, ActiveAssaults);
             RefreshFogVisibility();
+        }
+
+        private MatchConfig ResolveMatchConfig(MatchConfig matchConfig, Faction localFaction)
+        {
+            MatchConfig resolved = matchConfig != null
+                ? matchConfig.Clone()
+                : (GameManager.Instance != null && GameManager.Instance.CurrentMatchConfig != null
+                    ? GameManager.Instance.CurrentMatchConfig.Clone()
+                    : MatchConfig.Create1v1(localFaction));
+            if (localFaction != Faction.None)
+                resolved.LocalFaction = localFaction;
+            return resolved;
+        }
+
+        private void InitializeEconomiesAndStarterKingdoms(bool spawnStarterUnitsAndHalls)
+        {
+            for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+            {
+                Faction f = FactionUtility.FromIndex(i);
+                int w = f == Faction.Blue ? GameConfig.StartingBlueWood : GameConfig.StartingRedWood;
+                int s = f == Faction.Blue ? GameConfig.StartingBlueStone : GameConfig.StartingRedStone;
+                int fd = f == Faction.Blue ? GameConfig.StartingBlueFood : GameConfig.StartingRedFood;
+                _economies[i] = new FactionEconomy(f, w, s, fd);
+                _armyFed[i] = true;
+                _eliminated[i] = !MatchConfig.IsFactionActive(f);
+            }
+
+            if (!spawnStarterUnitsAndHalls)
+                return;
+
+            MatchConfig.GetActiveFactions(_activeFactionsScratch);
+            for (int i = 0; i < _activeFactionsScratch.Count; i++)
+            {
+                Faction f = _activeFactionsScratch[i];
+                SetupStarterKingdom(f, GetFactionTownHallDefaultPos(f));
+            }
         }
 
         private void OnDestroy()
@@ -151,8 +219,15 @@ namespace SunnySettlers.Gameplay
 
         public void SetArmyFedFromNetwork(bool blueFed, bool redFed)
         {
-            _blueArmyFed = blueFed;
-            _redArmyFed = redFed;
+            _armyFed[0] = blueFed;
+            _armyFed[1] = redFed;
+        }
+
+        public void SetArmyFedFromNetwork(Faction faction, bool fed)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx >= 0 && idx < _armyFed.Length)
+                _armyFed[idx] = fed;
         }
 
         public bool AreBridgesOpen => World != null && World.AreBridgesOpen;
@@ -167,7 +242,7 @@ namespace SunnySettlers.Gameplay
             Territory?.Recalculate(Buildings, ActiveAssaults);
         }
 
-        public void ResetForSeed(int worldSeed, Faction localFaction, bool authoritativeSim)
+        public void ResetForSeed(int worldSeed, Faction localFaction, bool authoritativeSim, MatchConfig matchConfig = null)
         {
             for (int i = Buildings.Count - 1; i >= 0; i--)
             {
@@ -194,8 +269,6 @@ namespace SunnySettlers.Gameplay
             PlayerBuildingsBuilt = 0;
             PlayerBattlesWon = 0;
             PlayerAssaultsLost = 0;
-            _blueArmyFed = true;
-            _redArmyFed = true;
             IsCombatActive = false;
             ActiveFighterCount = 0;
             _replenishTimer = 0f;
@@ -203,12 +276,13 @@ namespace SunnySettlers.Gameplay
             _fogVisTimer = 0f;
             _upkeepTimer = 0f;
 
-            LocalFaction = localFaction == Faction.None ? Faction.Blue : localFaction;
+            MatchConfig = ResolveMatchConfig(matchConfig, localFaction);
+            LocalFaction = MatchConfig.LocalFaction == Faction.None ? Faction.Blue : MatchConfig.LocalFaction;
             IsAuthoritativeSimulation = authoritativeSim;
 
             if (World != null)
             {
-                World.BuildWorld(worldSeed);
+                World.BuildWorld(worldSeed, MatchConfig != null ? MatchConfig.PlayerCount : 2);
                 if (!authoritativeSim)
                 {
                     for (int i = 0; i < World.ResourceNodes.Count; i++)
@@ -225,6 +299,7 @@ namespace SunnySettlers.Gameplay
             if (Territory != null)
             {
                 Territory.Initialize(World);
+                Territory.SetMatchConfig(MatchConfig);
                 Territory.SetFogOfWar(Fog);
                 Territory.SetViewerFaction(LocalFaction);
             }
@@ -234,7 +309,7 @@ namespace SunnySettlers.Gameplay
             if (Fog != null)
             {
                 Fog.OnZoneRevealed -= HandleZoneRevealed;
-                Fog.Initialize(World, Territory, LocalFaction);
+                Fog.Initialize(World, Territory, LocalFaction, MatchConfig);
                 Fog.OnZoneRevealed += HandleZoneRevealed;
             }
 
@@ -243,14 +318,7 @@ namespace SunnySettlers.Gameplay
             Territory?.SetFenceSystem(Fences);
             Fences.SetViewerFaction(LocalFaction);
 
-            BlueEconomy = new FactionEconomy(Faction.Blue, GameConfig.StartingBlueWood, GameConfig.StartingBlueStone, GameConfig.StartingBlueFood);
-            RedEconomy = new FactionEconomy(Faction.Red, GameConfig.StartingRedWood, GameConfig.StartingRedStone, GameConfig.StartingRedFood);
-
-            if (authoritativeSim)
-            {
-                SetupStarterKingdom(Faction.Blue, World != null ? World.BlueTownHallPos : GameConfig.BlueTownHallPos);
-                SetupStarterKingdom(Faction.Red, World != null ? World.RedTownHallPos : GameConfig.RedTownHallPos);
-            }
+            InitializeEconomiesAndStarterKingdoms(authoritativeSim);
 
             Territory?.Recalculate(Buildings, ActiveAssaults);
             RefreshFogVisibility();
@@ -268,7 +336,7 @@ namespace SunnySettlers.Gameplay
             inst.ZoneCoord = Territory != null ? Territory.WorldToZone(pos) : Vector2Int.zero;
             if (Fog != null)
             {
-                inst.SetFogVisible(owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, inst.ZoneCoord));
+                inst.SetFogVisible(AreAllies(owner, LocalFaction) || Fog.IsZoneExplored(LocalFaction, inst.ZoneCoord));
             }
             Buildings.Add(inst);
             return inst;
@@ -293,7 +361,7 @@ namespace SunnySettlers.Gameplay
 
         private void HandleZoneRevealed(Faction faction, Vector2Int zone)
         {
-            if (faction == LocalFaction)
+            if (AreAllies(faction, LocalFaction))
             {
                 Territory?.Recalculate(Buildings, ActiveAssaults);
                 RefreshFogVisibility();
@@ -309,7 +377,7 @@ namespace SunnySettlers.Gameplay
                 {
                     BuildingInstance b = Buildings[i];
                     if (b == null || b.IsDestroyed) continue;
-                    bool visible = b.Owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, b.ZoneCoord);
+                    bool visible = AreAllies(b.Owner, LocalFaction) || Fog.IsZoneExplored(LocalFaction, b.ZoneCoord);
                     b.SetFogVisible(visible);
                 }
             }
@@ -321,7 +389,7 @@ namespace SunnySettlers.Gameplay
 
                 if (!forceAll && u.HasCachedFogState)
                 {
-                    if (u.Owner == LocalFaction) continue;
+                    if (AreAllies(u.Owner, LocalFaction)) continue;
                     Vector2Int curZone = Territory != null ? Territory.WorldToZone(u.transform.position) : Vector2Int.zero;
                     if (curZone == u.LastFogZone) continue;
 
@@ -334,7 +402,7 @@ namespace SunnySettlers.Gameplay
                 Vector2Int zone = Territory != null ? Territory.WorldToZone(u.transform.position) : Vector2Int.zero;
                 u.LastFogZone = zone;
                 u.HasCachedFogState = true;
-                bool visible = u.Owner == LocalFaction || Fog.IsPositionExplored(LocalFaction, u.transform.position);
+                bool visible = AreAllies(u.Owner, LocalFaction) || Fog.IsPositionExplored(LocalFaction, u.transform.position);
                 u.SetFogVisible(visible);
             }
         }
@@ -351,7 +419,11 @@ namespace SunnySettlers.Gameplay
             return GameConfig.GetStorageCap(ownedZones);
         }
 
-        public FactionEconomy GetEconomy(Faction faction) => faction == Faction.Blue ? BlueEconomy : RedEconomy;
+        public FactionEconomy GetEconomy(Faction faction)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            return (idx >= 0 && idx < _economies.Length) ? _economies[idx] : BlueEconomy;
+        }
 
         private void SetupStarterKingdom(Faction faction, Vector3 hallPos)
         {
@@ -398,8 +470,13 @@ namespace SunnySettlers.Gameplay
                     return false;
                 }
 
-                Faction defender = faction == Faction.Blue ? Faction.Red : Faction.Blue;
-                BuildingInstance enemyTower = Territory.FindEnemyTowerOrHallInZone(zone, defender, Buildings);
+                BuildingInstance enemyTower = Territory.FindAnyEnemyTowerOrHallInZone(zone, faction, Buildings);
+                Faction defender = enemyTower != null ? enemyTower.Owner : Territory.GetZoneOwner(zone);
+                if (!AreEnemies(faction, defender))
+                {
+                    feedback = $"Zone ({zone.x},{zone.y}) is not held by a hostile kingdom!";
+                    return false;
+                }
 
                 econ.TryReserve(spec.WoodCost, spec.StoneCost, spec.FoodCost);
                 BuildingInstance contestedSite = SpawnBuildingInternal(BuildingType.DefenseTower, faction, BuildingState.AssaultContested, pos);
@@ -408,7 +485,7 @@ namespace SunnySettlers.Gameplay
                 var assault = new AssaultOperation(zone, contestedSite, enemyTower, faction, defender, spec.WoodCost, spec.StoneCost);
                 contestedSite.ActiveAssault = assault;
 
-                bool capAiSquad = faction == Faction.Red && (GameManager.Instance == null || !GameManager.Instance.IsOnlinePvP);
+                bool capAiSquad = MatchConfig.IsAIControlled(faction) && (GameManager.Instance == null || !GameManager.Instance.IsOnlinePvP);
                 int sendCount = capAiSquad
                     ? Mathf.Min(_soldierScratch.Count, GameConfig.RedMaxAssaultSquadSize)
                     : _soldierScratch.Count;
@@ -499,13 +576,13 @@ namespace SunnySettlers.Gameplay
                 return false;
             }
 
-            Faction defender = FactionUtility.GetEnemy(faction);
-            BuildingInstance garrison = Territory.FindCompletedMilitiaGarrisonInZone(zone, defender, Buildings);
+            BuildingInstance garrison = Territory.FindAnyEnemyMilitiaGarrisonInZone(zone, faction, Buildings);
             if (garrison == null || garrison.IsDestroyed || garrison.CurrentHp <= 0f)
             {
-                feedback = $"Zone ({zone.x},{zone.y}) has no active Citizen Militia Reserve!";
+                feedback = $"Zone ({zone.x},{zone.y}) has no active enemy Citizen Militia Reserve!";
                 return false;
             }
+            Faction defender = garrison.Owner;
 
             if (World != null && !World.AreBridgesOpen && !World.IsOnFactionHomeSide(faction, garrison.transform.position))
             {
@@ -537,7 +614,7 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            bool capAiSquad = faction == Faction.Red && (GameManager.Instance == null || !GameManager.Instance.IsOnlinePvP);
+            bool capAiSquad = MatchConfig.IsAIControlled(faction) && (GameManager.Instance == null || !GameManager.Instance.IsOnlinePvP);
             int sendCount = capAiSquad
                 ? Mathf.Min(_soldierScratch.Count, GameConfig.RedMaxAssaultSquadSize)
                 : _soldierScratch.Count;
@@ -599,7 +676,7 @@ namespace SunnySettlers.Gameplay
             inst.ZoneCoord = zone;
             if (Fog != null)
             {
-                inst.SetFogVisible(owner == LocalFaction || Fog.IsZoneExplored(LocalFaction, inst.ZoneCoord));
+                inst.SetFogVisible(AreAllies(owner, LocalFaction) || Fog.IsZoneExplored(LocalFaction, inst.ZoneCoord));
             }
             Buildings.Add(inst);
             return inst;
@@ -762,7 +839,7 @@ namespace SunnySettlers.Gameplay
             if (destroyedBuilding == null) return;
             if (destroyedBuilding.Type == BuildingType.TownHall)
             {
-                EndMatchWithWinner(FactionUtility.GetEnemy(destroyedBuilding.Owner));
+                EliminateFaction(destroyedBuilding.Owner);
                 return;
             }
             Territory.Recalculate(Buildings, ActiveAssaults);
@@ -834,23 +911,23 @@ namespace SunnySettlers.Gameplay
         private void CheckTerritoryCaptureAfterTower(BuildingInstance newTower)
         {
             if (_matchEnded) return;
-            Faction enemy = newTower.Owner == Faction.Blue ? Faction.Red : Faction.Blue;
             Vector2Int claimedZone = Territory.WorldToZone(newTower.transform.position);
 
             bool needsRecalc = false;
+            Faction fallenHallOwner = Faction.None;
             for (int i = Buildings.Count - 1; i >= 0; i--)
             {
                 BuildingInstance other = Buildings[i];
-                if (other == null || other.IsDestroyed || other.Owner != enemy) continue;
+                if (other == null || other.IsDestroyed || !AreEnemies(newTower.Owner, other.Owner)) continue;
                 if (Territory.WorldToZone(other.transform.position) != claimedZone) continue;
 
                 if (other.Type == BuildingType.TownHall)
                 {
+                    fallenHallOwner = other.Owner;
                     ReleaseSpecialistUnitsForBuilding(other);
                     other.DestroyBuilding(true);
                     Buildings.RemoveAt(i);
-                    EndMatch(newTower.Owner == LocalFaction);
-                    return;
+                    needsRecalc = true;
                 }
                 else
                 {
@@ -866,15 +943,178 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
+            if (fallenHallOwner != Faction.None)
+            {
+                EliminateFaction(fallenHallOwner);
+                return;
+            }
+
             if (needsRecalc)
             {
                 Territory.Recalculate(Buildings, ActiveAssaults);
             }
         }
 
+        public int GetAliveTeamCount(out int firstAliveTeamId)
+        {
+            firstAliveTeamId = -1;
+            if (MatchConfig == null) return 0;
+
+            int seenMask = 0;
+            int aliveCount = 0;
+            for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+            {
+                Faction f = FactionUtility.FromIndex(i);
+                if (!IsFactionActive(f) || _eliminated[i]) continue;
+                int teamId = MatchConfig.GetTeamId(f);
+                if (teamId < 0) continue;
+                int bit = 1 << teamId;
+                if ((seenMask & bit) == 0)
+                {
+                    seenMask |= bit;
+                    aliveCount++;
+                    if (firstAliveTeamId < 0) firstAliveTeamId = teamId;
+                }
+            }
+            return aliveCount;
+        }
+
+        public void EliminateFaction(Faction victim)
+        {
+            if (_matchEnded) return;
+            int idx = FactionUtility.ToIndex(victim);
+            if (idx < 0 || !IsFactionActive(victim) || _eliminated[idx]) return;
+
+            _eliminated[idx] = true;
+
+            for (int i = ActiveAssaults.Count - 1; i >= 0; i--)
+            {
+                AssaultOperation op = ActiveAssaults[i];
+                if (op == null || op.Attacker == victim || op.Defender == victim)
+                {
+                    op?.CancelByOwner();
+                    ActiveAssaults.RemoveAt(i);
+                }
+            }
+
+            for (int i = ActiveMilitiaSieges.Count - 1; i >= 0; i--)
+            {
+                MilitiaSiegeOperation siege = ActiveMilitiaSieges[i];
+                if (siege == null || siege.Attacker == victim || siege.Defender == victim)
+                {
+                    if (siege != null)
+                    {
+                        siege.IsFinished = true;
+                        for (int a = 0; a < siege.Attackers.Count; a++)
+                        {
+                            if (siege.Attackers[a] != null) siege.Attackers[a].ClearMilitiaSiege();
+                        }
+                    }
+                    ActiveMilitiaSieges.RemoveAt(i);
+                }
+            }
+
+            for (int i = Units.Count - 1; i >= 0; i--)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.Owner == victim)
+                {
+                    FloatingFeedback.SpawnBurst(u.transform.position + Vector3.up * 0.5f, Palette.SmokeSoft, 4, 2.0f, 0.12f);
+                    Destroy(u.gameObject);
+                    Units.RemoveAt(i);
+                }
+            }
+
+            for (int i = Buildings.Count - 1; i >= 0; i--)
+            {
+                BuildingInstance b = Buildings[i];
+                if (b != null && b.Owner == victim)
+                {
+                    b.DestroyBuilding(true);
+                    Buildings.RemoveAt(i);
+                }
+            }
+
+            Territory?.Recalculate(Buildings, ActiveAssaults);
+            RefreshFogVisibility(true);
+
+            int aliveTeams = GetAliveTeamCount(out int survivingTeamId);
+            if (aliveTeams <= 1 && survivingTeamId >= 0)
+            {
+                EndMatchWithWinningTeam(survivingTeamId);
+                return;
+            }
+
+            OnStatusToast?.Invoke($"{FactionUtility.GetDisplayName(victim)} Kingdom eliminated!", victim == LocalFaction);
+            if (victim == LocalFaction)
+            {
+                GameManager.Instance?.SetLocalEliminatedSpectating(true);
+                int localTeam = MatchConfig.GetTeamId(LocalFaction);
+                bool hasAliveAlly = false;
+                for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+                {
+                    Faction f = FactionUtility.FromIndex(i);
+                    if (IsFactionActive(f) && !_eliminated[i] && MatchConfig.GetTeamId(f) == localTeam)
+                    {
+                        hasAliveAlly = true;
+                        break;
+                    }
+                }
+                if (!hasAliveAlly)
+                {
+                    Fog?.RevealAllZones(LocalFaction);
+                    RefreshFogVisibility(true);
+                }
+            }
+        }
+
+        public void EndMatchWithWinningTeam(int winningTeamId)
+        {
+            if (_matchEnded || winningTeamId < 0) return;
+
+            Faction rep = Faction.None;
+            Faction local = LocalFaction;
+            if (MatchConfig != null && MatchConfig.GetTeamId(local) == winningTeamId)
+            {
+                rep = local;
+            }
+            else
+            {
+                for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+                {
+                    Faction f = FactionUtility.FromIndex(i);
+                    if (IsFactionActive(f) && MatchConfig.GetTeamId(f) == winningTeamId)
+                    {
+                        rep = f;
+                        if (!_eliminated[i]) break;
+                    }
+                }
+            }
+            if (rep == Faction.None) return;
+
+            _matchEnded = true;
+            IsCombatActive = false;
+            ActiveFighterCount = 0;
+            OnMatchWinnerResolved?.Invoke(rep);
+            if (GameManager.Instance != null && GameManager.Instance.IsDedicatedServer)
+            {
+                return;
+            }
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.NotifyMatchWinningTeam(winningTeamId);
+            }
+        }
+
         public void EndMatchWithWinner(Faction winner)
         {
             if (_matchEnded || winner == Faction.None) return;
+            int teamId = MatchConfig != null ? MatchConfig.GetTeamId(winner) : -1;
+            if (teamId >= 0)
+            {
+                EndMatchWithWinningTeam(teamId);
+                return;
+            }
             _matchEnded = true;
             IsCombatActive = false;
             ActiveFighterCount = 0;
@@ -888,7 +1128,22 @@ namespace SunnySettlers.Gameplay
 
         public void EndMatch(bool playerWon)
         {
-            EndMatchWithWinner(playerWon ? LocalFaction : EnemyFaction);
+            if (playerWon)
+            {
+                EndMatchWithWinner(LocalFaction);
+                return;
+            }
+            Faction rival = Faction.None;
+            for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+            {
+                Faction f = FactionUtility.FromIndex(i);
+                if (IsFactionActive(f) && AreEnemies(LocalFaction, f))
+                {
+                    rival = f;
+                    break;
+                }
+            }
+            EndMatchWithWinner(rival != Faction.None ? rival : EnemyFaction);
         }
 
         public void NotifyCombatEvent(Vector3 worldPos)
@@ -909,8 +1164,8 @@ namespace SunnySettlers.Gameplay
                 econ.AddResource(res, added);
                 if (res == ResourceType.Food)
                 {
-                    if (faction == Faction.Blue) _blueArmyFed = true;
-                    else _redArmyFed = true;
+                    int idx = FactionUtility.ToIndex(faction);
+                    if (idx >= 0 && idx < _armyFed.Length) _armyFed[idx] = true;
                 }
             }
             return added;
@@ -918,12 +1173,14 @@ namespace SunnySettlers.Gameplay
 
         private void TickArmyFoodUpkeep(Faction faction)
         {
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0 || !IsFactionActive(faction) || _eliminated[idx]) return;
+
             int soldiers = CountUnits(faction, UnitType.Soldier);
             int upkeep = GameConfig.GetArmyFoodUpkeep(soldiers);
             if (upkeep <= 0)
             {
-                if (faction == Faction.Blue) _blueArmyFed = true;
-                else _redArmyFed = true;
+                _armyFed[idx] = true;
                 return;
             }
 
@@ -952,8 +1209,7 @@ namespace SunnySettlers.Gameplay
                 }
             }
 
-            if (faction == Faction.Blue) _blueArmyFed = fed;
-            else _redArmyFed = fed;
+            _armyFed[idx] = fed;
         }
 
         private void Update()
@@ -1160,22 +1416,31 @@ namespace SunnySettlers.Gameplay
             }
 
             // Independent per-Barracks Soldier Training & Defense Tower / Town Hall arrow defense
-            int blueSoldiers = CountUnits(Faction.Blue, UnitType.Soldier);
-            int redSoldiers = CountUnits(Faction.Red, UnitType.Soldier);
-            int blueTraining = 0;
-            int redTraining = 0;
+            for (int f = 0; f < FactionUtility.MaxPlayableFactions; f++)
+            {
+                Faction fac = FactionUtility.FromIndex(f);
+                if (IsFactionActive(fac) && !_eliminated[f])
+                {
+                    _soldiersByFaction[f] = CountUnits(fac, UnitType.Soldier);
+                    _maxSoldiersByFaction[f] = GetMaxSoldiers(fac);
+                }
+                else
+                {
+                    _soldiersByFaction[f] = 0;
+                    _maxSoldiersByFaction[f] = 0;
+                }
+                _trainingByFaction[f] = 0;
+            }
+
             for (int i = 0; i < Buildings.Count; i++)
             {
                 BuildingInstance b = Buildings[i];
                 if (b != null && !b.IsDestroyed && b.State == BuildingState.Complete && b.Type == BuildingType.Barracks && b.IsTrainingSoldier)
                 {
-                    if (b.Owner == Faction.Blue) blueTraining++;
-                    else if (b.Owner == Faction.Red) redTraining++;
+                    int fIdx = FactionUtility.ToIndex(b.Owner);
+                    if (fIdx >= 0) _trainingByFaction[fIdx]++;
                 }
             }
-
-            int blueMaxSoldiers = GetMaxSoldiers(Faction.Blue);
-            int redMaxSoldiers = GetMaxSoldiers(Faction.Red);
 
             for (int i = 0; i < Buildings.Count; i++)
             {
@@ -1189,27 +1454,20 @@ namespace SunnySettlers.Gameplay
                 }
 
                 if (b.Type != BuildingType.Barracks) continue;
-                bool isBlue = b.Owner == Faction.Blue;
-                int count = isBlue ? blueSoldiers : redSoldiers;
-                int maxCap = isBlue ? blueMaxSoldiers : redMaxSoldiers;
+                int fIdx = FactionUtility.ToIndex(b.Owner);
+                if (fIdx < 0 || !IsFactionActive(b.Owner) || _eliminated[fIdx]) continue;
+
+                int count = _soldiersByFaction[fIdx];
+                int maxCap = _maxSoldiersByFaction[fIdx];
                 bool wasTraining = b.IsTrainingSoldier;
-                int otherActive = (isBlue ? blueTraining : redTraining) - (wasTraining ? 1 : 0);
+                int otherActive = _trainingByFaction[fIdx] - (wasTraining ? 1 : 0);
                 if (b.TickBarracksTraining(dt, GetEconomy(b.Owner), count, otherActive, maxCap))
                 {
                     SpawnUnit(UnitType.Soldier, b.Owner, b.GetFrontEntryPoint(), b);
                     FloatingFeedback.SpawnText(b.transform.position + Vector3.up * 2.1f, "+1 Soldier!", Palette.GetFactionColor(b.Owner, true), 0.9f);
-                    if (isBlue)
-                    {
-                        blueSoldiers++;
-                        blueMaxSoldiers = GetMaxSoldiers(Faction.Blue);
-                        blueTraining = Mathf.Max(0, blueTraining - 1);
-                    }
-                    else
-                    {
-                        redSoldiers++;
-                        redMaxSoldiers = GetMaxSoldiers(Faction.Red);
-                        redTraining = Mathf.Max(0, redTraining - 1);
-                    }
+                    _soldiersByFaction[fIdx]++;
+                    _maxSoldiersByFaction[fIdx] = GetMaxSoldiers(b.Owner);
+                    _trainingByFaction[fIdx] = Mathf.Max(0, _trainingByFaction[fIdx] - 1);
                     if (b.Owner == LocalFaction)
                     {
                         ToyAudioManager.Instance?.PlayBuildComplete(b.transform.position);
@@ -1217,8 +1475,7 @@ namespace SunnySettlers.Gameplay
                 }
                 else if (!wasTraining && b.IsTrainingSoldier)
                 {
-                    if (isBlue) blueTraining++;
-                    else redTraining++;
+                    _trainingByFaction[fIdx]++;
                 }
             }
 
@@ -1227,8 +1484,12 @@ namespace SunnySettlers.Gameplay
             if (_replenishTimer >= 6.5f)
             {
                 _replenishTimer = 0f;
-                TryReplenishCivilianWorkers(Faction.Blue);
-                TryReplenishCivilianWorkers(Faction.Red);
+                for (int f = 0; f < FactionUtility.MaxPlayableFactions; f++)
+                {
+                    Faction fac = FactionUtility.FromIndex(f);
+                    if (IsFactionActive(fac) && !_eliminated[f])
+                        TryReplenishCivilianWorkers(fac);
+                }
             }
 
             _alertCheckTimer += dt;
@@ -1249,8 +1510,12 @@ namespace SunnySettlers.Gameplay
             if (_upkeepTimer >= GameConfig.ArmyUpkeepIntervalSeconds)
             {
                 _upkeepTimer = 0f;
-                TickArmyFoodUpkeep(Faction.Blue);
-                TickArmyFoodUpkeep(Faction.Red);
+                for (int f = 0; f < FactionUtility.MaxPlayableFactions; f++)
+                {
+                    Faction fac = FactionUtility.FromIndex(f);
+                    if (IsFactionActive(fac) && !_eliminated[f])
+                        TickArmyFoodUpkeep(fac);
+                }
             }
 
             UpdateCombatState();
@@ -1633,7 +1898,7 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
                 SettlerUnit u = _spatialQueryScratch[i];
-                if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
+                if (u == null || !u.IsAlive || !AreEnemies(myFaction, u.Owner) || u.Type != UnitType.Soldier) continue;
                 if (ignoreAssaultParticipants && u.AssignedAssault != null) continue;
                 float d = PlanarDist(pos, u.transform.position);
                 if (d < bestDist)
@@ -1660,7 +1925,7 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
                 SettlerUnit u = _spatialQueryScratch[i];
-                if (u == null || !u.IsAlive || u.AssignedAssault != op || u.IsAssaultAttacker != wantAttacker) continue;
+                if (u == null || !u.IsAlive || u.AssignedAssault != op || u.IsAssaultAttacker != wantAttacker || !AreEnemies(self.Owner, u.Owner)) continue;
                 float d = PlanarDist(myPos, u.transform.position);
                 if (d < bestDist)
                 {
@@ -1688,7 +1953,7 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < _spatialQueryScratch.Count; i++)
             {
                 SettlerUnit u = _spatialQueryScratch[i];
-                if (u == null || !u.IsAlive || u.Owner == myFaction || u.Type != UnitType.Soldier) continue;
+                if (u == null || !u.IsAlive || !AreEnemies(myFaction, u.Owner) || u.Type != UnitType.Soldier) continue;
                 bool inZone = Territory.WorldToZone(u.transform.position) == towerZone;
                 bool besiegingOurMilitia = u.AssignedMilitiaSiege != null && !u.AssignedMilitiaSiege.IsFinished && u.AssignedMilitiaSiege.TargetZone == towerZone;
                 if (!inZone && !besiegingOurMilitia) continue;
@@ -1715,7 +1980,21 @@ namespace SunnySettlers.Gameplay
 
         public BuildingInstance FindGuardPostForSoldier(Faction faction, int seed)
         {
-            Vector3 enemyHallPos = faction == Faction.Blue ? GameConfig.RedTownHallPos : GameConfig.BlueTownHallPos;
+            Vector3 myHallPos = GetFactionTownHallDefaultPos(faction);
+            Vector3 enemyHallPos = GetFactionTownHallDefaultPos(FactionUtility.GetEnemy(faction));
+            float nearestEnemyDist = float.MaxValue;
+            for (int f = 0; f < FactionUtility.MaxPlayableFactions; f++)
+            {
+                Faction other = FactionUtility.FromIndex(f);
+                if (!AreEnemies(faction, other) || _eliminated[f]) continue;
+                Vector3 candidatePos = GetFactionTownHallDefaultPos(other);
+                float d = PlanarDist(myHallPos, candidatePos);
+                if (d < nearestEnemyDist)
+                {
+                    nearestEnemyDist = d;
+                    enemyHallPos = candidatePos;
+                }
+            }
             BuildingInstance frontierTower = null;
             float bestDist = float.MaxValue;
             _peacefulGuardScratch.Clear();

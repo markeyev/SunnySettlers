@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using SunnySettlers.Core;
+using SunnySettlers.World;
 
 namespace SunnySettlers.Gameplay
 {
@@ -25,11 +26,31 @@ namespace SunnySettlers.Gameplay
         private int _syncedSeed = int.MinValue;
         private System.Random _rng = new System.Random(1337);
 
-        private readonly List<(Vector2Int zone, float score)> _candidateZoneScratch = new List<(Vector2Int zone, float score)>(25);
-        private readonly List<Vector3> _opponentCenterScratch = new List<Vector3>(25);
+        private readonly List<(Vector2Int zone, float score)> _candidateZoneScratch = new List<(Vector2Int zone, float score)>(GameConfig.MaxTotalZones);
+        private readonly List<Vector3> _opponentCenterScratch = new List<Vector3>(GameConfig.MaxTotalZones);
         private readonly List<(AIActionKind action, float score)> _actionScratch = new List<(AIActionKind action, float score)>(8);
         private readonly List<Vector2Int> _homeNeighborsScratch = new List<Vector2Int>(8);
         private readonly List<Vector2Int> _neighborScratch = new List<Vector2Int>(8);
+        private static readonly Vector2Int[] FallbackCoords5x5 = BuildFallbackCoords5x5();
+
+        private static Vector2Int[] BuildFallbackCoords5x5()
+        {
+            var arr = new Vector2Int[GameConfig.TotalZones];
+            int idx = 0;
+            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            {
+                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                {
+                    arr[idx++] = new Vector2Int(x, z);
+                }
+            }
+            return arr;
+        }
+
+        private IReadOnlyList<Vector2Int> GetAllZoneCoords() =>
+            (_director != null && _director.World != null && _director.World.Topology != null)
+                ? _director.World.Topology.AllZoneCoords
+                : FallbackCoords5x5;
 
         public void Initialize(SettlementDirector director, Faction controlledFaction = Faction.Red)
         {
@@ -43,11 +64,13 @@ namespace SunnySettlers.Gameplay
             int seed = (_director != null && _director.World != null && _director.World.CurrentSeed != 0)
                 ? _director.World.CurrentSeed
                 : 1337;
-            if (seed == _syncedSeed) return;
+            int factionSalt = FactionUtility.ToIndex(ControlledFaction);
+            int mixed = seed ^ ((factionSalt + 1) * 0x51A7);
+            if (mixed == _syncedSeed) return;
 
-            _syncedSeed = seed;
-            CurrentPersonality = (AIPersonality)((seed ^ 0x51A7) & 3);
-            _rng = new System.Random(seed ^ 0x2F6E2B1);
+            _syncedSeed = mixed;
+            CurrentPersonality = (AIPersonality)(Mathf.Abs(mixed) & 3);
+            _rng = new System.Random(seed ^ ((factionSalt + 1) * 0x2F6E2B1));
         }
 
         private float NextJitter(float amplitude)
@@ -55,9 +78,38 @@ namespace SunnySettlers.Gameplay
             return (float)(_rng.NextDouble() * 2.0 - 1.0) * amplitude;
         }
 
-        private Vector2Int HomeCoord => ControlledFaction == Faction.Red
-            ? new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1)
-            : Vector2Int.zero;
+        private Vector2Int GetFactionHomeCoord(Faction f)
+        {
+            if (_director != null && _director.Territory != null)
+            {
+                return _director.Territory.WorldToZone(_director.GetFactionTownHallDefaultPos(f));
+            }
+            return f == Faction.Red
+                ? new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1)
+                : Vector2Int.zero;
+        }
+
+        private Vector2Int HomeCoord => GetFactionHomeCoord(ControlledFaction);
+
+        private bool IsHostileOwner(Faction other)
+        {
+            if (other == Faction.None || other == ControlledFaction) return false;
+            return _director != null ? _director.AreEnemies(ControlledFaction, other) : true;
+        }
+
+        private bool IsZoneAdjacentToAnyEnemy(Vector2Int zone)
+        {
+            if (_director == null || _director.Territory == null) return false;
+            for (int i = 0; i < FactionUtility.MaxPlayableFactions; i++)
+            {
+                Faction f = FactionUtility.FromIndex(i);
+                if (IsHostileOwner(f) && _director.Territory.IsZoneAdjacentToFaction(zone, f))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private bool IsExploredByAI(Vector2Int zone)
         {
@@ -82,6 +134,7 @@ namespace SunnySettlers.Gameplay
         {
             if (_director == null) return;
             if (GameManager.Instance != null && (GameManager.Instance.State != GameState.Playing || GameManager.Instance.IsOnlinePvP)) return;
+            if (!_director.MatchConfig.IsAIControlled(ControlledFaction) || _director.IsFactionEliminated(ControlledFaction)) return;
 
             float dt = Time.deltaTime;
             _matchElapsed += dt;
@@ -96,6 +149,7 @@ namespace SunnySettlers.Gameplay
 
         private void EvaluateThinkStep()
         {
+            if (_director.IsFactionEliminated(ControlledFaction)) return;
             SyncPersonalityWithSeed();
 
             FactionEconomy econ = _director.GetEconomy(ControlledFaction);
@@ -104,12 +158,26 @@ namespace SunnySettlers.Gameplay
             CleanupDepletedQuarries();
 
             int aiZones = _director.Territory != null ? _director.Territory.GetOwnedZoneCount(ControlledFaction) : 1;
-            int playerZones = _director.Territory != null ? _director.Territory.GetOwnedZoneCount(OpponentFaction) : 1;
             int aiBuildings = CountCompletedOrPendingBuildings(ControlledFaction);
-            int playerBuildings = CountCompletedOrPendingBuildings(OpponentFaction);
             int aiSoldiers = _director.CountUnits(ControlledFaction, UnitType.Soldier);
-            int playerSoldiers = _director.CountUnits(OpponentFaction, UnitType.Soldier);
             int idleSoldiers = _director.CountAvailableSoldiers(ControlledFaction);
+
+            int enemyCount = 0;
+            int enemyZonesSum = 0;
+            int enemyBuildingsSum = 0;
+            int enemySoldiersMax = 0;
+            for (int f = 0; f < FactionUtility.MaxPlayableFactions; f++)
+            {
+                Faction other = FactionUtility.FromIndex(f);
+                if (!IsHostileOwner(other) || _director.IsFactionEliminated(other)) continue;
+                enemyCount++;
+                enemyZonesSum += _director.Territory != null ? _director.Territory.GetOwnedZoneCount(other) : 1;
+                enemyBuildingsSum += CountCompletedOrPendingBuildings(other);
+                enemySoldiersMax = Mathf.Max(enemySoldiersMax, _director.CountUnits(other, UnitType.Soldier));
+            }
+            int playerZones = enemyCount > 0 ? Mathf.Max(1, Mathf.RoundToInt(enemyZonesSum / (float)enemyCount)) : 1;
+            int playerBuildings = enemyCount > 0 ? Mathf.RoundToInt(enemyBuildingsSum / (float)enemyCount) : 0;
+            int playerSoldiers = enemySoldiersMax;
 
             InspectHomeSecurity(out bool hasUrgentHomeSecurityNeutral, out bool hasSafeHomeBuffer, out bool opponentThreatensHome);
 
@@ -163,8 +231,9 @@ namespace SunnySettlers.Gameplay
                 + _director.CountBuildings(ControlledFaction, BuildingType.Farm)
                 + _director.CountBuildings(ControlledFaction, BuildingType.FishermanHut);
 
+            int totalZones = _director.Territory != null ? _director.Territory.TotalZoneCount : GameConfig.TotalZones;
             bool canExpand = _expandCooldown <= 0f
-                && aiZones < GameConfig.TotalZones
+                && aiZones < totalZones
                 && CanBuildMoreOf(BuildingType.DefenseTower)
                 && econ.CanAfford(towerSpec.WoodCost, towerSpec.StoneCost);
 
@@ -318,14 +387,14 @@ namespace SunnySettlers.Gameplay
             {
                 Vector2Int nbr = _homeNeighborsScratch[i];
                 Faction owner = _director.Territory.GetZoneOwner(nbr);
-                if (owner == OpponentFaction)
+                if (IsHostileOwner(owner))
                 {
                     opponentThreatensHome = true;
                     hasSafeHomeBuffer = false;
                     continue;
                 }
 
-                if (owner == ControlledFaction) continue;
+                if (_director.AreAllies(owner, ControlledFaction)) continue;
 
                 // Neutral neighbor bordering AI Home Zone
                 hasSafeHomeBuffer = false;
@@ -334,7 +403,7 @@ namespace SunnySettlers.Gameplay
                 FillZoneNeighbors(nbr, _neighborScratch);
                 for (int j = 0; j < _neighborScratch.Count; j++)
                 {
-                    if (_director.Territory.GetZoneOwner(_neighborScratch[j]) == OpponentFaction)
+                    if (IsHostileOwner(_director.Territory.GetZoneOwner(_neighborScratch[j])))
                     {
                         hasUrgentNeutral = true;
                         opponentThreatensHome = true;
@@ -399,15 +468,13 @@ namespace SunnySettlers.Gameplay
         private int CountTotalOwnedRemainingStone()
         {
             int total = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) == ControlledFaction)
                 {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) == ControlledFaction)
-                    {
-                        total += _director.GetRemainingStoneInZone(z);
-                    }
+                    total += _director.GetRemainingStoneInZone(z);
                 }
             }
             return total;
@@ -416,15 +483,13 @@ namespace SunnySettlers.Gameplay
         private int CountTotalOwnedStandingTrees()
         {
             int total = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) == ControlledFaction)
                 {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) == ControlledFaction)
-                    {
-                        total += _director.GetTreeCountInZone(z);
-                    }
+                    total += _director.GetTreeCountInZone(z);
                 }
             }
             return total;
@@ -444,14 +509,12 @@ namespace SunnySettlers.Gameplay
         private int CountZonesNeedingQuarry()
         {
             int count = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    if (_director.GetRemainingStoneInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.StoneQuarry)) count++;
-                }
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
+                if (_director.GetRemainingStoneInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.StoneQuarry)) count++;
             }
             return count;
         }
@@ -459,14 +522,12 @@ namespace SunnySettlers.Gameplay
         private int CountForestZonesWithoutWoodcutter()
         {
             int count = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    if (_director.GetTreeCountInZone(z) >= 2 && !HasCompleteOrPendingInZone(z, BuildingType.Woodcutter)) count++;
-                }
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
+                if (_director.GetTreeCountInZone(z) >= 2 && !HasCompleteOrPendingInZone(z, BuildingType.Woodcutter)) count++;
             }
             return count;
         }
@@ -474,16 +535,14 @@ namespace SunnySettlers.Gameplay
         private int CountFoodZonesWithoutHouse()
         {
             int count = 0;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    if (_director.GetFertileFieldCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.Farm)) { count++; continue; }
-                    if (_director.GetFishShoalCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.FishermanHut)) { count++; continue; }
-                    if (_director.GetDeerCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.HunterLodge)) count++;
-                }
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
+                if (_director.GetFertileFieldCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.Farm)) { count++; continue; }
+                if (_director.GetFishShoalCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.FishermanHut)) { count++; continue; }
+                if (_director.GetDeerCountInZone(z) > 0 && !HasCompleteOrPendingInZone(z, BuildingType.HunterLodge)) count++;
             }
             return count;
         }
@@ -510,15 +569,13 @@ namespace SunnySettlers.Gameplay
 
         private bool IsAdjacentToOpponent()
         {
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (!IsExploredByAI(z)) continue;
-                    if (_director.Territory.GetZoneOwner(z) == OpponentFaction && _director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction))
-                        return true;
-                }
+                Vector2Int z = coords[i];
+                if (!IsExploredByAI(z)) continue;
+                if (IsHostileOwner(_director.Territory.GetZoneOwner(z)) && _director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction))
+                    return true;
             }
             return false;
         }
@@ -532,54 +589,55 @@ namespace SunnySettlers.Gameplay
 
             _candidateZoneScratch.Clear();
             var candidates = _candidateZoneScratch;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            IslandTopology topo = _director.World != null ? _director.World.Topology : null;
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    if (!IsExploredByAI(z)) continue;
-                    if (type == BuildingType.StoneQuarry && _director.GetRemainingStoneInZone(z) <= 0) continue;
-                    if (type == BuildingType.Woodcutter && _director.GetTreeCountInZone(z) <= 0) continue;
-                    if (type == BuildingType.HunterLodge && _director.GetDeerCountInZone(z) <= 0) continue;
-                    if (type == BuildingType.Farm && (_director.GetFertileFieldCountInZone(z) <= 0 || HasCompleteOrPendingInZone(z, BuildingType.Farm))) continue;
-                    if (type == BuildingType.FishermanHut && (_director.GetFishShoalCountInZone(z) <= 0 || HasCompleteOrPendingInZone(z, BuildingType.FishermanHut))) continue;
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
+                if (!IsExploredByAI(z)) continue;
+                if (type == BuildingType.StoneQuarry && _director.GetRemainingStoneInZone(z) <= 0) continue;
+                if (type == BuildingType.Woodcutter && _director.GetTreeCountInZone(z) <= 0) continue;
+                if (type == BuildingType.HunterLodge && _director.GetDeerCountInZone(z) <= 0) continue;
+                if (type == BuildingType.Farm && (_director.GetFertileFieldCountInZone(z) <= 0 || HasCompleteOrPendingInZone(z, BuildingType.Farm))) continue;
+                if (type == BuildingType.FishermanHut && (_director.GetFishShoalCountInZone(z) <= 0 || HasCompleteOrPendingInZone(z, BuildingType.FishermanHut))) continue;
 
-                    float score = HasCompleteOrPendingInZone(z, type) ? -100f : 0f;
-                    int homeProgress = ControlledFaction == Faction.Red
+                float score = HasCompleteOrPendingInZone(z, type) ? -100f : 0f;
+                int homeProgress = topo != null && topo.PlayerCount >= 3
+                    ? Mathf.Max(0, 8 - topo.GetHopDistance(ControlledFaction, z))
+                    : (ControlledFaction == Faction.Red
                         ? (z.x + z.y)
-                        : ((GameConfig.ZoneGridCount - 1) * 2 - (z.x + z.y));
+                        : ((GameConfig.ZoneGridCount - 1) * 2 - (z.x + z.y)));
 
-                    // Use home-zone resources before expanding production elsewhere
-                    if (z == homeCoord && ownedZones <= 3) score += 22f;
+                // Use home-zone resources before expanding production elsewhere
+                if (z == homeCoord && ownedZones <= 3) score += 22f;
 
-                    switch (type)
-                    {
-                        case BuildingType.Woodcutter:
-                            score += _director.GetTotalTreeCountInZone(z) * 5f;
-                            break;
-                        case BuildingType.StoneQuarry:
-                            score += _director.GetRemainingStoneInZone(z) * 4f;
-                            break;
-                        case BuildingType.Farm:
-                            score += 40f - _director.GetTotalTreeCountInZone(z) * 4f;
-                            break;
-                        case BuildingType.FishermanHut:
-                            score += _director.HasBridgeInZone(z) ? 15f : 65f;
-                            break;
-                        case BuildingType.HunterLodge:
-                            score += _director.GetDeerCountInZone(z) * 15f + _director.GetTotalTreeCountInZone(z) * 3f;
-                            break;
-                        case BuildingType.Barracks:
-                            score += (z == homeCoord) ? 25f : homeProgress * 3f;
-                            break;
-                        case BuildingType.PathfinderLodge:
-                            score += (z == homeCoord) ? 20f : 0f;
-                            break;
-                    }
-                    score += NextJitter(2.5f);
-                    candidates.Add((z, score));
+                switch (type)
+                {
+                    case BuildingType.Woodcutter:
+                        score += _director.GetTotalTreeCountInZone(z) * 5f;
+                        break;
+                    case BuildingType.StoneQuarry:
+                        score += _director.GetRemainingStoneInZone(z) * 4f;
+                        break;
+                    case BuildingType.Farm:
+                        score += 40f - _director.GetTotalTreeCountInZone(z) * 4f;
+                        break;
+                    case BuildingType.FishermanHut:
+                        score += _director.HasBridgeInZone(z) ? 15f : 65f;
+                        break;
+                    case BuildingType.HunterLodge:
+                        score += _director.GetDeerCountInZone(z) * 15f + _director.GetTotalTreeCountInZone(z) * 3f;
+                        break;
+                    case BuildingType.Barracks:
+                        score += (z == homeCoord) ? 25f : homeProgress * 3f;
+                        break;
+                    case BuildingType.PathfinderLodge:
+                        score += (z == homeCoord) ? 20f : 0f;
+                        break;
                 }
+                score += NextJitter(2.5f);
+                candidates.Add((z, score));
             }
 
             candidates.Sort((a, b) => b.score.CompareTo(a.score));
@@ -627,16 +685,14 @@ namespace SunnySettlers.Gameplay
 
             _opponentCenterScratch.Clear();
             var opponentCenters = _opponentCenterScratch;
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                Vector2Int coord = coords[i];
+                if (!IsExploredByAI(coord)) continue;
+                if (IsHostileOwner(_director.Territory.GetZoneOwner(coord)))
                 {
-                    Vector2Int coord = new Vector2Int(x, z);
-                    if (!IsExploredByAI(coord)) continue;
-                    if (_director.Territory.GetZoneOwner(coord) == OpponentFaction)
-                    {
-                        opponentCenters.Add(_director.Territory.GetZoneCenter(coord));
-                    }
+                    opponentCenters.Add(_director.Territory.GetZoneCenter(coord));
                 }
             }
 
@@ -645,82 +701,82 @@ namespace SunnySettlers.Gameplay
                 + _director.CountBuildings(ControlledFaction, BuildingType.FishermanHut);
             int woodcutters = _director.CountBuildings(ControlledFaction, BuildingType.Woodcutter);
             int quarries = _director.CountBuildings(ControlledFaction, BuildingType.StoneQuarry);
-            Vector3 centerZonePos = _director.Territory.GetZoneCenter(new Vector2Int(2, 2));
+            Vector2Int mapCenterCoord = _director.World != null && _director.World.Topology != null
+                ? _director.World.Topology.GetCenterZoneCoord()
+                : new Vector2Int(2, 2);
+            Vector3 centerZonePos = _director.Territory.GetZoneCenter(mapCenterCoord);
 
             Vector2Int bestZone = default;
             float bestScore = float.MinValue;
             bool foundAny = false;
 
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            for (int ci = 0; ci < coords.Count; ci++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                Vector2Int z = coords[ci];
+                if (!IsExploredByAI(z)) continue;
+                if (_director.Territory.GetZoneOwner(z) != Faction.None) continue;
+                if (!_director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction)) continue;
+
+                bool isHomeNeighbor = ContainsZone(_homeNeighborsScratch, z);
+                if (urgentHomeSecurityOnly && !isHomeNeighbor) continue;
+
+                bool adjOpponent = false;
+                FillZoneNeighbors(z, _neighborScratch);
+                for (int n = 0; n < _neighborScratch.Count; n++)
                 {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (!IsExploredByAI(z)) continue;
-                    if (_director.Territory.GetZoneOwner(z) != Faction.None) continue;
-                    if (!_director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction)) continue;
-
-                    bool isHomeNeighbor = ContainsZone(_homeNeighborsScratch, z);
-                    if (urgentHomeSecurityOnly && !isHomeNeighbor) continue;
-
-                    bool adjOpponent = false;
-                    FillZoneNeighbors(z, _neighborScratch);
-                    for (int n = 0; n < _neighborScratch.Count; n++)
+                    if (IsHostileOwner(_director.Territory.GetZoneOwner(_neighborScratch[n])))
                     {
-                        if (_director.Territory.GetZoneOwner(_neighborScratch[n]) == OpponentFaction)
-                        {
-                            adjOpponent = true;
-                            break;
-                        }
+                        adjOpponent = true;
+                        break;
                     }
+                }
 
-                    Vector3 center = _director.Territory.GetZoneCenter(z);
-                    float distRef;
-                    if (opponentCenters.Count > 0)
+                Vector3 center = _director.Territory.GetZoneCenter(z);
+                float distRef;
+                if (opponentCenters.Count > 0)
+                {
+                    float minDist = float.MaxValue;
+                    for (int b = 0; b < opponentCenters.Count; b++)
                     {
-                        float minDist = float.MaxValue;
-                        for (int b = 0; b < opponentCenters.Count; b++)
-                        {
-                            float d = Vector3.Distance(center, opponentCenters[b]);
-                            if (d < minDist) minDist = d;
-                        }
-                        distRef = minDist;
+                        float d = Vector3.Distance(center, opponentCenters[b]);
+                        if (d < minDist) minDist = d;
                     }
-                    else
-                    {
-                        distRef = Vector3.Distance(center, centerZonePos);
-                    }
+                    distRef = minDist;
+                }
+                else
+                {
+                    distRef = Vector3.Distance(center, centerZonePos);
+                }
 
-                    var eval = new NeutralZoneEvalInput
-                    {
-                        IsHomeNeighbor = isHomeNeighbor,
-                        IsAdjacentToOpponent = adjOpponent,
-                        OpponentWithinTwoHopsOfHome = adjOpponent && isHomeNeighbor,
-                        IsCenterZone = z.x == 2 && z.y == 2,
-                        DistToOpponentOrCenter = distRef,
-                        ZoneTrees = _director.GetTotalTreeCountInZone(z),
-                        ZoneStone = _director.GetRemainingStoneInZone(z),
-                        ZoneFertileFields = _director.GetFertileFieldCountInZone(z),
-                        ZoneFishShoals = _director.GetFishShoalCountInZone(z),
-                        ZoneHasBridge = _director.HasBridgeInZone(z),
-                        ZoneDeer = _director.GetDeerCountInZone(z),
-                        OwnedZones = ownedZones,
-                        OwnedTrees = ownedTrees,
-                        OwnedStoneLeft = ownedStoneLeft,
-                        CurrentWood = econ != null ? econ.Wood : 0,
-                        CurrentStone = econ != null ? econ.Stone : 0,
-                        Woodcutters = woodcutters,
-                        Quarries = quarries,
-                        FoodHouses = totalFoodHouses
-                    };
+                var eval = new NeutralZoneEvalInput
+                {
+                    IsHomeNeighbor = isHomeNeighbor,
+                    IsAdjacentToOpponent = adjOpponent,
+                    OpponentWithinTwoHopsOfHome = adjOpponent && isHomeNeighbor,
+                    IsCenterZone = z == mapCenterCoord,
+                    DistToOpponentOrCenter = distRef,
+                    ZoneTrees = _director.GetTotalTreeCountInZone(z),
+                    ZoneStone = _director.GetRemainingStoneInZone(z),
+                    ZoneFertileFields = _director.GetFertileFieldCountInZone(z),
+                    ZoneFishShoals = _director.GetFishShoalCountInZone(z),
+                    ZoneHasBridge = _director.HasBridgeInZone(z),
+                    ZoneDeer = _director.GetDeerCountInZone(z),
+                    OwnedZones = ownedZones,
+                    OwnedTrees = ownedTrees,
+                    OwnedStoneLeft = ownedStoneLeft,
+                    CurrentWood = econ != null ? econ.Wood : 0,
+                    CurrentStone = econ != null ? econ.Stone : 0,
+                    Woodcutters = woodcutters,
+                    Quarries = quarries,
+                    FoodHouses = totalFoodHouses
+                };
 
-                    float score = EnemyAIStrategy.ScoreNeutralExpansionZone(eval, CurrentPersonality, NextJitter(3.0f));
-                    if (!foundAny || score > bestScore)
-                    {
-                        bestScore = score;
-                        bestZone = z;
-                        foundAny = true;
-                    }
+                float score = EnemyAIStrategy.ScoreNeutralExpansionZone(eval, CurrentPersonality, NextJitter(3.0f));
+                if (!foundAny || score > bestScore)
+                {
+                    bestScore = score;
+                    bestZone = z;
+                    foundAny = true;
                 }
             }
 
@@ -759,13 +815,6 @@ namespace SunnySettlers.Gameplay
         {
             if (!CanBuildMoreOf(BuildingType.DefenseTower)) return false;
 
-            Vector2Int enemyHomeCoord = OpponentFaction == Faction.Red
-                ? new Vector2Int(GameConfig.ZoneGridCount - 1, GameConfig.ZoneGridCount - 1)
-                : Vector2Int.zero;
-            Vector3 enemyHallPos = OpponentFaction == Faction.Red
-                ? (_director.World != null ? _director.World.RedTownHallPos : GameConfig.RedTownHallPos)
-                : (_director.World != null ? _director.World.BlueTownHallPos : GameConfig.BlueTownHallPos);
-
             FillZoneNeighbors(HomeCoord, _homeNeighborsScratch);
 
             int idleSoldiers = _director.CountAvailableSoldiers(ControlledFaction);
@@ -773,50 +822,52 @@ namespace SunnySettlers.Gameplay
             float bestScore = float.MinValue;
             bool found = false;
 
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int ci = 0; ci < coords.Count; ci++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                Vector2Int z = coords[ci];
+                if (!IsExploredByAI(z)) continue;
+                Faction zoneOwner = _director.Territory.GetZoneOwner(z);
+                if (!IsHostileOwner(zoneOwner)) continue;
+                if (!_director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction)) continue;
+
+                Vector2Int enemyHomeCoord = GetFactionHomeCoord(zoneOwner);
+                Vector3 enemyHallPos = _director.GetFactionTownHallDefaultPos(zoneOwner);
+
+                int valuableCount = 0;
+                for (int i = 0; i < _director.Buildings.Count; i++)
                 {
-                    Vector2Int z = new Vector2Int(gx, gz);
-                    if (!IsExploredByAI(z)) continue;
-                    if (_director.Territory.GetZoneOwner(z) != OpponentFaction) continue;
-                    if (!_director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction)) continue;
-
-                    int valuableCount = 0;
-                    for (int i = 0; i < _director.Buildings.Count; i++)
+                    BuildingInstance b = _director.Buildings[i];
+                    if (b == null || b.IsDestroyed || b.Owner != zoneOwner || b.ZoneCoord != z) continue;
+                    if (b.Type == BuildingType.Barracks || b.Type == BuildingType.StoneQuarry || b.Type == BuildingType.Farm || b.Type == BuildingType.FishermanHut)
                     {
-                        BuildingInstance b = _director.Buildings[i];
-                        if (b == null || b.IsDestroyed || b.Owner != OpponentFaction || b.ZoneCoord != z) continue;
-                        if (b.Type == BuildingType.Barracks || b.Type == BuildingType.StoneQuarry || b.Type == BuildingType.Farm || b.Type == BuildingType.FishermanHut)
-                        {
-                            valuableCount++;
-                        }
+                        valuableCount++;
                     }
+                }
 
-                    Vector3 center = _director.Territory.GetZoneCenter(z);
-                    bool bordersAiHome = ContainsZone(_homeNeighborsScratch, z);
-                    float distToEnemyHall = Vector3.Distance(center, enemyHallPos);
-                    float score = EnemyAIStrategy.ScoreAssaultTarget(
-                        z == enemyHomeCoord,
-                        bordersAiHome,
-                        valuableCount,
-                        idleSoldiers,
-                        distToEnemyHall,
-                        CurrentPersonality);
+                Vector3 center = _director.Territory.GetZoneCenter(z);
+                bool bordersAiHome = ContainsZone(_homeNeighborsScratch, z);
+                float distToEnemyHall = Vector3.Distance(center, enemyHallPos);
+                float score = EnemyAIStrategy.ScoreAssaultTarget(
+                    z == enemyHomeCoord,
+                    bordersAiHome,
+                    valuableCount,
+                    idleSoldiers,
+                    distToEnemyHall,
+                    CurrentPersonality);
 
-                    if (!found || score > bestScore)
-                    {
-                        bestScore = score;
-                        bestZone = z;
-                        found = true;
-                    }
+                if (!found || score > bestScore)
+                {
+                    bestScore = score;
+                    bestZone = z;
+                    found = true;
                 }
             }
 
             if (!found) return false;
 
             // Defeat enemy Citizen Militia Reserve first before attempting to place a Watchtower
-            if (_director.Territory.FindCompletedMilitiaGarrisonInZone(bestZone, OpponentFaction, _director.Buildings) != null)
+            if (_director.Territory.FindAnyEnemyMilitiaGarrisonInZone(bestZone, ControlledFaction, _director.Buildings) != null)
             {
                 if (_director.HasActiveMilitiaSiegeInZone(bestZone)) return false;
                 return _director.TryStartMilitiaSiege(ControlledFaction, bestZone, out _);
@@ -848,20 +899,18 @@ namespace SunnySettlers.Gameplay
             if (!CanBuildMoreOf(BuildingType.MilitiaGarrison)) return false;
 
             bool any = false;
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
-                {
-                    var z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    bool threatened = (z == HomeCoord && opponentThreatensHome) || _director.Territory.IsZoneAdjacentToFaction(z, OpponentFaction);
-                    if (!threatened) continue;
-                    if (_director.HasActiveMilitiaSiegeInZone(z)) continue;
-                    if (_director.Territory.HasAnyMilitiaGarrisonInZone(z, _director.Buildings)) continue;
-                    if (_director.Fences != null && _director.Fences.GetCooldownRemaining(z) > 0.05f) continue;
-                    any = true;
-                    if (z == HomeCoord) unprotectedHomeUnderThreat = true;
-                }
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
+                bool threatened = (z == HomeCoord && opponentThreatensHome) || IsZoneAdjacentToAnyEnemy(z);
+                if (!threatened) continue;
+                if (_director.HasActiveMilitiaSiegeInZone(z)) continue;
+                if (_director.Territory.HasAnyMilitiaGarrisonInZone(z, _director.Buildings)) continue;
+                if (_director.Fences != null && _director.Fences.GetCooldownRemaining(z) > 0.05f) continue;
+                any = true;
+                if (z == HomeCoord) unprotectedHomeUnderThreat = true;
             }
             return any;
         }
@@ -879,26 +928,24 @@ namespace SunnySettlers.Gameplay
             float bestScore = float.MinValue;
             bool found = false;
 
-            for (int gx = 0; gx < GameConfig.ZoneGridCount; gx++)
+            IReadOnlyList<Vector2Int> coords = GetAllZoneCoords();
+            for (int i = 0; i < coords.Count; i++)
             {
-                for (int gz = 0; gz < GameConfig.ZoneGridCount; gz++)
+                Vector2Int z = coords[i];
+                if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
+                if (_director.HasActiveMilitiaSiegeInZone(z)) continue;
+                if (_director.Territory.HasAnyMilitiaGarrisonInZone(z, _director.Buildings)) continue;
+                if (_director.Fences != null && _director.Fences.GetCooldownRemaining(z) > 0.05f) continue;
+
+                bool adjEnemy = IsZoneAdjacentToAnyEnemy(z);
+                if (!adjEnemy && !(z == HomeCoord && opponentThreatensHome)) continue;
+
+                float s = (z == HomeCoord ? 100f : 50f) + (adjEnemy ? 35f : 0f);
+                if (!found || s > bestScore)
                 {
-                    var z = new Vector2Int(gx, gz);
-                    if (_director.Territory.GetZoneOwner(z) != ControlledFaction) continue;
-                    if (_director.HasActiveMilitiaSiegeInZone(z)) continue;
-                    if (_director.Territory.HasAnyMilitiaGarrisonInZone(z, _director.Buildings)) continue;
-                    if (_director.Fences != null && _director.Fences.GetCooldownRemaining(z) > 0.05f) continue;
-
-                    bool adjEnemy = _director.Territory.IsZoneAdjacentToFaction(z, OpponentFaction);
-                    if (!adjEnemy && !(z == HomeCoord && opponentThreatensHome)) continue;
-
-                    float s = (z == HomeCoord ? 100f : 50f) + (adjEnemy ? 35f : 0f);
-                    if (!found || s > bestScore)
-                    {
-                        bestScore = s;
-                        bestZone = z;
-                        found = true;
-                    }
+                    bestScore = s;
+                    bestZone = z;
+                    found = true;
                 }
             }
 

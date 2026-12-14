@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 const { DataStore } = require('./store');
-const { MatchmakingQueue } = require('./matchmaker');
+const { MatchmakingQueue, QUEUE_SPECS, normalizeQueueName } = require('./matchmaker');
 const { DedicatedServerPool } = require('./serverPool');
 
 function readVersionConfigFromDisk() {
@@ -158,68 +158,82 @@ function createCoordinatorServer(options = {}) {
 
   function pumpMatches(fallbackHost = '127.0.0.1') {
     const now = Date.now();
-    for (const queueName of ['ranked', 'casual']) {
+    for (const queueName of Object.keys(QUEUE_SPECS)) {
+      const spec = QUEUE_SPECS[queueName];
       while (pool.hasFreeSlot()) {
-        const pair = matchmaker.findPair(queueName, now);
-        if (!pair) break;
+        const group = matchmaker.findGroup(queueName, now);
+        if (!group) break;
 
-        const [tA, tB] = pair;
-        const flip = Math.random() < 0.5;
-        const blueTicket = flip ? tA : tB;
-        const redTicket = flip ? tB : tA;
+        // Shuffle seats randomly across factions so start corners stay fair
+        const shuffled = group.slice();
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = shuffled[i];
+          shuffled[i] = shuffled[j];
+          shuffled[j] = tmp;
+        }
+
+        const players = shuffled.map((ticket, idx) => ({
+          faction: spec.factions[idx],
+          teamId: spec.teams[idx],
+          playerId: ticket.playerId,
+          displayName: ticket.displayName,
+          elo: ticket.elo
+        }));
 
         const alloc = pool.allocateMatch({
           queue: queueName,
-          bluePlayer: blueTicket,
-          redPlayer: redTicket
+          format: spec.format,
+          players
         });
         if (!alloc) break;
+
+        const blueSeat = players.find((p) => p.faction === 'Blue') || players[0];
+        const redSeat = players.find((p) => p.faction === 'Red') || players[1];
 
         store.createMatch({
           matchId: alloc.matchId,
           queue: queueName,
+          format: spec.format,
+          playerCount: spec.playerCount,
+          players,
           port: alloc.port,
           seed: alloc.seed,
           serverSecret: alloc.serverSecret,
-          bluePlayerId: blueTicket.playerId,
-          blueName: blueTicket.displayName,
-          blueElo: blueTicket.elo,
-          redPlayerId: redTicket.playerId,
-          redName: redTicket.displayName,
-          redElo: redTicket.elo
+          bluePlayerId: blueSeat.playerId,
+          blueName: blueSeat.displayName,
+          blueElo: blueSeat.elo,
+          redPlayerId: redSeat.playerId,
+          redName: redSeat.displayName,
+          redElo: redSeat.elo
         });
 
         const hostForClients = alloc.serverHost || fallbackHost;
-        const blueAssignment = {
-          matchId: alloc.matchId,
-          queue: queueName,
-          serverHost: hostForClients,
-          serverPort: alloc.port,
-          joinToken: alloc.blueToken,
-          faction: 'Blue',
-          opponentName: redTicket.displayName,
-          opponentElo: redTicket.elo,
-          seed: alloc.seed,
-          serverVersion
-        };
-        const redAssignment = {
-          matchId: alloc.matchId,
-          queue: queueName,
-          serverHost: hostForClients,
-          serverPort: alloc.port,
-          joinToken: alloc.redToken,
-          faction: 'Red',
-          opponentName: blueTicket.displayName,
-          opponentElo: blueTicket.elo,
-          seed: alloc.seed,
-          serverVersion
-        };
+        const assignments = shuffled.map((ticket, idx) => {
+          const seat = players[idx];
+          const enemies = players.filter((other) => other.teamId !== seat.teamId);
+          const enemyNames = enemies.map((e) => e.displayName).join(', ');
+          const avgEnemyElo = enemies.length > 0
+            ? Math.round(enemies.reduce((acc, e) => acc + e.elo, 0) / enemies.length)
+            : seat.elo;
+          return {
+            matchId: alloc.matchId,
+            queue: queueName,
+            format: spec.format,
+            playerCount: spec.playerCount,
+            serverHost: hostForClients,
+            serverPort: alloc.port,
+            joinToken: alloc.tokensByFaction[seat.faction],
+            faction: seat.faction,
+            teamId: seat.teamId,
+            opponentName: enemyNames,
+            opponentElo: avgEnemyElo,
+            seed: alloc.seed,
+            serverVersion
+          };
+        });
 
-        if (blueTicket === tA) {
-          matchmaker.markMatched(tA, tB, blueAssignment, redAssignment, now);
-        } else {
-          matchmaker.markMatched(tA, tB, redAssignment, blueAssignment, now);
-        }
+        matchmaker.markMatchedGroup(shuffled, assignments, now);
       }
     }
   }
@@ -250,7 +264,10 @@ function createCoordinatorServer(options = {}) {
           activeMatches: pool.activeByMatchId.size,
           maxConcurrentMatches: pool.maxConcurrentMatches,
           rankedQueueSize: matchmaker.waiting.ranked.length,
-          casualQueueSize: matchmaker.waiting.casual.length
+          casualQueueSize: matchmaker.waiting.casual.length,
+          public3pQueueSize: matchmaker.waiting.public_3p.length,
+          public4p2v2QueueSize: matchmaker.waiting.public_4p_2v2.length,
+          public4pFfaQueueSize: matchmaker.waiting.public_4p_ffa.length
         });
       }
 
@@ -277,7 +294,7 @@ function createCoordinatorServer(options = {}) {
           return sendJson(res, 400, { error: 'playerId is required' });
         }
         const profile = store.getOrCreatePlayer(playerId, body.displayName);
-        const queue = body.queue === 'ranked' ? 'ranked' : 'casual';
+        const queue = normalizeQueueName(body.queue);
         const ticket = matchmaker.join({
           playerId: profile.playerId,
           displayName: profile.displayName,
@@ -341,12 +358,13 @@ function createCoordinatorServer(options = {}) {
         }
 
         const body = await readJsonBody(req);
-        if (body.winnerFaction !== 'Blue' && body.winnerFaction !== 'Red') {
-          return sendJson(res, 400, { error: 'winnerFaction must be Blue or Red' });
+        if (!['Blue', 'Red', 'Gold', 'Purple'].includes(body.winnerFaction)) {
+          return sendJson(res, 400, { error: 'winnerFaction must be Blue, Red, Gold, or Purple' });
         }
 
         const result = store.settleMatch(matchId, {
           winnerFaction: body.winnerFaction,
+          winnerTeamId: typeof body.winnerTeamId === 'number' ? body.winnerTeamId : undefined,
           reason: body.reason || 'conquest',
           durationSeconds: Number(body.durationSeconds || 0)
         });

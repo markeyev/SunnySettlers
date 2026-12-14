@@ -23,17 +23,17 @@ namespace SunnySettlers.World
     /// </summary>
     public class ZoneFenceSystem : MonoBehaviour
     {
-        private readonly ZoneFenceData[,] _zones = new ZoneFenceData[GameConfig.ZoneGridCount, GameConfig.ZoneGridCount];
-        private readonly List<ZoneFenceData> _allZoneList = new List<ZoneFenceData>(25);
+        private readonly ZoneFenceData[,] _zones = new ZoneFenceData[GameConfig.MaxZoneGridCount, GameConfig.MaxZoneGridCount];
+        private readonly List<ZoneFenceData> _allZoneList = new List<ZoneFenceData>(GameConfig.MaxTotalZones);
 
         public IReadOnlyList<ZoneFenceData> AllZones => _allZoneList;
 
         public void Initialize(DioramaWorldBuilder world, TerritorySystem territory, FogOfWarSystem fog)
         {
             _allZoneList.Clear();
-            for (int x = 0; x < GameConfig.ZoneGridCount; x++)
+            for (int x = 0; x < GameConfig.MaxZoneGridCount; x++)
             {
-                for (int z = 0; z < GameConfig.ZoneGridCount; z++)
+                for (int z = 0; z < GameConfig.MaxZoneGridCount; z++)
                 {
                     var data = new ZoneFenceData
                     {
@@ -42,7 +42,14 @@ namespace SunnySettlers.World
                         UnderSiege = false
                     };
                     _zones[x, z] = data;
-                    _allZoneList.Add(data);
+                    if (world != null && world.Topology != null)
+                    {
+                        if (world.Topology.IsValidCoord(data.Zone)) _allZoneList.Add(data);
+                    }
+                    else if (x < GameConfig.ZoneGridCount && z < GameConfig.ZoneGridCount)
+                    {
+                        _allZoneList.Add(data);
+                    }
                 }
             }
         }
@@ -52,7 +59,7 @@ namespace SunnySettlers.World
 
         public ZoneFenceData GetZoneData(Vector2Int zone)
         {
-            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.ZoneGridCount || zone.y >= GameConfig.ZoneGridCount)
+            if (zone.x < 0 || zone.y < 0 || zone.x >= GameConfig.MaxZoneGridCount || zone.y >= GameConfig.MaxZoneGridCount)
                 return null;
             return _zones[zone.x, zone.y];
         }

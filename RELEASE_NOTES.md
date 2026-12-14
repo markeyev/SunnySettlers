@@ -1,5 +1,21 @@
 # Sunny Settlers — Release Notes
 
+## v0.36.0 (2026-12-14)
+### Client (`v0.36.0`)
+- **2–4 Player Matches (`1v1`, `3P FFA`, `4P 2v2 Teams`, `4P FFA`)**:
+  - Added full support for **3-player Free-For-All**, **4-player 2v2 Teams** (`Blue + Gold` vs `Red + Purple`), and **4-player Free-For-All**, alongside classic **1v1**, across Solo vs AI skirmishes, Private Rooms, and Public Matchmaking.
+  - Added **Gold** and **Purple** playable factions with distinct royal gold & amethyst coats, banners, roofs, and territory borders (`FactionUtility`, `Palette`).
+- **Larger Symmetric Multi-Kingdom Islands & River Maps (`IslandTopology`, `DioramaWorldBuilder`)**:
+  - **3-Player Maps**: 31-zone 3-fold symmetric island divided by a Y-shaped river with **6 bridges**.
+  - **4-Player Maps**: 41-zone 4-fold symmetric island divided by a `+`-shaped cross river with **8 bridges**.
+  - Cloned starting wedges symmetrically so timber, stone outcrops, fertile fields, wildlife, fish shoals, and capture distances maintain strict parity between all kingdoms.
+- **2v2 Alliances, Spectator Mode & Multi-Faction UI (`GameShellUI`, `FogOfWarSystem`, `SettlementDirector`, `SettlerUnit`)**:
+  - **2v2 Team Play**: Allied kingdoms (`Blue + Gold` vs `Red + Purple`) share Fog of War, never engage in friendly fire, and win together once both enemy Town Halls fall. Eliminated teammates seamlessly transition into **Spectator Mode** while their ally fights on.
+  - **Main Menu & Multiplayer Lobby**: Added skirmish format/faction selectors on the Title Screen, public **3P FFA**, **4P 2v2**, and **4P FFA** queue buttons, Private Room 2–4P format selectors + **Start Match with AI Fill**, and a dynamic multi-faction Territory Crest HUD.
+
+### Server (`v0.36.0`)
+- Added **Public 3P FFA**, **Public 4P 2v2**, and **Public 4P FFA** matchmaking queues, per-match 2–4P dedicated server allocation with token authentication, 64-bit 4-faction fog & snapshot replication, and 2v2 / FFA settlement (`minClientVersion: "0.36.0"`).
+
 ## v0.35.2 (2026-12-13)
 ### Client (`v0.35.2`)
 - **Warm East-to-West Moving Sunlight (`SunWeatherController`, `SceneBootstrap`)**:

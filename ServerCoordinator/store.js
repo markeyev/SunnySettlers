@@ -121,7 +121,7 @@ class DataStore {
     return this.matches[matchId] || null;
   }
 
-  settleMatch(matchId, { winnerFaction, reason = 'conquest', durationSeconds = 0 }) {
+  settleMatch(matchId, { winnerFaction, winnerTeamId, reason = 'conquest', durationSeconds = 0 }) {
     const match = this.matches[matchId];
     if (!match) {
       const err = new Error('Match not found');
@@ -134,7 +134,8 @@ class DataStore {
       return match.result;
     }
 
-    const winnerSide = winnerFaction === 'Red' ? 'Red' : 'Blue';
+    const validFactions = ['Blue', 'Red', 'Gold', 'Purple'];
+    const winnerSide = validFactions.includes(winnerFaction) ? winnerFaction : 'Blue';
     const blue = this._ensureRawPlayer(match.bluePlayerId, match.blueName);
     const red = this._ensureRawPlayer(match.redPlayerId, match.redName);
 
@@ -167,6 +168,38 @@ class DataStore {
         redBefore,
         redAfter: red.elo,
         redDelta: red.elo - redBefore,
+        reason,
+        durationSeconds
+      };
+    } else if (Array.isArray(match.players) && match.players.length >= 3) {
+      const winnerEntry = match.players.find((p) => p.faction === winnerSide);
+      const resolvedTeam = (typeof winnerTeamId === 'number' && Number.isFinite(winnerTeamId))
+        ? winnerTeamId
+        : (winnerEntry ? winnerEntry.teamId : -1);
+      const nowIso = new Date().toISOString();
+
+      for (const seat of match.players) {
+        const rec = this._ensureRawPlayer(seat.playerId, seat.displayName);
+        const isWinner = resolvedTeam >= 0 ? seat.teamId === resolvedTeam : seat.faction === winnerSide;
+        if (isWinner) rec.casualWins += 1;
+        else rec.casualLosses += 1;
+        rec.updatedAt = nowIso;
+      }
+
+      result = {
+        ok: true,
+        isRanked: false,
+        matchId,
+        format: match.format || 'ffa3p',
+        playerCount: match.players.length,
+        winnerFaction: winnerSide,
+        winnerTeamId: resolvedTeam,
+        blueBefore: blue.elo,
+        blueAfter: blue.elo,
+        blueDelta: 0,
+        redBefore: red.elo,
+        redAfter: red.elo,
+        redDelta: 0,
         reason,
         durationSeconds
       };

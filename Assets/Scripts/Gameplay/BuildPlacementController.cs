@@ -548,16 +548,17 @@ namespace SunnySettlers.Gameplay
                             : null;
                         if (garrison != null)
                         {
-                            string mOwner = zoneOwner == LocalFaction ? "Friendly" : FactionUtility.GetDisplayName(zoneOwner);
+                            bool isFriendly = _director.AreAllies(zoneOwner, LocalFaction);
+                            string mOwner = zoneOwner == LocalFaction ? "Friendly" : (isFriendly ? $"Ally {FactionUtility.GetDisplayName(zoneOwner)}" : FactionUtility.GetDisplayName(zoneOwner));
                             int hp = Mathf.CeilToInt(garrison.CurrentHp);
                             int maxHp = Mathf.CeilToInt(garrison.MaxHp);
                             int aliveMilitia = garrison.ActiveMilitiaVisualCount;
-                            bool isEnemyAdj = zoneOwner != LocalFaction && _director.Territory.IsZoneAdjacentToFaction(z, LocalFaction);
+                            bool isEnemyAdj = _director.AreEnemies(LocalFaction, zoneOwner) && _director.Territory.IsZoneAdjacentToFaction(z, LocalFaction);
                             InspectTitle = $"{mOwner} Zone ({z.x},{z.y}) Militia Reserve";
                             InspectDetail = isEnemyAdj
                                 ? $"HP {hp}/{maxHp} ({aliveMilitia}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Click to attack ({_director.CountAvailableSoldiers(LocalFaction)} ready)"
                                 : $"HP {hp}/{maxHp} ({aliveMilitia}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Blocks enemy towers";
-                            InspectAccent = zoneOwner == Faction.Blue ? Palette.TeamBlueLight : Palette.TeamRedLight;
+                            InspectAccent = Palette.GetFactionColor(zoneOwner, true);
                         }
                         else if (_director.Fences.GetCooldownRemaining(z) > 0.05f && zoneOwner == LocalFaction)
                         {
@@ -572,7 +573,7 @@ namespace SunnySettlers.Gameplay
 
         private void PopulateBuildingInspect(BuildingInstance b)
         {
-            string sideLabel = b.Owner == Faction.Blue ? "Blue" : "Red";
+            string sideLabel = FactionUtility.GetDisplayName(b.Owner);
             if (b.State == BuildingState.Blueprint || b.State == BuildingState.UnderConstruction)
             {
                 string stage = b.State == BuildingState.Blueprint ? "Blueprint" : "Under Construction";
@@ -663,7 +664,7 @@ namespace SunnySettlers.Gameplay
                     }
                     break;
                 case BuildingType.MilitiaGarrison:
-                    if (b.Owner != LocalFaction)
+                    if (_director.AreEnemies(LocalFaction, b.Owner))
                     {
                         bool adj = _director.Territory != null && _director.Territory.IsZoneAdjacentToFaction(b.ZoneCoord, LocalFaction);
                         InspectDetail = adj
@@ -681,7 +682,7 @@ namespace SunnySettlers.Gameplay
                     InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Controls Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})";
                     break;
             }
-            InspectAccent = b.Owner == Faction.Blue ? Palette.TeamBlueLight : Palette.TeamRedLight;
+            InspectAccent = Palette.GetFactionColor(b.Owner, true);
         }
 
         private void PopulateStoneInspect(World.ResourceNode stone)
@@ -982,7 +983,7 @@ namespace SunnySettlers.Gameplay
             if (closestHit != null)
             {
                 if (closestHit.Type == BuildingType.MilitiaGarrison
-                    && closestHit.Owner != LocalFaction
+                    && _director.AreEnemies(LocalFaction, closestHit.Owner)
                     && closestHit.State == BuildingState.Complete
                     && closestHit.CurrentHp > 0f
                     && (_director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, closestHit.ZoneCoord))
@@ -1002,7 +1003,7 @@ namespace SunnySettlers.Gameplay
             for (int i = 0; i < _director.Buildings.Count; i++)
             {
                 BuildingInstance b = _director.Buildings[i];
-                if (b == null || b.IsDestroyed || b.Owner == LocalFaction || b.Type != BuildingType.MilitiaGarrison
+                if (b == null || b.IsDestroyed || !_director.AreEnemies(LocalFaction, b.Owner) || b.Type != BuildingType.MilitiaGarrison
                     || b.State != BuildingState.Complete || b.CurrentHp <= 0f)
                 {
                     continue;
@@ -1064,7 +1065,7 @@ namespace SunnySettlers.Gameplay
             if (!TryRaycastGround(ray, out Vector3 hitPos) || !_director.Territory.IsInsidePlayableZones(hitPos)) return false;
             Vector2Int zone = _director.Territory.WorldToZone(hitPos);
             Faction zoneOwner = _director.Territory.GetZoneOwner(zone);
-            if (zoneOwner == LocalFaction || zoneOwner == Faction.None) return false;
+            if (!_director.AreEnemies(LocalFaction, zoneOwner)) return false;
             if (_director.Territory.FindCompletedMilitiaGarrisonInZone(zone, zoneOwner, _director.Buildings) == null) return false;
             if (_director.Fog != null && !_director.Fog.IsZoneExplored(LocalFaction, zone)) return false;
             if (!_director.Territory.IsZoneAdjacentToFaction(zone, LocalFaction)) return false;

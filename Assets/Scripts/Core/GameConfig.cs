@@ -11,14 +11,36 @@ namespace SunnySettlers.Core
         public const float IslandHalfExtent = 74f;
         public const float PlayableHalfExtent = 65f;
 
-        // Discrete 5 x 5 = 25 Zones (each 26m x 26m across [-65, +65])
+        // Discrete 5 x 5 = 25 Zones for 2P; N-fold Voronoi maps up to 4P (max 64 zones in 8x8 backing grid)
         public const int ZoneGridCount = 5;
+        public const int MaxZoneGridCount = 8;
         public const float ZoneSize = 26f;
         public const float ZoneOrigin = -65f;
         public const int TotalZones = ZoneGridCount * ZoneGridCount;
+        public const int MaxTotalZones = MaxZoneGridCount * MaxZoneGridCount;
+
+        public static float GetTerrainHalfExtent(int playerCount)
+        {
+            if (playerCount >= 4) return 128f;
+            if (playerCount == 3) return 118f;
+            return 96f;
+        }
 
         public static Vector3 BlueTownHallPos = new Vector3(-52f, 0f, -52f);
         public static Vector3 RedTownHallPos = new Vector3(52f, 0f, 52f);
+        public static Vector3 GoldTownHallPos = new Vector3(-52f, 0f, 52f);
+        public static Vector3 PurpleTownHallPos = new Vector3(52f, 0f, -52f);
+
+        public static Vector3 GetDefaultTownHallPos(Faction faction)
+        {
+            switch (faction)
+            {
+                case Faction.Red: return RedTownHallPos;
+                case Faction.Gold: return GoldTownHallPos;
+                case Faction.Purple: return PurpleTownHallPos;
+                default: return BlueTownHallPos;
+            }
+        }
 
         public const int StartingWood = 12;
         public const int StartingStone = 6;
@@ -171,7 +193,7 @@ namespace SunnySettlers.Core
             return Mathf.FloorToInt((totalPopulation + 0.0001f) / SoldierPopulationRatio);
         }
 
-        public static float GetSoldierTrainDuration(Faction faction) => faction == Faction.Blue ? SoldierTrainDuration : RedSoldierTrainDuration;
+        public static float GetSoldierTrainDuration(Faction faction) => SoldierTrainDuration;
 
         public static string FormatCountdownMMSS(float remainingSeconds)
         {

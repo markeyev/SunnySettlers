@@ -126,10 +126,18 @@ namespace SunnySettlers.Core
         public static readonly Color TeamBlueLight = Hex("#82B1FF");
         public static readonly Color TeamRed = Hex("#E53935");
         public static readonly Color TeamRedLight = Hex("#FF8A80");
+        public static readonly Color TeamGold = Hex("#E6A817");
+        public static readonly Color TeamGoldLight = Hex("#FFE066");
+        public static readonly Color TeamPurple = Hex("#8E44AD");
+        public static readonly Color TeamPurpleLight = Hex("#C39BD3");
         public static readonly Color HeraldicBlue = Hex("#2B5FA8");
         public static readonly Color HeraldicBlueLight = Hex("#5B8AD0");
         public static readonly Color HeraldicRed = Hex("#AE332C");
         public static readonly Color HeraldicRedLight = Hex("#D6655C");
+        public static readonly Color HeraldicGold = Hex("#D49B1A");
+        public static readonly Color HeraldicGoldLight = Hex("#F2C94C");
+        public static readonly Color HeraldicPurple = Hex("#7B3FA0");
+        public static readonly Color HeraldicPurpleLight = Hex("#A66DD4");
 
         // Ancient Earth, Wattle, Timber & Natural Character Tones
         public static readonly Color WattleDaub = Hex("#E8DAC2");
@@ -245,13 +253,19 @@ namespace SunnySettlers.Core
         {
             if (faction == Faction.Blue) return light ? TeamBlueLight : TeamBlue;
             if (faction == Faction.Red) return light ? TeamRedLight : TeamRed;
+            if (faction == Faction.Gold) return light ? TeamGoldLight : TeamGold;
+            if (faction == Faction.Purple) return light ? TeamPurpleLight : TeamPurple;
             return StoneLight;
         }
+
+        public static Color GetTeamColor(Faction faction, bool light = false) => GetFactionColor(faction, light);
 
         public static Color GetHeraldicColor(Faction faction, bool light = false)
         {
             if (faction == Faction.Blue) return light ? HeraldicBlueLight : HeraldicBlue;
             if (faction == Faction.Red) return light ? HeraldicRedLight : HeraldicRed;
+            if (faction == Faction.Gold) return light ? HeraldicGoldLight : HeraldicGold;
+            if (faction == Faction.Purple) return light ? HeraldicPurpleLight : HeraldicPurple;
             return WoolSlate;
         }
 

@@ -200,17 +200,24 @@ namespace SunnySettlers.Tests.EditMode
                         }
                     }
 
-                    BuildingVisualRefs redRefs = ToyBuildingFactory.Build(vp.buildingType, Faction.Red, holder.transform);
-                    Assert.IsNotNull(redRefs, $"Red prefab build returned null for {vp.buildingType}");
+                    for (int af = 0; af < FactionUtility.AllPlayableFactions.Length; af++)
+                    {
+                        Faction testFaction = FactionUtility.AllPlayableFactions[af];
+                        if (testFaction == Faction.Blue) continue;
+                        BuildingVisualRefs facRefs = ToyBuildingFactory.Build(vp.buildingType, testFaction, holder.transform);
+                        Assert.IsNotNull(facRefs, $"{testFaction} prefab build returned null for {vp.buildingType}");
+                    }
 
                     if (vp.buildingType == BuildingType.DefenseTower
                         || vp.buildingType == BuildingType.TownHall
                         || vp.buildingType == BuildingType.MilitiaGarrison)
                     {
-                        BuildingVisualRefs blueUncombined = ToyBuildingFactory.Build(vp.buildingType, Faction.Blue, holder.transform, true, false);
-                        BuildingVisualRefs redUncombined = ToyBuildingFactory.Build(vp.buildingType, Faction.Red, holder.transform, true, false);
-                        AssertRoofMatchesFaction(blueUncombined.Root.GetComponent<BuildingVisualPrefab>(), Faction.Blue);
-                        AssertRoofMatchesFaction(redUncombined.Root.GetComponent<BuildingVisualPrefab>(), Faction.Red);
+                        for (int af = 0; af < FactionUtility.AllPlayableFactions.Length; af++)
+                        {
+                            Faction testFaction = FactionUtility.AllPlayableFactions[af];
+                            BuildingVisualRefs uncombined = ToyBuildingFactory.Build(vp.buildingType, testFaction, holder.transform, true, false);
+                            AssertRoofMatchesFaction(uncombined.Root.GetComponent<BuildingVisualPrefab>(), testFaction);
+                        }
                     }
                 }
                 finally
@@ -290,8 +297,23 @@ namespace SunnySettlers.Tests.EditMode
                         }
                     }
 
-                    ToyUnitRig redRig = ToyUnitFactory.Build(vp.unitType, Faction.Red, holder.transform);
-                    Assert.IsNotNull(redRig, $"Red unit prefab build returned null for {vp.unitType}");
+                    for (int af = 0; af < FactionUtility.AllPlayableFactions.Length; af++)
+                    {
+                        Faction testFaction = FactionUtility.AllPlayableFactions[af];
+                        if (testFaction == Faction.Blue) continue;
+                        ToyUnitRig facRig = ToyUnitFactory.Build(vp.unitType, testFaction, holder.transform);
+                        Assert.IsNotNull(facRig, $"{testFaction} unit prefab build returned null for {vp.unitType}");
+                        Renderer[] facRenderers = facRig.Root.GetComponentsInChildren<Renderer>(true);
+                        for (int r = 0; r < facRenderers.Length; r++)
+                        {
+                            Material[] mats = facRenderers[r].sharedMaterials;
+                            for (int m = 0; m < mats.Length; m++)
+                            {
+                                Assert.IsNotNull(mats[m], $"Null {testFaction} material slot {m} on {facRenderers[r].name} in '{prefab.name}'");
+                                Assert.AreNotEqual("Hidden/InternalErrorShader", mats[m].shader.name, $"Error shader on {testFaction} {facRenderers[r].name} in '{prefab.name}'");
+                            }
+                        }
+                    }
                 }
                 finally
                 {

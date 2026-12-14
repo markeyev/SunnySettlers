@@ -1,0 +1,231 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using SunnySettlers.Core;
+using SunnySettlers.World;
+using UnityEngine;
+
+namespace SunnySettlers.Tests.EditMode
+{
+    public class MultiPlayerTopologyTests
+    {
+        private static readonly int[] SampleSeeds = { 101, 4242, 7777, 12345, 54321 };
+
+        [Test]
+        public void NFoldTopology_CoastlineAndZoneFairness_MultiSeed()
+        {
+            int[] playerCounts = { 2, 3, 4 };
+            int[] expectedZones = { 25, 31, 41 };
+
+            for (int pi = 0; pi < playerCounts.Length; pi++)
+            {
+                int playerCount = playerCounts[pi];
+                int expectedTotal = expectedZones[pi];
+
+                for (int si = 0; si < SampleSeeds.Length; si++)
+                {
+                    int seed = SampleSeeds[si];
+                    var topo = new IslandTopology(seed, _ => 0f, playerCount);
+
+                    Assert.AreEqual(playerCount, topo.PlayerCount);
+                    Assert.AreEqual(expectedTotal, topo.TotalZones, $"TotalZones mismatch for {playerCount}P seed={seed}");
+                    Assert.AreEqual(expectedTotal, topo.AllZoneCoords.Count);
+
+                    // 1. Exact N-fold rotational coastline symmetry
+                    float step = (Mathf.PI * 2f) / playerCount;
+                    for (int ai = 0; ai < 36; ai++)
+                    {
+                        float ang = (ai / 36f) * Mathf.PI * 2f;
+                        float r0 = topo.SamplePlayableRadius(ang);
+                        for (int s = 1; s < playerCount; s++)
+                        {
+                            float rs = topo.SamplePlayableRadius(ang + s * step);
+                            Assert.AreEqual(r0, rs, 1e-3f, $"Coast asymmetry at {playerCount}P seed={seed} sector={s}");
+                        }
+                    }
+
+                    // 2. BFS connectivity from center zone covers all zones with valid polygons and >20 area
+                    Vector2Int center = topo.GetCenterZoneCoord();
+                    Assert.IsTrue(topo.IsValidCoord(center));
+                    var visited = new HashSet<Vector2Int> { center };
+                    var queue = new Queue<Vector2Int>();
+                    queue.Enqueue(center);
+                    while (queue.Count > 0)
+                    {
+                        Vector2Int cur = queue.Dequeue();
+                        Assert.Greater(topo.GetZoneArea(cur), 20f, $"Degenerate zone {cur} in {playerCount}P seed={seed}");
+                        IReadOnlyList<Vector2Int> nbrs = topo.GetNeighbors(cur);
+                        Assert.Greater(nbrs.Count, 0, $"Isolated zone {cur} in {playerCount}P seed={seed}");
+                        for (int k = 0; k < nbrs.Count; k++)
+                        {
+                            if (visited.Add(nbrs[k])) queue.Enqueue(nbrs[k]);
+                        }
+                    }
+                    Assert.AreEqual(expectedTotal, visited.Count, $"Graph must be connected for {playerCount}P seed={seed}");
+
+                    // 3. Per-sector slot fairness: matching slots across all N sectors have equal area & hop distance
+                    if (playerCount >= 3)
+                    {
+                        for (int slot = 0; slot < 10; slot++)
+                        {
+                            Vector2Int baseCoord = topo.AllZoneCoords[1 + slot];
+                            float baseArea = topo.GetZoneArea(baseCoord);
+                            int baseHops = topo.GetHopDistance(topo.GetFactionForSector(0), baseCoord);
+
+                            for (int s = 1; s < playerCount; s++)
+                            {
+                                Vector2Int secCoord = topo.AllZoneCoords[1 + s * 10 + slot];
+                                Assert.AreEqual(baseArea, topo.GetZoneArea(secCoord), 0.35f,
+                                    $"Zone area parity mismatch {playerCount}P seed={seed} slot={slot} sector={s}");
+                                Assert.AreEqual(baseHops, topo.GetHopDistance(topo.GetFactionForSector(s), secCoord),
+                                    $"Hop distance parity mismatch {playerCount}P seed={seed} slot={slot} sector={s}");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Verify 4P 2v2 places allies adjacent: Blue(0)-Gold(1) vs Red(2)-Purple(3)
+            var topo4 = new IslandTopology(4242, _ => 0f, 4);
+            Assert.AreEqual(0, topo4.GetSectorIndexForFaction(Faction.Blue));
+            Assert.AreEqual(1, topo4.GetSectorIndexForFaction(Faction.Gold));
+            Assert.AreEqual(2, topo4.GetSectorIndexForFaction(Faction.Red));
+            Assert.AreEqual(3, topo4.GetSectorIndexForFaction(Faction.Purple));
+        }
+
+        [Test]
+        public void FogOfWar_Bitmask64_RoundTripsAll41Zones()
+        {
+            var worldGo = new GameObject("TestWorld_4PFog");
+            var fogSrcGo = new GameObject("TestFogSrc");
+            var fogDstGo = new GameObject("TestFogDst");
+            try
+            {
+                var world = worldGo.AddComponent<DioramaWorldBuilder>();
+                world.BuildWorld(7777, 4);
+
+                var matchCfg = MatchConfig.Create4PTeams2v2(Faction.Blue);
+                var fogSrc = fogSrcGo.AddComponent<FogOfWarSystem>();
+                fogSrc.Initialize(world, null, Faction.Blue, matchCfg);
+
+                IReadOnlyList<Vector2Int> coords = world.Topology.AllZoneCoords;
+                Assert.AreEqual(41, coords.Count);
+
+                // Reveal arbitrary spread across lower (<25) and upper (25..40) indices
+                int[] revealIndices = { 0, 1, 5, 17, 25, 29, 34, 39, 40 };
+                for (int i = 0; i < revealIndices.Length; i++)
+                {
+                    fogSrc.RevealZone(Faction.Purple, coords[revealIndices[i]]);
+                }
+
+                ulong mask = fogSrc.PackExploredBitmask64(Faction.Purple);
+                Assert.AreNotEqual(0UL, mask);
+
+                var fogDst = fogDstGo.AddComponent<FogOfWarSystem>();
+                fogDst.Initialize(world, null, Faction.Blue, matchCfg);
+                fogDst.ApplyExploredBitmask(Faction.Purple, mask);
+
+                for (int i = 0; i < coords.Count; i++)
+                {
+                    bool expected = fogSrc.IsZoneExplored(Faction.Purple, coords[i]);
+                    bool actual = fogDst.IsZoneExplored(Faction.Purple, coords[i]);
+                    Assert.AreEqual(expected, actual, $"Bitmask round-trip mismatch at idx={i} coord={coords[i]}");
+                }
+                Assert.AreEqual(fogSrc.GetExploredCount(Faction.Purple), fogDst.GetExploredCount(Faction.Purple));
+            }
+            finally
+            {
+                Object.DestroyImmediate(fogDstGo);
+                Object.DestroyImmediate(fogSrcGo);
+                Object.DestroyImmediate(worldGo);
+            }
+        }
+
+        [Test]
+        public void WorldBuilder_ThreeAndFourPlayer_ResourceParityAndBridgeCounts_MultiSeed()
+        {
+            int[] seeds = { 101, 4242, 12345 };
+            int[] playerCounts = { 3, 4 };
+
+            for (int pi = 0; pi < playerCounts.Length; pi++)
+            {
+                int playerCount = playerCounts[pi];
+                for (int si = 0; si < seeds.Length; si++)
+                {
+                    int seed = seeds[si];
+                    var worldGo = new GameObject($"TestWorld_{playerCount}P_{seed}");
+                    try
+                    {
+                        var world = worldGo.AddComponent<DioramaWorldBuilder>();
+                        world.BuildWorld(seed, playerCount);
+
+                        Assert.AreEqual(playerCount, world.PlayerCount);
+                        Assert.AreEqual(playerCount * 2, world.Bridges.Count,
+                            $"Expected {playerCount * 2} bridges for {playerCount}P seed={seed}");
+
+                        // Verify every bridge connects two distinct adjacent sectors & 2 bridges per river arm
+                        var armCounts = new int[playerCount];
+                        for (int b = 0; b < world.Bridges.Count; b++)
+                        {
+                            BridgeInfo br = world.Bridges[b];
+                            Assert.AreNotEqual(br.SectorA, br.SectorB, $"Bridge {b} must separate two sectors");
+                            armCounts[br.ArmIndex]++;
+                        }
+                        for (int arm = 0; arm < playerCount; arm++)
+                        {
+                            Assert.AreEqual(2, armCounts[arm], $"Arm {arm} must have 2 bridges ({playerCount}P seed={seed})");
+                        }
+
+                        // Verify equal per-sector trees, stone, fertile fields, fish shoals, and wildlife
+                        var sectorTrees = new int[playerCount];
+                        var sectorStone = new int[playerCount];
+                        for (int i = 0; i < world.ResourceNodes.Count; i++)
+                        {
+                            ResourceNode rn = world.ResourceNodes[i];
+                            Vector2Int zone = world.WorldToZoneCoord(rn.transform.position);
+                            int sec = world.Topology.GetSectorForPosition(rn.transform.position);
+                            if (rn.Type == ResourceType.Wood)
+                            {
+                                sectorTrees[sec]++;
+                            }
+                            else if (rn.Type == ResourceType.Stone && zone != world.Topology.GetCenterZoneCoord())
+                            {
+                                sectorStone[sec] += rn.RemainingAmount;
+                            }
+                        }
+
+                        var sectorDeer = new int[playerCount];
+                        for (int i = 0; i < world.Wildlife.Count; i++)
+                        {
+                            int sec = world.Topology.GetSectorForPosition(world.Wildlife[i].transform.position);
+                            sectorDeer[sec]++;
+                        }
+
+                        var sectorFields = new int[playerCount];
+                        for (int i = 0; i < world.FertileFields.Count; i++)
+                        {
+                            int sec = world.Topology.GetSectorForPosition(world.FertileFields[i].transform.position);
+                            sectorFields[sec]++;
+                        }
+
+                        Assert.AreEqual(playerCount, world.FertileFields.Count, $"Expected 1 fertile field per sector ({playerCount}P seed={seed})");
+                        Assert.AreEqual(playerCount, world.FishShoals.Count, $"Expected 1 fish shoal per river arm ({playerCount}P seed={seed})");
+                        Assert.Greater(sectorTrees[0], 18, $"Sector 0 must have healthy forests ({playerCount}P seed={seed})");
+                        Assert.Greater(sectorStone[0], 20, $"Sector 0 must have heartland+neutral stone ({playerCount}P seed={seed})");
+
+                        for (int s = 1; s < playerCount; s++)
+                        {
+                            Assert.AreEqual(sectorTrees[0], sectorTrees[s], $"Tree parity mismatch sector 0 vs {s} ({playerCount}P seed={seed})");
+                            Assert.AreEqual(sectorStone[0], sectorStone[s], $"Stone parity mismatch sector 0 vs {s} ({playerCount}P seed={seed})");
+                            Assert.AreEqual(sectorFields[0], sectorFields[s], $"Fertile field parity mismatch sector 0 vs {s} ({playerCount}P seed={seed})");
+                            Assert.AreEqual(sectorDeer[0], sectorDeer[s], $"Wildlife parity mismatch sector 0 vs {s} ({playerCount}P seed={seed})");
+                        }
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(worldGo);
+                    }
+                }
+            }
+        }
+    }
+}

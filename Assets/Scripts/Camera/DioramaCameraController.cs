@@ -27,6 +27,8 @@ namespace SunnySettlers.CameraRig
         private float _targetDistance = DefaultZoomDistance;
         private float _titleOrbitYaw = 28f;
 
+        public float EffectiveMaxZoomDistance => _world != null && _world.PlayerCount >= 3 ? 88f : MaxZoomDistance;
+
         public Vector3 FocusPoint => _focusPoint;
         public Faction ViewerFaction => _viewerFaction;
         public float Distance => _distance;
@@ -39,22 +41,22 @@ namespace SunnySettlers.CameraRig
             return Mathf.Clamp(normalized, -4f, 4f);
         }
 
-        public static float ComputeNextZoomDistance(float currentDistance, float rawScrollY)
+        public static float ComputeNextZoomDistance(float currentDistance, float rawScrollY, float maxZoom = MaxZoomDistance)
         {
             float norm = NormalizeScrollDelta(rawScrollY);
-            if (Mathf.Abs(norm) < 0.0001f) return Mathf.Clamp(currentDistance, MinZoomDistance, MaxZoomDistance);
-            return Mathf.Clamp(currentDistance * Mathf.Exp(-norm * 0.14f), MinZoomDistance, MaxZoomDistance);
+            if (Mathf.Abs(norm) < 0.0001f) return Mathf.Clamp(currentDistance, MinZoomDistance, maxZoom);
+            return Mathf.Clamp(currentDistance * Mathf.Exp(-norm * 0.14f), MinZoomDistance, maxZoom);
         }
 
-        public static float ComputeBasePitchForDistance(float distance)
+        public static float ComputeBasePitchForDistance(float distance, float maxZoom = MaxZoomDistance)
         {
-            float t = Mathf.InverseLerp(MinZoomDistance, MaxZoomDistance, distance);
+            float t = Mathf.InverseLerp(MinZoomDistance, maxZoom, distance);
             return Mathf.Lerp(28f, 52f, t);
         }
 
         public void ApplyZoomScroll(float rawScrollY)
         {
-            _targetDistance = ComputeNextZoomDistance(_targetDistance, rawScrollY);
+            _targetDistance = ComputeNextZoomDistance(_targetDistance, rawScrollY, EffectiveMaxZoomDistance);
         }
 
         public void SetWorld(DioramaWorldBuilder world, Faction viewerFaction = Faction.Blue)
@@ -70,16 +72,35 @@ namespace SunnySettlers.CameraRig
             }
         }
 
+        private Vector3 ResolveFactionHomePos(Faction faction)
+        {
+            if (_world != null)
+            {
+                Vector3 pos = _world.GetTownHallPos(faction);
+                if (pos != Vector3.zero) return pos;
+            }
+            return GameConfig.GetDefaultTownHallPos(faction);
+        }
+
         public void FocusOnFactionHome(Faction viewerFaction)
         {
             _viewerFaction = viewerFaction == Faction.None ? Faction.Blue : viewerFaction;
-            Vector3 homePos = _viewerFaction == Faction.Red
-                ? (_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos)
-                : (_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
-            Vector3 offset = _viewerFaction == Faction.Red ? new Vector3(-4f, 0f, -3f) : new Vector3(4f, 0f, 3f);
-            _yaw = _viewerFaction == Faction.Red ? 212f : 32f;
-            Vector3 startFocus = homePos + offset;
-            _focusPoint = new Vector3(startFocus.x, _world != null ? _world.SampleHeight(startFocus.x, startFocus.z) : 0f, startFocus.z);
+            Vector3 homePos = ResolveFactionHomePos(_viewerFaction);
+            if (_world == null || _world.PlayerCount <= 2)
+            {
+                Vector3 offset = _viewerFaction == Faction.Red ? new Vector3(-4f, 0f, -3f) : new Vector3(4f, 0f, 3f);
+                _yaw = _viewerFaction == Faction.Red ? 212f : 32f;
+                Vector3 startFocus = homePos + offset;
+                _focusPoint = new Vector3(startFocus.x, _world != null ? _world.SampleHeight(startFocus.x, startFocus.z) : 0f, startFocus.z);
+            }
+            else
+            {
+                Vector2 toCenter2D = new Vector2(-homePos.x, -homePos.z);
+                Vector3 inward = toCenter2D.sqrMagnitude > 0.01f ? new Vector3(toCenter2D.x, 0f, toCenter2D.y).normalized : Vector3.forward;
+                _yaw = Mathf.Atan2(inward.x, inward.z) * Mathf.Rad2Deg;
+                Vector3 startFocus = homePos + inward * 5.0f;
+                _focusPoint = new Vector3(startFocus.x, _world.SampleHeight(startFocus.x, startFocus.z), startFocus.z);
+            }
             ApplyTransformImmediate();
         }
 
@@ -107,11 +128,11 @@ namespace SunnySettlers.CameraRig
             if (state == GameState.Title)
             {
                 _titleOrbitYaw += 4.2f * dt;
-                Vector3 hallPos = _viewerFaction == Faction.Red
-                    ? (_world != null ? _world.RedTownHallPos : GameConfig.RedTownHallPos)
-                    : (_world != null ? _world.BlueTownHallPos : GameConfig.BlueTownHallPos);
-                // Frame the sunlit village and island valley from an open scenic vantage point
-                Vector3 valleyBias = _viewerFaction == Faction.Red ? new Vector3(-3.5f, 1.5f, -3.5f) : new Vector3(3.5f, 1.5f, 3.5f);
+                Vector3 hallPos = ResolveFactionHomePos(_viewerFaction);
+                Vector2 toCenter2D = new Vector2(-hallPos.x, -hallPos.z);
+                Vector3 valleyBias = toCenter2D.sqrMagnitude > 0.01f
+                    ? new Vector3(toCenter2D.x, 0f, toCenter2D.y).normalized * 4.8f + Vector3.up * 1.5f
+                    : new Vector3(3.5f, 1.5f, 3.5f);
                 Vector3 titleFocus = hallPos + valleyBias;
                 Quaternion rot = Quaternion.Euler(31f, _titleOrbitYaw, 0f);
                 Vector3 pos = titleFocus - rot * Vector3.forward * 32f;
@@ -146,11 +167,11 @@ namespace SunnySettlers.CameraRig
 
                 if (kb.equalsKey.isPressed || kb.numpadPlusKey.isPressed)
                 {
-                    _targetDistance = Mathf.Clamp(_targetDistance * Mathf.Exp(-1.6f * dt), MinZoomDistance, MaxZoomDistance);
+                    _targetDistance = Mathf.Clamp(_targetDistance * Mathf.Exp(-1.6f * dt), MinZoomDistance, EffectiveMaxZoomDistance);
                 }
                 if (kb.minusKey.isPressed || kb.numpadMinusKey.isPressed)
                 {
-                    _targetDistance = Mathf.Clamp(_targetDistance * Mathf.Exp(1.6f * dt), MinZoomDistance, MaxZoomDistance);
+                    _targetDistance = Mathf.Clamp(_targetDistance * Mathf.Exp(1.6f * dt), MinZoomDistance, EffectiveMaxZoomDistance);
                 }
             }
 
@@ -159,7 +180,7 @@ namespace SunnySettlers.CameraRig
                 moveInput.Normalize();
                 Vector3 fwd = Quaternion.Euler(0f, _yaw, 0f) * Vector3.forward;
                 Vector3 right = Quaternion.Euler(0f, _yaw, 0f) * Vector3.right;
-                float panSpeed = Mathf.Lerp(14f, 54f, Mathf.InverseLerp(MinZoomDistance, MaxZoomDistance, _distance));
+                float panSpeed = Mathf.Lerp(14f, 54f, Mathf.InverseLerp(MinZoomDistance, EffectiveMaxZoomDistance, _distance));
                 _focusPoint += (fwd * moveInput.z + right * moveInput.x) * (panSpeed * dt);
             }
 
@@ -169,9 +190,9 @@ namespace SunnySettlers.CameraRig
                 {
                     Vector2 delta = mouse.delta.ReadValue();
                     _yaw += delta.x * 0.25f;
-                    float currentPitch = Mathf.Clamp(ComputeBasePitchForDistance(_distance) + _manualPitchBias, MinPitch, MaxPitch);
+                    float currentPitch = Mathf.Clamp(ComputeBasePitchForDistance(_distance, EffectiveMaxZoomDistance) + _manualPitchBias, MinPitch, MaxPitch);
                     float nextPitch = Mathf.Clamp(currentPitch - delta.y * 0.18f, MinPitch, MaxPitch);
-                    _manualPitchBias = Mathf.Clamp(nextPitch - ComputeBasePitchForDistance(_distance), -22f, 22f);
+                    _manualPitchBias = Mathf.Clamp(nextPitch - ComputeBasePitchForDistance(_distance, EffectiveMaxZoomDistance), -22f, 22f);
                 }
 
                 float scroll = mouse.scroll.ReadValue().y;
@@ -196,7 +217,7 @@ namespace SunnySettlers.CameraRig
 
         private float GetEffectivePitch()
         {
-            return Mathf.Clamp(ComputeBasePitchForDistance(_distance) + _manualPitchBias, MinPitch, MaxPitch);
+            return Mathf.Clamp(ComputeBasePitchForDistance(_distance, EffectiveMaxZoomDistance) + _manualPitchBias, MinPitch, MaxPitch);
         }
 
         private Vector3 ComputeDesiredCameraPosition()

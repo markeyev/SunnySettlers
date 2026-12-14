@@ -193,12 +193,12 @@ namespace SunnySettlers.Tests.EditMode
         [Test]
         public void PvPConfig_BudgetsAndSnapshotSize_MatchNetworkingDecisionRecord()
         {
-            Assert.AreEqual(2, PvPConfig.MaxPlayers);
-            Assert.LessOrEqual(PvPConfig.MaxRelevantObjects, 160);
+            Assert.AreEqual(4, PvPConfig.MaxPlayers);
+            Assert.LessOrEqual(PvPConfig.MaxRelevantObjects, 240);
             Assert.GreaterOrEqual(PvPConfig.UnitSnapshotRateHz, 10f);
             Assert.LessOrEqual(PvPConfig.UnitSnapshotRateHz, 20f);
             Assert.LessOrEqual(PvPConfig.TargetMaxBandwidthKBps, 40f);
-            Assert.LessOrEqual(Marshal.SizeOf<PvPEconomySnapshot>(), 64);
+            Assert.LessOrEqual(Marshal.SizeOf<PvPEconomySnapshot>(), 128);
         }
 
         [Test]
