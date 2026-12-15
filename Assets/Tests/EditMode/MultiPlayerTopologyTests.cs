@@ -227,5 +227,93 @@ namespace SunnySettlers.Tests.EditMode
                 }
             }
         }
+
+        [Test]
+        public void HomeZones_AlwaysContainBareMinimumResources_Across2P3P4P_MultiSeed()
+        {
+            int[] seeds = { 1, 7, 42, 101, 4242, 7777, 12345, 54321, 98765, 314159 };
+            int[] playerCounts = { 2, 3, 4 };
+            GameConfig.MapResourceBudget budget = GameConfig.ComputeMapResourceBudget();
+
+            for (int pi = 0; pi < playerCounts.Length; pi++)
+            {
+                int playerCount = playerCounts[pi];
+                for (int si = 0; si < seeds.Length; si++)
+                {
+                    int seed = seeds[si];
+                    var worldGo = new GameObject($"TestHomeMin_{playerCount}P_{seed}");
+                    try
+                    {
+                        var world = worldGo.AddComponent<DioramaWorldBuilder>();
+                        world.BuildWorld(seed, playerCount);
+
+                        for (int s = 0; s < playerCount; s++)
+                        {
+                            Faction faction = world.Topology.GetFactionForSector(s);
+                            Vector2Int homeZone = world.Topology.GetHomeZoneCoord(faction);
+                            Vector3 hallPos = world.GetTownHallPos(faction);
+
+                            int stoneNodesInHome = 0;
+                            int stoneAmountInHome = 0;
+                            int treesInHome = 0;
+                            var stonePositions = new List<Vector3>(2);
+
+                            for (int i = 0; i < world.ResourceNodes.Count; i++)
+                            {
+                                ResourceNode rn = world.ResourceNodes[i];
+                                if (rn == null || world.WorldToZoneCoord(rn.transform.position) != homeZone) continue;
+
+                                float hallDist = Vector2.Distance(
+                                    new Vector2(rn.transform.position.x, rn.transform.position.z),
+                                    new Vector2(hallPos.x, hallPos.z));
+
+                                if (rn.Type == ResourceType.Stone)
+                                {
+                                    stoneNodesInHome++;
+                                    stoneAmountInHome += rn.RemainingAmount;
+                                    stonePositions.Add(rn.transform.position);
+                                    Assert.GreaterOrEqual(hallDist, 4.4f,
+                                        $"Home stone too close to {faction} hall ({playerCount}P seed={seed})");
+                                }
+                                else if (rn.Type == ResourceType.Wood)
+                                {
+                                    treesInHome++;
+                                    Assert.GreaterOrEqual(hallDist, 4.4f,
+                                        $"Home tree too close to {faction} hall ({playerCount}P seed={seed})");
+                                }
+                            }
+
+                            int deerInHome = 0;
+                            for (int i = 0; i < world.Wildlife.Count; i++)
+                            {
+                                WildlifeAgent deer = world.Wildlife[i];
+                                if (deer != null && deer.HomeZone == homeZone) deerInHome++;
+                            }
+
+                            Assert.AreEqual(2, stoneNodesInHome,
+                                $"Home stone node count mismatch for {faction} ({playerCount}P seed={seed})");
+                            Assert.AreEqual(budget.HeartlandStone, stoneAmountInHome,
+                                $"Home stone budget mismatch for {faction} ({playerCount}P seed={seed})");
+                            if (stonePositions.Count == 2)
+                            {
+                                float pairDist = Vector2.Distance(
+                                    new Vector2(stonePositions[0].x, stonePositions[0].z),
+                                    new Vector2(stonePositions[1].x, stonePositions[1].z));
+                                Assert.GreaterOrEqual(pairDist, 1.5f,
+                                    $"Home stone nodes overlapped for {faction} ({playerCount}P seed={seed})");
+                            }
+                            Assert.GreaterOrEqual(treesInHome, budget.HeartlandTrees,
+                                $"Home tree minimum ({budget.HeartlandTrees}) violated for {faction} ({playerCount}P seed={seed}): got {treesInHome}");
+                            Assert.GreaterOrEqual(deerInHome, budget.HeartlandDeer,
+                                $"Home deer minimum ({budget.HeartlandDeer}) violated for {faction} ({playerCount}P seed={seed}): got {deerInHome}");
+                        }
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(worldGo);
+                    }
+                }
+            }
+        }
     }
 }

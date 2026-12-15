@@ -17,6 +17,7 @@ namespace SunnySettlers.World
         public bool IsAvailable => RemainingAmount > 0 && !_isFelling;
         public bool IsTree => Type == ResourceType.Wood;
         public bool NeedsRegrowTick => !IsNetworkReplica && Type == ResourceType.Wood && RemainingAmount <= 0 && !_isFelling && _regrowTimer > 0f;
+        public float RegrowRemainingSeconds => _regrowTimer;
         public bool IsNetworkReplica { get; set; }
 
         private int _maxAmount;
@@ -259,9 +260,31 @@ namespace SunnySettlers.World
 
             if (RemainingAmount <= 0)
             {
-                StartCoroutine(FellTreeRoutine());
+                if (gameObject.activeInHierarchy)
+                {
+                    StartCoroutine(FellTreeRoutine());
+                }
+                else
+                {
+                    if (_visualRoot != null) _visualRoot.gameObject.SetActive(false);
+                    _isFelling = false;
+                    _regrowTimer = GameConfig.TreeRegrowDuration;
+                }
             }
             return true;
+        }
+
+        private void OnDisable()
+        {
+            if (_isFelling && Type == ResourceType.Wood && RemainingAmount <= 0)
+            {
+                _isFelling = false;
+                if (_visualRoot != null) _visualRoot.gameObject.SetActive(false);
+                if (!IsNetworkReplica && _regrowTimer <= 0f)
+                {
+                    _regrowTimer = GameConfig.TreeRegrowDuration;
+                }
+            }
         }
 
         public void ApplyNetworkAmount(int amount)
@@ -349,15 +372,23 @@ namespace SunnySettlers.World
             _regrowTimer -= dt;
             if (_regrowTimer <= 0f)
             {
+                _regrowTimer = 0f;
                 RemainingAmount = _maxAmount;
                 if (_visualRoot != null)
                 {
                     _visualRoot.gameObject.SetActive(true);
                     _visualRoot.localRotation = Quaternion.identity;
-                    StartCoroutine(Ease.Tween(0.55f, t =>
+                    if (gameObject.activeInHierarchy)
                     {
-                        if (_visualRoot != null) _visualRoot.localScale = _baseScale * t;
-                    }, Ease.OutBack, false));
+                        StartCoroutine(Ease.Tween(0.55f, t =>
+                        {
+                            if (_visualRoot != null) _visualRoot.localScale = _baseScale * t;
+                        }, Ease.OutBack, false));
+                    }
+                    else
+                    {
+                        _visualRoot.localScale = _baseScale;
+                    }
                 }
             }
         }

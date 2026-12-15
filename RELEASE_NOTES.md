@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.36.1 (2026-12-15)
+### Client (`v0.36.1`)
+- **Fixed Tree Regrowth After Skirmish / World Rebuild (`AmbientAnimationSystem`, `DioramaWorldBuilder`, `ResourceNode`)**:
+  - Added a `BuildGeneration` counter so `AmbientAnimationSystem` always refreshes its cached tree, field, and fish arrays even when starting a `3P` / `4P` / non-Blue match reuses the diorama seed — fixing felled trees never ticking regrowth.
+  - Hardened `ResourceNode` felling/regrow transitions when a tree GameObject becomes inactive or disabled mid-fell.
+- **Guaranteed Home Zone Bare-Minimum Resources Across 2P, 3P & 4P (`DioramaWorldBuilder`)**:
+  - Added sector-agnostic multi-tier fallback placement and exact home-zone clamping for starter **stone** (`10` total across two `{5,5}` outcrops), starter **trees** (`4` trees), and starter **deer** (`2` deer), guaranteeing every faction's home zone always spawns its full baseline resources with clean Town Hall clearances across all island seeds.
+
+### Server (`v0.36.1`)
+- Dedicated server and matchmaking coordinator updated to **`v0.36.1`** with the world generation & tree regrowth fixes (`minClientVersion: "0.36.0"` — backwards-compatible with `v0.36.0` clients).
+
 ## v0.36.0 (2026-12-14)
 ### Client (`v0.36.0`)
 - **2–4 Player Matches (`1v1`, `3P FFA`, `4P 2v2 Teams`, `4P FFA`)**:

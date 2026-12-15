@@ -53,6 +53,7 @@ namespace SunnySettlers.World
         public readonly Dictionary<Vector2Int, int> InitialStoneByZone = new Dictionary<Vector2Int, int>();
 
         private static int _lastSeed;
+        public int BuildGeneration { get; private set; }
         private Transform _worldRoot;
         private Transform _bridgesRoot;
         private Transform _oceanSurfaceTransform;
@@ -107,6 +108,7 @@ namespace SunnySettlers.World
         public void BuildWorld(int? overrideSeed = null, int playerCount = 2)
         {
             ClearWorldState();
+            BuildGeneration++;
             PlayerCount = Mathf.Clamp(playerCount, 2, FactionUtility.MaxPlayableFactions);
 
             int seed;
@@ -2057,20 +2059,42 @@ namespace SunnySettlers.World
 
             float sectorStep = (Mathf.PI * 2f) / PlayerCount;
             Vector2 srcCentXZ = Topology.GetZoneCentroidXZ(sector0Zone);
+            Vector2Int home0 = Topology.GetHomeZoneCoord(Topology.GetFactionForSector(0));
+            bool isHome = sector0Zone == home0;
             for (int s = 1; s < PlayerCount; s++)
             {
                 float rot = s * sectorStep;
-                Vector3 rotCent = RotateXZ(new Vector3(srcCentXZ.x, 0f, srcCentXZ.y), rot);
-                Vector2Int rotZone = Topology.WorldToZone(rotCent);
+                Vector2Int rotZone = isHome
+                    ? Topology.GetHomeZoneCoord(Topology.GetFactionForSector(s))
+                    : Topology.WorldToZone(RotateXZ(new Vector3(srcCentXZ.x, 0f, srcCentXZ.y), rot));
                 InitialStoneByZone[rotZone] = total;
 
                 for (int i = 0; i < placedCount; i++)
                 {
                     Vector3 rotPos = RotateXZ(srcPositions[i], rot);
-                    rotPos = Topology.ClampInsideZone(rotPos, rotZone, 1.6f);
+                    rotPos = Topology.ClampInsideZone(rotPos, rotZone, 1.4f);
+                    if (WorldToZoneCoord(rotPos) != rotZone)
+                    {
+                        rotPos = Topology.ClampInsideZone(rotPos, rotZone, 1.0f);
+                    }
                     SpawnStone(stoneRoot, Grounded(rotPos), srcAmounts[i]);
                 }
             }
+        }
+
+        private bool IsSafeInZoneForHeartlandNode(Vector3 pos, Vector2Int zone, float minHallDist, float minNodeSpacing, float islandMargin)
+        {
+            if (WorldToZoneCoord(pos) != zone) return false;
+            if (!IsInsidePlayableIsland(pos, islandMargin) || IsNearRiver(pos, 1.4f)) return false;
+            for (int h = 0; h < _townHallPositions.Length; h++)
+            {
+                if (_townHallPositions[h] != Vector3.zero && PlanarDist(pos, _townHallPositions[h]) < minHallDist) return false;
+            }
+            for (int i = 0; i < ResourceNodes.Count; i++)
+            {
+                if (PlanarDist(pos, ResourceNodes[i].transform.position) < minNodeSpacing) return false;
+            }
+            return true;
         }
 
         private void PlaceZoneStoneBudget(Transform parent, Vector2Int zone, int[] nodeAmounts)
@@ -2105,41 +2129,64 @@ namespace SunnySettlers.World
             for (int k = 0; k < candidates.Count && placed < nodeAmounts.Length; k++)
             {
                 Vector3 pos = Topology.ClampInsideZone(center + candidates[k] + new Vector3(Random.Range(-1.0f, 1.0f), 0f, Random.Range(-1.0f, 1.0f)), zone, 3.0f);
-                if (!IsSpotClearForNode(pos, 3.6f) || IsNearRoad(pos, 2.1f)) continue;
+                if (WorldToZoneCoord(pos) != zone || !IsSpotClearForNode(pos, 3.6f) || IsNearRoad(pos, 2.1f)) continue;
                 SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
                 placed++;
             }
 
-            // Ring fallback guarantees every planned stone node always spawns on valid dry ground inside polygon
+            // Ring 1 fallback keeps full Town Hall clearance inside the target polygon
             for (int ring = 0; ring < 48 && placed < nodeAmounts.Length; ring++)
             {
                 float ang = (ring / 16f) * Mathf.PI * 2f + Random.Range(-0.15f, 0.15f);
                 float rad = 4.6f + (ring / 16) * 3.8f;
                 Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad), zone, 2.4f);
-                if (!IsSpotClearForNode(pos, 2.6f)) continue;
+                if (WorldToZoneCoord(pos) != zone || !IsSpotClearForNode(pos, 2.6f)) continue;
                 SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
                 placed++;
             }
 
-            // Relaxed emergency fallback so exact zone stone budget is never truncated on irregular coastal cells
-            for (int ring = 0; ring < 72 && placed < nodeAmounts.Length; ring++)
+            // Tier 2 relaxed fallback: stays strictly inside zone, away from Town Hall and existing nodes
+            float[] t2Radii = { 5.4f, 6.8f, 8.2f, 9.6f };
+            for (int ri = 0; ri < t2Radii.Length && placed < nodeAmounts.Length; ri++)
             {
-                float ang = (ring / 24f) * Mathf.PI * 2f;
-                float rad = 4.0f + (ring / 24) * 4.0f;
-                Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad), zone, 2.0f);
-                if (!IsInsidePlayableIsland(pos, 1.8f) || IsNearRiver(pos, 1.4f)) continue;
-                SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
-                placed++;
-            }
-
-            if (placed < nodeAmounts.Length)
-            {
-                Vector3 fallbackPos = Topology.ClampInsideZone(KeepOnSideOfRiver(center + new Vector3(4.2f, 0f, -4.2f), zone.x + zone.y < 4 ? -1f : 1f, 3.2f), zone, 1.8f);
-                while (placed < nodeAmounts.Length)
+                for (int step = 0; step < 36 && placed < nodeAmounts.Length; step++)
                 {
-                    SpawnStone(parent, Grounded(fallbackPos + new Vector3(placed * 1.4f, 0f, 0f)), nodeAmounts[placed]);
+                    float ang = (step / 36f) * Mathf.PI * 2f;
+                    Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * t2Radii[ri], 0f, Mathf.Sin(ang) * t2Radii[ri]), zone, 1.4f);
+                    if (!IsSafeInZoneForHeartlandNode(pos, zone, 5.2f, 2.2f, 1.5f)) continue;
+                    SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
                     placed++;
                 }
+            }
+
+            // Tier 3 guaranteed fallback on tight/coastal cells (sector-agnostic, respects hall clearance & spacing)
+            float[] t3Radii = { 4.8f, 6.2f, 7.8f, 9.4f };
+            for (int ri = 0; ri < t3Radii.Length && placed < nodeAmounts.Length; ri++)
+            {
+                for (int step = 0; step < 48 && placed < nodeAmounts.Length; step++)
+                {
+                    float ang = (step / 48f) * Mathf.PI * 2f;
+                    Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * t3Radii[ri], 0f, Mathf.Sin(ang) * t3Radii[ri]), zone, 1.0f);
+                    if (!IsSafeInZoneForHeartlandNode(pos, zone, 4.6f, 1.8f, 1.0f)) continue;
+                    SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
+                    placed++;
+                }
+            }
+
+            // Absolute last resort if irregular border constrained all angles
+            for (int step = 0; step < 32 && placed < nodeAmounts.Length; step++)
+            {
+                float ang = (step / 32f) * Mathf.PI * 2f;
+                Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * 5.2f, 0f, Mathf.Sin(ang) * 5.2f), zone, 0.8f);
+                if (WorldToZoneCoord(pos) != zone) continue;
+                bool tooClose = false;
+                for (int n = 0; n < ResourceNodes.Count; n++)
+                {
+                    if (PlanarDist(pos, ResourceNodes[n].transform.position) < 1.6f) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
+                SpawnStone(parent, Grounded(pos), nodeAmounts[placed]);
+                placed++;
             }
         }
 
@@ -2154,11 +2201,12 @@ namespace SunnySettlers.World
                 return;
             }
 
-            // Scarce mirrored starter trees in Heartlands (0,0) & (4,4) so forest expansion stays rewarding
+            // Mirrored starter trees in Heartlands (0,0) & (4,4) with guaranteed fallback to bare minimum
             int blueStarter = 0;
             int starterAttempts = 0;
             int targetStarterTrees = Mathf.Max(2, _budget.HeartlandTrees);
             Vector2Int blueHomeCoord = new Vector2Int(0, 0);
+            Vector2Int redHomeCoord = new Vector2Int(4, 4);
             while (blueStarter < targetStarterTrees && starterAttempts < 100)
             {
                 starterAttempts++;
@@ -2168,9 +2216,9 @@ namespace SunnySettlers.World
                 float rad = starterAttempts <= 16 ? Random.Range(7.8f, 11.5f) : Random.Range(6.8f, 12.8f);
                 Vector3 off = new Vector3(Mathf.Cos(ang) * rad, 0f, Mathf.Sin(ang) * rad);
                 Vector3 bluePos = Topology.ClampInsideZone(BlueTownHallPos + off, blueHomeCoord, 2.5f);
-                Vector3 redPos = new Vector3(-bluePos.x, 0f, -bluePos.z);
+                Vector3 redPos = Topology.ClampInsideZone(new Vector3(-bluePos.x, 0f, -bluePos.z), redHomeCoord, 2.5f);
 
-                if (WorldToZoneCoord(bluePos) != blueHomeCoord) continue;
+                if (WorldToZoneCoord(bluePos) != blueHomeCoord || WorldToZoneCoord(redPos) != redHomeCoord) continue;
                 if (!IsSpotClearForNode(bluePos, 2.8f) || IsNearRoad(bluePos, 2.1f)) continue;
                 if (!IsSpotClearForNode(redPos, 2.8f) || IsNearRoad(redPos, 2.1f)) continue;
 
@@ -2180,6 +2228,48 @@ namespace SunnySettlers.World
                 SpawnTree(nodesRoot, Grounded(bluePos), isPine, isAutumn, treeScale);
                 SpawnTree(nodesRoot, Grounded(redPos), isPine, isAutumn, treeScale);
                 blueStarter++;
+            }
+
+            float[] treeT2Radii = { 5.8f, 7.2f, 8.8f, 10.4f };
+            for (int ri = 0; ri < treeT2Radii.Length && blueStarter < targetStarterTrees; ri++)
+            {
+                for (int step = 0; step < 24 && blueStarter < targetStarterTrees; step++)
+                {
+                    float ang = (step / 24f) * Mathf.PI * 2f + 0.19f;
+                    Vector3 off = new Vector3(Mathf.Cos(ang) * treeT2Radii[ri], 0f, Mathf.Sin(ang) * treeT2Radii[ri]);
+                    Vector3 bluePos = Topology.ClampInsideZone(BlueTownHallPos + off, blueHomeCoord, 1.5f);
+                    Vector3 redPos = Topology.ClampInsideZone(new Vector3(-bluePos.x, 0f, -bluePos.z), redHomeCoord, 1.5f);
+                    if (!IsSafeInZoneForHeartlandNode(bluePos, blueHomeCoord, 5.4f, 2.1f, 1.5f)) continue;
+                    if (!IsSafeInZoneForHeartlandNode(redPos, redHomeCoord, 5.4f, 2.1f, 1.5f)) continue;
+
+                    bool isPine = Random.value > 0.42f;
+                    bool isAutumn = !isPine && Random.value > 0.70f;
+                    float treeScale = Random.Range(0.92f, 1.22f);
+                    SpawnTree(nodesRoot, Grounded(bluePos), isPine, isAutumn, treeScale);
+                    SpawnTree(nodesRoot, Grounded(redPos), isPine, isAutumn, treeScale);
+                    blueStarter++;
+                }
+            }
+
+            float[] treeT3Radii = { 5.0f, 6.4f, 8.0f, 9.8f };
+            for (int ri = 0; ri < treeT3Radii.Length && blueStarter < targetStarterTrees; ri++)
+            {
+                for (int step = 0; step < 48 && blueStarter < targetStarterTrees; step++)
+                {
+                    float ang = (step / 48f) * Mathf.PI * 2f;
+                    Vector3 off = new Vector3(Mathf.Cos(ang) * treeT3Radii[ri], 0f, Mathf.Sin(ang) * treeT3Radii[ri]);
+                    Vector3 bluePos = Topology.ClampInsideZone(BlueTownHallPos + off, blueHomeCoord, 1.0f);
+                    Vector3 redPos = Topology.ClampInsideZone(new Vector3(-bluePos.x, 0f, -bluePos.z), redHomeCoord, 1.0f);
+                    if (!IsSafeInZoneForHeartlandNode(bluePos, blueHomeCoord, 4.6f, 1.6f, 1.1f)) continue;
+                    if (!IsSafeInZoneForHeartlandNode(redPos, redHomeCoord, 4.6f, 1.6f, 1.1f)) continue;
+
+                    bool isPine = Random.value > 0.42f;
+                    bool isAutumn = !isPine && Random.value > 0.70f;
+                    float treeScale = Random.Range(0.92f, 1.22f);
+                    SpawnTree(nodesRoot, Grounded(bluePos), isPine, isAutumn, treeScale);
+                    SpawnTree(nodesRoot, Grounded(redPos), isPine, isAutumn, treeScale);
+                    blueStarter++;
+                }
             }
 
             // Budget-driven mirrored forest grove pairs across the organic island (~6 pairs -> ~60 trees)
@@ -2480,7 +2570,18 @@ namespace SunnySettlers.World
                 }
             }
 
-            // 1. Starter trees in Sector 0 Heartland cloned identically across all N sectors
+            void SpawnClonedHomeTree(Vector3 pos0, bool isPine, bool isAutumn, float treeScale)
+            {
+                SpawnTree(nodesRoot, Grounded(pos0), isPine, isAutumn, treeScale);
+                for (int s = 1; s < PlayerCount; s++)
+                {
+                    Vector2Int homeS = Topology.GetHomeZoneCoord(Topology.GetFactionForSector(s));
+                    Vector3 rotPos = Topology.ClampInsideZone(RotateXZ(pos0, s * sectorStep), homeS, 1.1f);
+                    SpawnTree(nodesRoot, Grounded(rotPos), isPine, isAutumn, treeScale);
+                }
+            }
+
+            // 1. Starter trees in Sector 0 Heartland cloned identically across all N sectors with guaranteed fallback
             int starterPlaced = 0;
             int starterAttempts = 0;
             int targetStarterTrees = Mathf.Max(2, _budget.HeartlandTrees);
@@ -2500,8 +2601,42 @@ namespace SunnySettlers.World
                 bool isPine = Random.value > 0.42f;
                 bool isAutumn = !isPine && Random.value > 0.70f;
                 float treeScale = Random.Range(0.92f, 1.22f);
-                SpawnClonedTree(cand0, isPine, isAutumn, treeScale);
+                SpawnClonedHomeTree(cand0, isPine, isAutumn, treeScale);
                 starterPlaced++;
+            }
+
+            float[] nfT2Radii = { 5.8f, 7.2f, 8.8f, 10.4f };
+            for (int ri = 0; ri < nfT2Radii.Length && starterPlaced < targetStarterTrees; ri++)
+            {
+                for (int step = 0; step < 24 && starterPlaced < targetStarterTrees; step++)
+                {
+                    float ang = (step / 24f) * Mathf.PI * 2f + 0.19f;
+                    Vector3 cand0 = Topology.ClampInsideZone(hall0 + new Vector3(Mathf.Cos(ang) * nfT2Radii[ri], 0f, Mathf.Sin(ang) * nfT2Radii[ri]), home0, 1.4f);
+                    if (!IsSafeInZoneForHeartlandNode(cand0, home0, 5.4f, 2.1f, 1.5f)) continue;
+
+                    bool isPine = Random.value > 0.42f;
+                    bool isAutumn = !isPine && Random.value > 0.70f;
+                    float treeScale = Random.Range(0.92f, 1.22f);
+                    SpawnClonedHomeTree(cand0, isPine, isAutumn, treeScale);
+                    starterPlaced++;
+                }
+            }
+
+            float[] nfT3Radii = { 5.0f, 6.4f, 8.0f, 9.8f };
+            for (int ri = 0; ri < nfT3Radii.Length && starterPlaced < targetStarterTrees; ri++)
+            {
+                for (int step = 0; step < 48 && starterPlaced < targetStarterTrees; step++)
+                {
+                    float ang = (step / 48f) * Mathf.PI * 2f;
+                    Vector3 cand0 = Topology.ClampInsideZone(hall0 + new Vector3(Mathf.Cos(ang) * nfT3Radii[ri], 0f, Mathf.Sin(ang) * nfT3Radii[ri]), home0, 1.0f);
+                    if (!IsSafeInZoneForHeartlandNode(cand0, home0, 4.6f, 1.6f, 1.1f)) continue;
+
+                    bool isPine = Random.value > 0.42f;
+                    bool isAutumn = !isPine && Random.value > 0.70f;
+                    float treeScale = Random.Range(0.92f, 1.22f);
+                    SpawnClonedHomeTree(cand0, isPine, isAutumn, treeScale);
+                    starterPlaced++;
+                }
             }
 
             // 2. Groves inside Sector 0 away from river arms, cloned symmetrically to Sectors 1..N-1
@@ -3036,15 +3171,17 @@ namespace SunnySettlers.World
                 return;
             }
 
-            // Scarce mirrored starter deer per Heartland (2 in (0,0) and 2 in (4,4))
+            // Mirrored starter deer per Heartland (2 in (0,0) and 2 in (4,4))
             int hDeer = Mathf.Max(1, _budget.HeartlandDeer);
+            Vector2Int blueHomeDeer = new Vector2Int(0, 0);
+            Vector2Int redHomeDeer = new Vector2Int(4, 4);
             for (int i = 0; i < hDeer; i++)
             {
                 Vector3 off = new Vector3((i % 2 == 0 ? -5.5f : 5.5f) + Random.Range(-1.8f, 1.8f), 0f, (i % 2 == 0 ? 5.8f : -5.8f) + Random.Range(-1.8f, 1.8f));
-                Vector3 pBlue = Topology.ClampInsideZone(BlueTownHallPos + off, new Vector2Int(0, 0), 2.0f);
-                Vector3 pRed = new Vector3(-pBlue.x, 0f, -pBlue.z);
-                SpawnDeer(deerRoot, pBlue, -1f);
-                SpawnDeer(deerRoot, pRed, 1f);
+                Vector3 pBlue = Topology.ClampInsideZone(BlueTownHallPos + off, blueHomeDeer, 1.8f);
+                Vector3 pRed = Topology.ClampInsideZone(new Vector3(-pBlue.x, 0f, -pBlue.z), redHomeDeer, 1.8f);
+                SpawnHeartlandDeerInZone(deerRoot, pBlue, blueHomeDeer, BlueTownHallPos, -1f);
+                SpawnHeartlandDeerInZone(deerRoot, pRed, redHomeDeer, RedTownHallPos, 1f);
             }
 
             // Sparse neutral wildlife: budget-driven mirrored neutral deer zones
@@ -3123,6 +3260,25 @@ namespace SunnySettlers.World
             }
         }
 
+        private void SpawnHeartlandDeerInZone(Transform root, Vector3 pos, Vector2Int homeZone, Vector3 hallPos, float preferredBank)
+        {
+            pos = Topology.ClampInsideZone(pos, homeZone, 1.6f);
+            if (IsInRiverWater(pos))
+            {
+                pos = Topology.ClampInsideZone(ClampOutOfRiverWater(pos, preferredBank), homeZone, 1.2f);
+            }
+            if (WorldToZoneCoord(pos) != homeZone)
+            {
+                pos = Topology.ClampInsideZone(hallPos + new Vector3(4.5f, 0f, -4.5f), homeZone, 1.1f);
+            }
+            pos.y = SampleHeight(pos.x, pos.z);
+            var go = new GameObject($"ToyDeer_{Wildlife.Count}");
+            go.transform.SetParent(root, false);
+            var deer = go.AddComponent<WildlifeAgent>();
+            deer.Initialize(pos, this);
+            Wildlife.Add(deer);
+        }
+
         private void SpawnDeer(Transform root, Vector3 pos, float preferredBank)
         {
             pos = ClampOutOfRiverWater(pos, preferredBank);
@@ -3144,11 +3300,14 @@ namespace SunnySettlers.World
             for (int i = 0; i < hDeer; i++)
             {
                 Vector3 off = new Vector3((i % 2 == 0 ? -5.5f : 5.5f) + Random.Range(-1.8f, 1.8f), 0f, (i % 2 == 0 ? 5.8f : -5.8f) + Random.Range(-1.8f, 1.8f));
-                Vector3 p0 = Topology.ClampInsideZone(hall0 + off, home0, 2.0f);
+                Vector3 p0 = Topology.ClampInsideZone(hall0 + off, home0, 1.8f);
                 for (int s = 0; s < PlayerCount; s++)
                 {
-                    Vector3 ps = s == 0 ? p0 : RotateXZ(p0, s * sectorStep);
-                    SpawnDeer(deerRoot, ps, GetRiverSignedDistance(ps) >= 0f ? 1f : -1f);
+                    Faction sf = Topology.GetFactionForSector(s);
+                    Vector2Int homeS = Topology.GetHomeZoneCoord(sf);
+                    Vector3 hallS = GetSectorTownHallPos(s);
+                    Vector3 ps = s == 0 ? p0 : Topology.ClampInsideZone(RotateXZ(p0, s * sectorStep), homeS, 1.8f);
+                    SpawnHeartlandDeerInZone(deerRoot, ps, homeS, hallS, GetRiverSignedDistance(ps) >= 0f ? 1f : -1f);
                 }
             }
 

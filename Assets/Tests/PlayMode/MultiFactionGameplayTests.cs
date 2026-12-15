@@ -376,5 +376,88 @@ namespace SunnySettlers.Tests.PlayMode
             GameObject buildDock = GameObject.Find("BuildDock");
             Assert.IsTrue(buildDock == null || !buildDock.activeSelf, "BuildDock must hide while spectating");
         }
+
+        [UnityTest]
+        public IEnumerator Trees_RegrowAfterFelling_EvenAfterSameSeedRebuildFromTitleMenu()
+        {
+            SceneManager.LoadScene("MainGame");
+            yield return null;
+
+            GameManager gm = null;
+            GameShellUI ui = null;
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                gm = GameManager.Instance;
+                ui = Object.FindAnyObjectByType<GameShellUI>();
+                if (gm != null && ui != null && GameObject.Find("PlayButton") != null) break;
+                yield return null;
+            }
+            Assert.IsNotNull(gm);
+            Assert.IsNotNull(ui);
+
+            // Launch 4P match from Title menu -> triggers same-seed world rebuild in StartNewGame()
+            ui.SelectSkirmishFormatForTest(MatchFormat.Teams2v2, Faction.Blue);
+            ui.LaunchSkirmishFromMenuForTest();
+            yield return null;
+            yield return null;
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(director.World);
+
+            Vector2Int blueHome = director.World.Topology.GetHomeZoneCoord(Faction.Blue);
+            GameConfig.MapResourceBudget budget = GameConfig.ComputeMapResourceBudget();
+            var homeTrees = new List<ResourceNode>();
+            int homeStone = 0;
+            for (int i = 0; i < director.World.ResourceNodes.Count; i++)
+            {
+                ResourceNode rn = director.World.ResourceNodes[i];
+                if (rn == null || director.World.WorldToZoneCoord(rn.transform.position) != blueHome) continue;
+                if (rn.Type == ResourceType.Wood) homeTrees.Add(rn);
+                else if (rn.Type == ResourceType.Stone) homeStone += rn.RemainingAmount;
+            }
+
+            Assert.GreaterOrEqual(homeTrees.Count, budget.HeartlandTrees, "Blue home zone must contain starter trees after Title launch");
+            Assert.AreEqual(budget.HeartlandStone, homeStone, "Blue home zone must contain starter stone after Title launch");
+            Assert.GreaterOrEqual(director.Territory.CountWildlifeInZone(blueHome), budget.HeartlandDeer, "Blue home zone must contain starter deer");
+
+            // 1. Chop an active tree down and verify AmbientAnimationSystem ticks its regrow timer after rebuild
+            ResourceNode tree = homeTrees[0];
+            while (tree.IsAvailable)
+            {
+                Assert.IsTrue(tree.TryHarvestOne());
+            }
+
+            float waitFellEnd = Time.time + 0.9f;
+            while (Time.time < waitFellEnd) yield return null;
+
+            Assert.IsFalse(tree.IsAvailable, "Chopped tree must be depleted before regrowth");
+            Assert.IsTrue(tree.NeedsRegrowTick, "Chopped tree must enter regrowth countdown");
+
+            float beforeRegrow = tree.RegrowRemainingSeconds;
+            float waitTickEnd = Time.time + 0.6f;
+            while (Time.time < waitTickEnd) yield return null;
+
+            Assert.Less(tree.RegrowRemainingSeconds, beforeRegrow - 0.25f,
+                "AmbientAnimationSystem must keep ticking tree regrowth after same-seed BuildWorld rebuild");
+
+            tree.TickRegrow(tree.RegrowRemainingSeconds + 0.1f);
+            yield return null;
+            Assert.IsTrue(tree.IsAvailable, "Regrown tree must become harvestable again");
+            Assert.AreEqual(tree.MaxAmount, tree.RemainingAmount);
+
+            // 2. Chopping while GameObject is inactive (e.g. unrevealed fog) must still enter regrowth and regrow cleanly
+            ResourceNode hiddenTree = homeTrees[1];
+            hiddenTree.gameObject.SetActive(false);
+            while (hiddenTree.IsAvailable)
+            {
+                Assert.IsTrue(hiddenTree.TryHarvestOne());
+            }
+            Assert.IsTrue(hiddenTree.NeedsRegrowTick, "Inactive tree depleted off-screen must still schedule regrowth");
+            hiddenTree.TickRegrow(GameConfig.TreeRegrowDuration + 0.1f);
+            Assert.IsTrue(hiddenTree.IsAvailable, "Inactive tree must regrow cleanly without throwing coroutine errors");
+            hiddenTree.gameObject.SetActive(true);
+        }
     }
 }

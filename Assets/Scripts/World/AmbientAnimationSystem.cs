@@ -21,6 +21,7 @@ namespace SunnySettlers.World
         private FertileFieldNode[] _fields = Array.Empty<FertileFieldNode>();
         private FishShoalNode[] _shoals = Array.Empty<FishShoalNode>();
         private int _syncedSeed = int.MinValue;
+        private int _syncedBuildGeneration = -1;
 
         public void Initialize(DioramaWorldBuilder world, FogOfWarSystem fog, SettlementDirector director)
         {
@@ -34,6 +35,7 @@ namespace SunnySettlers.World
         {
             if (_world == null) return;
             _syncedSeed = _world.CurrentSeed;
+            _syncedBuildGeneration = _world.BuildGeneration;
 
             List<ResourceNode> nodes = _world.ResourceNodes;
             int treeCount = 0;
@@ -68,7 +70,7 @@ namespace SunnySettlers.World
         private void Update()
         {
             if (_world == null) return;
-            if (_syncedSeed != _world.CurrentSeed)
+            if (_syncedBuildGeneration != _world.BuildGeneration || _syncedSeed != _world.CurrentSeed)
             {
                 RebuildCache();
             }
