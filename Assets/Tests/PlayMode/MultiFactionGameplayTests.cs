@@ -320,14 +320,48 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsNotNull(gm);
             Assert.IsNotNull(ui);
 
-            // Title screen skirmish selectors exist and configure 2P/3P/4P formats
+            // Title screen has clean top-level actions including Settings and one unified Multiplayer button
+            Assert.IsNotNull(GameObject.Find("PlayButton"));
+            Assert.IsNotNull(GameObject.Find("PublicPvpButton"));
+            Assert.IsNull(GameObject.Find("PrivatePvpButton"), "Title must have one unified MULTIPLAYER button");
+            Assert.IsNotNull(GameObject.Find("SettingsTitleBtn"));
+            Assert.IsNotNull(GameObject.Find("HowToPlayTitleBtn"));
+            Assert.IsNull(GameObject.Find("SkirmishFmt_1v1"), "Title screen must stay uncluttered behind Setup modal");
+
+            // Settings overlay opens from Title and exposes audio, display & profile controls
+            ui.SetSettingsOverlayActiveForTest(true);
+            yield return null;
+            Assert.IsTrue(ui.IsSettingsOpen);
+            Assert.IsNotNull(GameObject.Find("SettingsCard"));
+            Assert.IsNotNull(GameObject.Find("MUSIC VOLUME_Slider"));
+            Assert.IsNotNull(GameObject.Find("SFX VOLUME_Slider"));
+            Assert.IsNotNull(GameObject.Find("FPS CAP_Btn"));
+            Assert.IsNotNull(GameObject.Find("GRAPHICS QUALITY_Btn"));
+            Assert.IsNotNull(GameObject.Find("SettingsNameInput"));
+            Assert.IsNotNull(GameObject.Find("SettingsAdvBtn"));
+            Assert.IsNull(GameObject.Find("SettingsServerUrlInput"), "Advanced Server URL must stay hidden until toggled");
+            ui.SetSettingsOverlayActiveForTest(false);
+
+            // Solo Match Setup overlay has 2-4P cards, plain-English description, and 4 color buttons
+            ui.SetSkirmishSetupActiveForTest(true);
+            yield return null;
+            Assert.IsTrue(ui.IsSkirmishSetupOpen);
             Assert.IsNotNull(GameObject.Find("SkirmishFmt_1v1"));
             Assert.IsNotNull(GameObject.Find("SkirmishFmt_3P"));
             Assert.IsNotNull(GameObject.Find("SkirmishFmt_2v2"));
             Assert.IsNotNull(GameObject.Find("SkirmishFmt_4P"));
-            Assert.IsNotNull(GameObject.Find("SkirmishFactionBtn"));
+            Assert.IsNotNull(GameObject.Find("SkirmishColor_Blue"));
+            Assert.IsNotNull(GameObject.Find("SkirmishColor_Red"));
+            Assert.IsNotNull(GameObject.Find("SkirmishColor_Gold"));
+            Assert.IsNotNull(GameObject.Find("SkirmishColor_Purple"));
+            var descGo = GameObject.Find("SkirmishDescTxt");
+            Assert.IsNotNull(descGo);
+            ui.SelectSkirmishFormatForTest(MatchFormat.Teams2v2, Faction.Gold);
+            yield return null;
+            Assert.IsTrue(descGo.GetComponent<TMPro.TextMeshProUGUI>().text.Contains("2v2 Teams"));
+            ui.SetSkirmishSetupActiveForTest(false);
 
-            // PvP Lobby overlay has 3P / 4P public queue buttons & Private Room 2-4P format buttons
+            // PvP Lobby overlay has 5 queue cards, mode details box, Start Search, and Private Room 2-compartment split
             ui.SetPvPLobbyOverlayActiveForTest(true);
             ui.SelectPvPLobbyTabForTest(0);
             yield return null;
@@ -336,6 +370,9 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsNotNull(GameObject.Find("FindPublic3PBtn"));
             Assert.IsNotNull(GameObject.Find("FindPublic4P2v2Btn"));
             Assert.IsNotNull(GameObject.Find("FindPublic4PFfaBtn"));
+            Assert.IsNotNull(GameObject.Find("MmModeDescTxt"));
+            Assert.IsNotNull(GameObject.Find("StartQueueSearchBtn"));
+            Assert.IsNull(GameObject.Find("MmServerInput"), "Server URL input must live under Settings > Advanced, not Lobby");
 
             ui.SelectPvPLobbyTabForTest(2);
             yield return null;
@@ -343,6 +380,7 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsNotNull(GameObject.Find("PrivFmt_3P"));
             Assert.IsNotNull(GameObject.Find("PrivFmt_2v2"));
             Assert.IsNotNull(GameObject.Find("PrivFmt_4P"));
+            Assert.IsNotNull(GameObject.Find("PrivModeDescTxt"));
             Assert.IsNotNull(GameObject.Find("PrivStartAiFillBtn"));
             ui.SetPvPLobbyOverlayActiveForTest(false);
 

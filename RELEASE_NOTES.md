@@ -1,5 +1,21 @@
 # Sunny Settlers — Release Notes
 
+## v0.36.2 (2026-12-15)
+
+### Client (v0.36.2)
+
+- **Streamlined Title Screen & Solo Match Setup**:
+  - Replaced cluttered top-level mode toggles with a focused command deck (`PLAY VS AI`, unified `MULTIPLAYER`, `SETTINGS`, `HOW TO PLAY`, and `QUIT TO DESKTOP` on desktop builds).
+  - Moved match format (`1v1 Duel`, `3-Player FFA`, `4-Player 2v2`, `4-Player FFA`), plain-English rules preview, and kingdom color/team selection into a dedicated **Solo vs AI — Match Setup** modal.
+- **Title-Accessible Game Settings**:
+  - Added a **Game Settings** modal accessible straight from the Title Screen and synchronized live with the in-game Pause Menu (audio sliders with percentage readouts, display/FPS settings, and a collapsible Advanced section).
+- **Clearer Online Multiplayer Lobby**:
+  - Consolidated **Play Online** and **Play With Friends** into a single **Multiplayer** entry point with three clearly labeled tabs: **Public Matchmaking** (automatic queues), **Leaderboard** (Ranked ELO), and **Private Room** (invite-only room codes & AI seat fill), each with a descriptive subtitle.
+
+### Server (v0.36.1 — Unchanged)
+
+- Dedicated multiplayer server remains on **v0.36.1** (compatible with clients `>= 0.36.0`); no server changes or restart required.
+
 ## v0.36.1 (2026-12-15)
 ### Client (`v0.36.1`)
 - **Fixed Tree Regrowth After Skirmish / World Rebuild (`AmbientAnimationSystem`, `DioramaWorldBuilder`, `ResourceNode`)**:
