@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.36.3 (2026-12-15)
+
+### Client (v0.36.3)
+
+- **WebGL Rendering & Pipeline Fix**:
+  - Fixed WebGL builds omitting the URP `Mobile_RPAsset` pipeline and fallback renderer, restoring 3D island rendering and proper framebuffer clearing so menus and hover tooltips never smear across the canvas.
+  - Let the browser `requestAnimationFrame` loop drive WebGL frame pacing cleanly instead of desktop FPS overrides.
+- **Browser Edition Settings & Pause Menu Cleanup**:
+  - Updated the WebGL **Game Settings** and **Pause Menu** to show browser-relevant controls (Music Volume, SFX Volume, Player Name) without desktop-only FPS Cap, Graphics Quality, Display Mode, or server URL fields.
+
+### Server (v0.36.1 — Unchanged)
+
+- Dedicated multiplayer server remains on **v0.36.1** (compatible with clients `>= 0.36.0`); no server changes or restart required.
+
 ## v0.36.2 (2026-12-15)
 
 ### Client (v0.36.2)

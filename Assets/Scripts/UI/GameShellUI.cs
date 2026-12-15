@@ -804,18 +804,46 @@ namespace SunnySettlers.UI
 
         private void BuildSettingsOverlay()
         {
+            bool webGl = IsWebGlRuntime();
             _settingsPanel = CreatePanel("SettingsOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.76f));
-            var card = CreateShadedPanel("SettingsCard", _settingsPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(560f, 556f), Vector2.zero, _glassPanelSprite);
+            var card = CreateShadedPanel(
+                "SettingsCard",
+                _settingsPanel.transform,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f),
+                webGl ? new Vector2(540f, 380f) : new Vector2(560f, 556f),
+                Vector2.zero,
+                _glassPanelSprite);
 
-            var heading = CreateText(card.transform, "SettingsHeading", "GAME SETTINGS", 24, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 236f), new Vector2(460f, 38f));
+            var heading = CreateText(
+                card.transform,
+                "SettingsHeading",
+                "GAME SETTINGS",
+                24,
+                Palette.AccentGold,
+                TextAlignmentOptions.Center,
+                new Vector2(0f, webGl ? 148f : 236f),
+                new Vector2(460f, 38f));
             heading.characterSpacing = 1.6f;
-            var sub = CreateText(card.transform, "SettingsSub", "Audio, display & profile preferences apply immediately.", 12, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, 206f), new Vector2(480f, 22f));
+            var sub = CreateText(
+                card.transform,
+                "SettingsSub",
+                "Audio & profile preferences apply immediately.",
+                12,
+                Palette.UiGlassTextMuted,
+                TextAlignmentOptions.Center,
+                new Vector2(0f, webGl ? 118f : 206f),
+                new Vector2(480f, 22f));
             sub.characterSpacing = 0.4f;
+            if (!webGl)
+            {
+                sub.text = "Audio, display & profile preferences apply immediately.";
+            }
 
             CreateSliderRow(
                 card.transform,
                 "MUSIC VOLUME",
-                156f,
+                webGl ? 64f : 156f,
                 ToyAudioManager.Instance != null ? ToyAudioManager.Instance.MusicVolume : 0.65f,
                 val =>
                 {
@@ -835,7 +863,7 @@ namespace SunnySettlers.UI
             CreateSliderRow(
                 card.transform,
                 "SFX VOLUME",
-                110f,
+                webGl ? 16f : 110f,
                 ToyAudioManager.Instance != null ? ToyAudioManager.Instance.SfxVolume : 0.85f,
                 val =>
                 {
@@ -852,22 +880,22 @@ namespace SunnySettlers.UI
                 sliderX: 48f,
                 valueX: 185f);
 
-            _titleFpsCapBtnLabel = CreateCycleRow(card.transform, "FPS CAP", 62f, () =>
+            if (!webGl)
             {
-                ToyAudioManager.Instance?.PlayUiClick();
-                GameManager.Instance?.CycleFramePacingMode();
-                RefreshAllSettingsUI();
-            }, labelX: -125f, btnX: 85f, btnWidth: 210f);
+                _titleFpsCapBtnLabel = CreateCycleRow(card.transform, "FPS CAP", 62f, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    GameManager.Instance?.CycleFramePacingMode();
+                    RefreshAllSettingsUI();
+                }, labelX: -125f, btnX: 85f, btnWidth: 210f);
 
-            _titleQualityBtnLabel = CreateCycleRow(card.transform, "GRAPHICS QUALITY", 14f, () =>
-            {
-                ToyAudioManager.Instance?.PlayUiClick();
-                GameManager.Instance?.CycleQualityPreset();
-                RefreshAllSettingsUI();
-            }, labelX: -125f, btnX: 85f, btnWidth: 210f);
+                _titleQualityBtnLabel = CreateCycleRow(card.transform, "GRAPHICS QUALITY", 14f, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    GameManager.Instance?.CycleQualityPreset();
+                    RefreshAllSettingsUI();
+                }, labelX: -125f, btnX: 85f, btnWidth: 210f);
 
-            if (!IsWebGlRuntime())
-            {
                 _titleFullscreenBtnLabel = CreateCycleRow(card.transform, "DISPLAY MODE", -34f, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
@@ -876,42 +904,45 @@ namespace SunnySettlers.UI
                 }, labelX: -125f, btnX: 85f, btnWidth: 210f);
             }
 
-            float profileY = IsWebGlRuntime() ? -38f : -84f;
+            float profileY = webGl ? -36f : -84f;
             var nameLbl = CreateText(card.transform, "SettingsNameLbl", "PLAYER NAME", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Left, new Vector2(-125f, profileY), new Vector2(180f, 30f));
             nameLbl.characterSpacing = 0.8f;
             _settingsNameInput = CreateInputField(card.transform, "SettingsNameInput", new Vector2(85f, profileY), new Vector2(210f, 38f), "Settler", 14, 18, TMP_InputField.CharacterValidation.None);
             _settingsNameInput.onEndEdit.AddListener(_ => SaveSettingsFromSettingsOverlay());
 
-            float advToggleY = IsWebGlRuntime() ? -92f : -134f;
-            var advToggleBtn = CreateGlassButton(card.transform, "SettingsAdvBtn", "ADVANCED: SERVER URL v", new Vector2(0.5f, 0.5f), new Vector2(260f, 32f), _glassSubPillSprite, Palette.UiGlassTextMuted, 11, () =>
+            if (!webGl)
             {
-                ToyAudioManager.Instance?.PlayUiClick();
-                _settingsAdvOpen = !_settingsAdvOpen;
-                if (_settingsAdvRow != null) _settingsAdvRow.SetActive(_settingsAdvOpen);
-                if (_settingsAdvToggleLabel != null)
+                float advToggleY = -134f;
+                var advToggleBtn = CreateGlassButton(card.transform, "SettingsAdvBtn", "ADVANCED: SERVER URL v", new Vector2(0.5f, 0.5f), new Vector2(260f, 32f), _glassSubPillSprite, Palette.UiGlassTextMuted, 11, () =>
                 {
-                    _settingsAdvToggleLabel.text = _settingsAdvOpen ? "ADVANCED: SERVER URL ^" : "ADVANCED: SERVER URL v";
-                }
-            });
-            advToggleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, advToggleY);
-            _settingsAdvToggleLabel = advToggleBtn.GetComponentInChildren<TextMeshProUGUI>();
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    _settingsAdvOpen = !_settingsAdvOpen;
+                    if (_settingsAdvRow != null) _settingsAdvRow.SetActive(_settingsAdvOpen);
+                    if (_settingsAdvToggleLabel != null)
+                    {
+                        _settingsAdvToggleLabel.text = _settingsAdvOpen ? "ADVANCED: SERVER URL ^" : "ADVANCED: SERVER URL v";
+                    }
+                });
+                advToggleBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, advToggleY);
+                _settingsAdvToggleLabel = advToggleBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-            float advRowY = advToggleY - 42f;
-            _settingsAdvRow = CreateContainer("SettingsAdvRow", card.transform, Vector2.zero, Vector2.one);
-            _settingsServerUrlInput = CreateInputField(_settingsAdvRow.transform, "SettingsServerUrlInput", new Vector2(-56f, advRowY), new Vector2(316f, 34f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 11, 120, TMP_InputField.CharacterValidation.None);
-            _settingsServerUrlInput.onEndEdit.AddListener(_ => SaveSettingsFromSettingsOverlay());
+                float advRowY = advToggleY - 42f;
+                _settingsAdvRow = CreateContainer("SettingsAdvRow", card.transform, Vector2.zero, Vector2.one);
+                _settingsServerUrlInput = CreateInputField(_settingsAdvRow.transform, "SettingsServerUrlInput", new Vector2(-56f, advRowY), new Vector2(316f, 34f), DedicatedServerArgsParser.DefaultMatchmakingServerUrl, 11, 120, TMP_InputField.CharacterValidation.None);
+                _settingsServerUrlInput.onEndEdit.AddListener(_ => SaveSettingsFromSettingsOverlay());
 
-            var resetServerBtn = CreateGlassButton(_settingsAdvRow.transform, "ResetServerUrlBtn", "RESET", new Vector2(0.5f, 0.5f), new Vector2(102f, 34f), _glassTileNormalSprite, Palette.UiTextLight, 11, () =>
-            {
-                ToyAudioManager.Instance?.PlayUiClick();
-                if (_settingsServerUrlInput != null)
+                var resetServerBtn = CreateGlassButton(_settingsAdvRow.transform, "ResetServerUrlBtn", "RESET", new Vector2(0.5f, 0.5f), new Vector2(102f, 34f), _glassTileNormalSprite, Palette.UiTextLight, 11, () =>
                 {
-                    _settingsServerUrlInput.text = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
-                    SaveSettingsFromSettingsOverlay();
-                }
-            });
-            resetServerBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(164f, advRowY);
-            _settingsAdvRow.SetActive(false);
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    if (_settingsServerUrlInput != null)
+                    {
+                        _settingsServerUrlInput.text = DedicatedServerArgsParser.DefaultMatchmakingServerUrl;
+                        SaveSettingsFromSettingsOverlay();
+                    }
+                });
+                resetServerBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(164f, advRowY);
+                _settingsAdvRow.SetActive(false);
+            }
 
             var closeBtn = CreateGlassButton(card.transform, "SettingsCloseBtn", "CLOSE", new Vector2(0.5f, 0.5f), new Vector2(228f, 44f), _glassHeroGoldSprite, Palette.UiTextDark, 15, () =>
             {
@@ -919,7 +950,7 @@ namespace SunnySettlers.UI
                 SaveSettingsFromSettingsOverlay();
                 _settingsPanel.SetActive(false);
             });
-            closeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -228f);
+            closeBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, webGl ? -130f : -228f);
 
             RefreshAllSettingsUI();
             _settingsPanel.SetActive(false);
@@ -2262,19 +2293,22 @@ namespace SunnySettlers.UI
                 out _pauseSfxSlider,
                 out _pauseSfxValText);
 
-            _fpsCapBtnLabel = CreateCycleRow(card.transform, "FPS CAP", 44f, () =>
+            if (!IsWebGlRuntime())
             {
-                ToyAudioManager.Instance?.PlayUiClick();
-                GameManager.Instance?.CycleFramePacingMode();
-                RefreshAllSettingsUI();
-            });
+                _fpsCapBtnLabel = CreateCycleRow(card.transform, "FPS CAP", 44f, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    GameManager.Instance?.CycleFramePacingMode();
+                    RefreshAllSettingsUI();
+                });
 
-            _qualityBtnLabel = CreateCycleRow(card.transform, "QUALITY", -2f, () =>
-            {
-                ToyAudioManager.Instance?.PlayUiClick();
-                GameManager.Instance?.CycleQualityPreset();
-                RefreshAllSettingsUI();
-            });
+                _qualityBtnLabel = CreateCycleRow(card.transform, "QUALITY", -2f, () =>
+                {
+                    ToyAudioManager.Instance?.PlayUiClick();
+                    GameManager.Instance?.CycleQualityPreset();
+                    RefreshAllSettingsUI();
+                });
+            }
 
             RefreshAllSettingsUI();
 

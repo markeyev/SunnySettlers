@@ -162,5 +162,35 @@ namespace SunnySettlers.Tests.EditMode
 
             AssertMatchesBrute(20);
         }
+
+        [Test]
+        public void WebGL_UrpPipelineAndBuildScript_GuaranteeMobilePipelineIncluded()
+        {
+            var mobileRp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+            Assert.IsNotNull(mobileRp, "Mobile_RPAsset.asset must load as UniversalRenderPipelineAsset for WebGL");
+            Assert.IsTrue(mobileRp.supportsLightCookies, "Mobile_RPAsset must support light cookies for sun/cloud shadows");
+
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+
+            string graphicsYaml = File.ReadAllText(Path.Combine(projectRoot, "ProjectSettings", "GraphicsSettings.asset"));
+            Assert.IsTrue(
+                graphicsYaml.Contains("m_CustomRenderPipeline: {fileID: 11400000, guid: 5e6cbd92db86f4b18aec3ed561671858, type: 2}"),
+                "GraphicsSettings.m_CustomRenderPipeline must point to Mobile_RPAsset so WebGL never boots without a fallback URP asset");
+
+            string qualityYaml = File.ReadAllText(Path.Combine(projectRoot, "ProjectSettings", "QualitySettings.asset"));
+            Assert.IsTrue(
+                Regex.IsMatch(qualityYaml, @"m_PerPlatformDefaultQuality:[\s\S]*?^\s*WebGL:\s*0\b", RegexOptions.Multiline),
+                "QualitySettings must map WebGL default quality to index 0 (Mobile)");
+            Match mobileBlock = Regex.Match(qualityYaml, @"name:\s*Mobile[\s\S]*?excludedTargetPlatforms:([\s\S]*?)-\s*serializedVersion:\s*5\s*\r?\n\s*name:\s*Low");
+            Assert.IsTrue(mobileBlock.Success, "Could not locate Mobile quality block in QualitySettings.asset");
+            Assert.IsFalse(mobileBlock.Groups[1].Value.Contains("WebGL"), "Mobile quality tier must NOT exclude WebGL");
+
+            string sceneBuilderCs = File.ReadAllText(Path.Combine(projectRoot, "Assets", "Editor", "SunnySettlersSceneBuilder.cs"));
+            Match webglMethod = Regex.Match(sceneBuilderCs, @"BuildWebGLBatch\(\)[\s\S]*?BuildPipeline\.BuildPlayer\(options\)");
+            Assert.IsTrue(webglMethod.Success, "Could not locate BuildWebGLBatch() up to BuildPipeline.BuildPlayer(options)");
+            Assert.IsTrue(
+                webglMethod.Value.Contains("SwitchActiveBuildTarget(BuildTargetGroup.WebGL, BuildTarget.WebGL)"),
+                "BuildWebGLBatch must switch active build target to WebGL before BuildPipeline.BuildPlayer so URP includes Mobile_RPAsset");
+        }
     }
 }

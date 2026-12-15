@@ -178,6 +178,12 @@ namespace SunnySettlers.Core
                 return;
             }
 
+            if (Application.platform == RuntimePlatform.WebGLPlayer)
+            {
+                Application.targetFrameRate = -1;
+                return;
+            }
+
             double hz = Screen.currentResolution.refreshRateRatio.value;
             FramePacingDecision decision = ResolveFramePacing(CurrentFramePacingMode, currentState, HasApplicationFocus, hz);
             QualitySettings.vSyncCount = decision.VSyncCount;

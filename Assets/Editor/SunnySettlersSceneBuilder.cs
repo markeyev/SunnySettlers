@@ -61,6 +61,14 @@ namespace SunnySettlers.Editor
             BuildTarget prevTarget = EditorUserBuildSettings.activeBuildTarget;
             try
             {
+                if (prevTarget != BuildTarget.WebGL)
+                {
+                    if (!EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.WebGL, BuildTarget.WebGL))
+                    {
+                        throw new System.Exception("Failed to switch active build target to WebGL before building.");
+                    }
+                }
+
                 Directory.CreateDirectory("Builds/WebGL");
                 var options = new BuildPlayerOptions
                 {
