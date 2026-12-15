@@ -1561,7 +1561,10 @@ namespace SunnySettlers.Gameplay
             }
 
             // Idle patrol near newly captured/preferred tower, frontier Defense Tower, Barracks, or Town Hall
-            if (_preferredGuardTower != null && (_preferredGuardTower.IsDestroyed || _preferredGuardTower.Owner != Owner || _preferredGuardTower.State != BuildingState.Complete))
+            if (_preferredGuardTower != null && (_preferredGuardTower.IsDestroyed || _preferredGuardTower.Owner != Owner ||
+                (_preferredGuardTower.State != BuildingState.Complete
+                 && _preferredGuardTower.State != BuildingState.Blueprint
+                 && _preferredGuardTower.State != BuildingState.UnderConstruction)))
             {
                 _preferredGuardTower = null;
             }

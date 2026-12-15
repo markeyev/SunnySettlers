@@ -71,6 +71,23 @@ namespace SunnySettlers.Gameplay
             State = AssaultState.FailedCanceled;
         }
 
+        public void CompleteOnDefenderEliminated()
+        {
+            if (TargetTower != null && !TargetTower.IsDestroyed)
+            {
+                if (TargetTower.State == BuildingState.AssaultContested)
+                {
+                    TargetTower.BeginBuildFromAssault();
+                }
+                else if (TargetTower.State == BuildingState.UnderDemolition)
+                {
+                    TargetTower.ResumeBuildFromDemolition();
+                }
+                TargetTower.ActiveAssault = null;
+            }
+            State = AssaultState.Completed;
+        }
+
         public int AliveAttackerCount
         {
             get
@@ -260,6 +277,7 @@ namespace SunnySettlers.Gameplay
                 else if (aliveDef == 0 && aliveAtk > 0)
                 {
                     // Attacker rescued the site before demolition finished
+                    TargetTower.ResumeBuildFromDemolition();
                     State = AssaultState.WonAwaitingBuild;
                 }
             }

@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.36.4 (2026-12-15)
+
+### Client (v0.36.4)
+
+- **Assault Watchtower Unlock Fix**:
+  - Fixed a bug where destroying an enemy Town Hall left the attacker's Watchtower site stuck in an occupied assault state instead of unlocking for construction.
+  - When an enemy kingdom is eliminated in multi-player or team matches, any active `AssaultContested` or rescued `UnderDemolition` Watchtower sites targeting that kingdom now immediately unlock into buildable Blueprints so Carriers and Builders finish raising the tower and claim the zone.
+  - Kept surviving attackers posted near the unlocked Watchtower site while construction completes.
+
+### Server (v0.36.4)
+
+- Updated dedicated game server binary to **v0.36.4** with the Town Hall elimination assault-tower unlock fix so 3P/4P online matches behave identically to solo play.
+
 ## v0.36.3 (2026-12-15)
 
 ### Client (v0.36.3)

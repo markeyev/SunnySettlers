@@ -990,9 +990,32 @@ namespace SunnySettlers.Gameplay
             for (int i = ActiveAssaults.Count - 1; i >= 0; i--)
             {
                 AssaultOperation op = ActiveAssaults[i];
-                if (op == null || op.Attacker == victim || op.Defender == victim)
+                if (op == null)
                 {
-                    op?.CancelByOwner();
+                    ActiveAssaults.RemoveAt(i);
+                    continue;
+                }
+                if (op.Attacker == victim)
+                {
+                    op.CancelByOwner();
+                    ActiveAssaults.RemoveAt(i);
+                }
+                else if (op.Defender == victim)
+                {
+                    if (!IsFactionEliminated(op.Attacker) && op.TargetTower != null && !op.TargetTower.IsDestroyed)
+                    {
+                        bool wasLocked = op.TargetTower.State == BuildingState.AssaultContested
+                            || op.TargetTower.State == BuildingState.UnderDemolition;
+                        op.CompleteOnDefenderEliminated();
+                        if (wasLocked && op.Attacker == LocalFaction)
+                        {
+                            PlayerBattlesWon++;
+                        }
+                    }
+                    else
+                    {
+                        op.CancelByOwner();
+                    }
                     ActiveAssaults.RemoveAt(i);
                 }
             }

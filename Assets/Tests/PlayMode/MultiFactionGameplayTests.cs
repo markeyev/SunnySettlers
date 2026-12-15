@@ -497,5 +497,287 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsTrue(hiddenTree.IsAvailable, "Inactive tree must regrow cleanly without throwing coroutine errors");
             hiddenTree.gameObject.SetActive(true);
         }
+
+        private static List<Vector2Int> FindZonePathExcluding(IslandTopology topo, Vector2Int start, Vector2Int goal, ICollection<Vector2Int> blocked)
+        {
+            var queue = new Queue<Vector2Int>();
+            var parent = new Dictionary<Vector2Int, Vector2Int>();
+            var visited = new HashSet<Vector2Int> { start };
+            queue.Enqueue(start);
+
+            while (queue.Count > 0)
+            {
+                Vector2Int cur = queue.Dequeue();
+                if (cur == goal) break;
+
+                IReadOnlyList<Vector2Int> neighbors = topo.GetNeighbors(cur);
+                for (int i = 0; i < neighbors.Count; i++)
+                {
+                    Vector2Int nb = neighbors[i];
+                    if (visited.Contains(nb)) continue;
+                    if (nb != goal && blocked != null && blocked.Contains(nb)) continue;
+                    visited.Add(nb);
+                    parent[nb] = cur;
+                    queue.Enqueue(nb);
+                }
+            }
+
+            if (!parent.ContainsKey(goal) && start != goal) return null;
+            var path = new List<Vector2Int>();
+            Vector2Int step = goal;
+            path.Add(step);
+            while (step != start)
+            {
+                step = parent[step];
+                path.Add(step);
+            }
+            path.Reverse();
+            return path;
+        }
+
+        private static bool TryFindValidTowerSpotInZone(SettlementDirector director, Faction faction, Vector2Int zone, out Vector3 spot, out string lastReason)
+        {
+            Vector3 center = director.Territory.GetZoneCenter(zone);
+            lastReason = "No candidate in zone";
+            for (float dz = -24f; dz <= 24f; dz += 2.0f)
+            {
+                for (float dx = -24f; dx <= 24f; dx += 2.0f)
+                {
+                    Vector3 candidate = center + new Vector3(dx, 0f, dz);
+                    if (director.Territory.WorldToZone(candidate) != zone) continue;
+                    if (!director.World.IsInsidePlayableIsland(candidate, 2.5f)) continue;
+                    if (director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, faction, candidate, director.Buildings, director.ActiveAssaults, out _, out string reason))
+                    {
+                        spot = candidate;
+                        lastReason = string.Empty;
+                        return true;
+                    }
+                    lastReason = reason;
+                }
+            }
+
+            spot = Vector3.zero;
+            return false;
+        }
+
+        private static BuildingInstance PlaceAndCompleteDefenseTower(SettlementDirector director, Faction faction, Vector2Int zone)
+        {
+            director.Fog.RevealZone(faction, zone);
+            Assert.IsTrue(TryFindValidTowerSpotInZone(director, faction, zone, out Vector3 spot, out string spotReason),
+                $"Could not find valid DefenseTower spot for {faction} in Zone ({zone.x},{zone.y}): {spotReason}");
+            Assert.IsTrue(director.TryPlaceBuilding(faction, BuildingType.DefenseTower, spot, out string err), err);
+            BuildingInstance tower = director.Buildings[director.Buildings.Count - 1];
+            while (tower.NeedsWoodDelivery) tower.DeliverMaterial(ResourceType.Wood);
+            while (tower.NeedsStoneDelivery) tower.DeliverMaterial(ResourceType.Stone);
+            tower.AdvanceBuildWork(999f, out bool justCompleted);
+            if (justCompleted) director.OnBuildingCompleted(tower);
+            Assert.AreEqual(BuildingState.Complete, tower.State, $"Expected DefenseTower in Zone ({zone.x},{zone.y}) to complete");
+            return tower;
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyingEnemyTownHall_UnlocksAssaultTowerBlueprint_AndBuildsTowerToCaptureHomeZone()
+        {
+            MatchConfig cfg = MatchConfig.Create3PFreeForAll(Faction.Blue);
+            yield return BootConfiguredMatch(cfg);
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            var gm = GameManager.Instance;
+            IslandTopology topo = director.World.Topology;
+
+            director.SetBridgesOpenForTest(true);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 160);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 160);
+
+            Vector2Int blueHome = topo.GetHomeZoneCoord(Faction.Blue);
+            Vector2Int redHome = topo.GetHomeZoneCoord(Faction.Red);
+            Vector2Int goldHome = topo.GetHomeZoneCoord(Faction.Gold);
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            BuildingInstance redHall = director.GetTownHall(Faction.Red);
+            Assert.IsNotNull(blueHall);
+            Assert.IsNotNull(redHall);
+
+            // Build Blue tower chain up to a zone directly adjacent to Red's Home Zone
+            var blocked = new HashSet<Vector2Int> { goldHome };
+            List<Vector2Int> pathToRed = FindZonePathExcluding(topo, blueHome, redHome, blocked);
+            Assert.IsNotNull(pathToRed, "Expected zone path from Blue home to Red home");
+            Assert.GreaterOrEqual(pathToRed.Count, 2);
+
+            for (int i = 0; i < pathToRed.Count; i++)
+            {
+                director.Fog.RevealZone(Faction.Blue, pathToRed[i]);
+            }
+            for (int i = 1; i < pathToRed.Count - 1; i++)
+            {
+                PlaceAndCompleteDefenseTower(director, Faction.Blue, pathToRed[i]);
+            }
+
+            // Ensure Blue has idle soldiers and place an assault Watchtower inside Red's Home Zone
+            director.SpawnUnit(UnitType.Soldier, Faction.Blue, blueHall.GetFrontEntryPoint(), blueHall);
+            director.SpawnUnit(UnitType.Soldier, Faction.Blue, blueHall.GetFrontEntryPoint() + Vector3.right * 1.2f, blueHall);
+
+            Assert.IsTrue(TryFindValidTowerSpotInZone(director, Faction.Blue, redHome, out Vector3 assaultSpot, out string assaultReason),
+                $"Expected valid Watchtower assault spot inside Red Home Zone: {assaultReason}");
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.DefenseTower, assaultSpot, out string err), err);
+
+            BuildingInstance contestedTower = director.Buildings[director.Buildings.Count - 1];
+            Assert.AreEqual(BuildingType.DefenseTower, contestedTower.Type);
+            Assert.AreEqual(Faction.Blue, contestedTower.Owner);
+            Assert.AreEqual(BuildingState.AssaultContested, contestedTower.State);
+            Assert.IsNotNull(contestedTower.ActiveAssault);
+            Assert.AreEqual(redHall, contestedTower.ActiveAssault.EnemyControllingTower);
+            Assert.AreEqual(1, director.ActiveAssaults.Count);
+
+            // Destroy Red's Town Hall (eliminating Red while 3P FFA continues vs Gold)
+            redHall.TakeSiegeDamage(redHall.MaxHp + 100f, contestedTower.transform.position, out bool hallDestroyed);
+            Assert.IsTrue(hallDestroyed, "Red Town Hall should be destroyed");
+            director.NotifyBuildingDemolished(redHall);
+            yield return null;
+
+            Assert.IsTrue(director.IsFactionEliminated(Faction.Red), "Red must be eliminated after Town Hall falls");
+            Assert.AreEqual(GameState.Playing, gm.State, "3P FFA match must continue while Gold still stands");
+            Assert.IsFalse(contestedTower.IsDestroyed, "Blue's assault tower must NOT be canceled when Red falls");
+            Assert.AreEqual(BuildingState.Blueprint, contestedTower.State, "Assault tower must unlock into a buildable Blueprint");
+            Assert.IsNull(contestedTower.ActiveAssault, "Completed elimination cleanup must clear ActiveAssault");
+            Assert.AreEqual(0, director.ActiveAssaults.Count);
+            Assert.IsTrue(contestedTower.NeedsWoodDelivery && contestedTower.NeedsStoneDelivery,
+                "Unlocked Watchtower blueprint must immediately accept Carrier deliveries");
+
+            // Ensure nearby Carrier/Builder complete the unlocked tower through normal simulation
+            director.SpawnUnit(UnitType.Carrier, Faction.Blue, blueHall.GetFrontEntryPoint(), blueHall);
+            director.SpawnUnit(UnitType.Builder, Faction.Blue, contestedTower.GetFrontEntryPoint() + Vector3.right * 1.5f, blueHall);
+
+            float prevScale = Time.timeScale;
+            Time.timeScale = 6f;
+            try
+            {
+                float deadline = Time.realtimeSinceStartup + 22f;
+                while (contestedTower.State != BuildingState.Complete && Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                }
+            }
+            finally
+            {
+                Time.timeScale = prevScale;
+            }
+
+            Assert.AreEqual(BuildingState.Complete, contestedTower.State,
+                "Unlocked assault Watchtower must actually finish construction instead of staying stuck");
+            Assert.AreEqual(Faction.Blue, director.Territory.GetZoneOwner(redHome),
+                "Completed Watchtower must claim Red's former Home Zone for Blue");
+        }
+
+        [UnityTest]
+        public IEnumerator EliminatingDefender_AlsoUnlocksSimultaneousAssaultAndUnderDemolitionTowerInOtherZones()
+        {
+            MatchConfig cfg = MatchConfig.Create3PFreeForAll(Faction.Blue);
+            yield return BootConfiguredMatch(cfg);
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            IslandTopology topo = director.World.Topology;
+
+            director.SetBridgesOpenForTest(true);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 160);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 160);
+            director.RedEconomy.AddResource(ResourceType.Wood, 160);
+            director.RedEconomy.AddResource(ResourceType.Stone, 160);
+            director.GoldEconomy.AddResource(ResourceType.Wood, 160);
+            director.GoldEconomy.AddResource(ResourceType.Stone, 160);
+
+            Vector2Int blueHome = topo.GetHomeZoneCoord(Faction.Blue);
+            Vector2Int redHome = topo.GetHomeZoneCoord(Faction.Red);
+            Vector2Int goldHome = topo.GetHomeZoneCoord(Faction.Gold);
+
+            // Pick a zone bordering Blue's Home Zone and a distinct zone bordering Gold's Home Zone
+            IReadOnlyList<Vector2Int> blueNeighbors = topo.GetNeighbors(blueHome);
+            Vector2Int targetZoneBlue = Vector2Int.zero;
+            bool foundBlueTarget = false;
+            for (int i = 0; i < blueNeighbors.Count; i++)
+            {
+                Vector2Int cand = blueNeighbors[i];
+                if (cand != redHome && cand != goldHome)
+                {
+                    targetZoneBlue = cand;
+                    foundBlueTarget = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(foundBlueTarget, "Expected a zone bordering Blue Home Zone");
+
+            IReadOnlyList<Vector2Int> goldNeighbors = topo.GetNeighbors(goldHome);
+            Vector2Int targetZoneGold = Vector2Int.zero;
+            bool foundGoldTarget = false;
+            for (int i = 0; i < goldNeighbors.Count; i++)
+            {
+                Vector2Int cand = goldNeighbors[i];
+                if (cand != redHome && cand != blueHome && cand != targetZoneBlue)
+                {
+                    targetZoneGold = cand;
+                    foundGoldTarget = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(foundGoldTarget, "Expected a distinct zone bordering Gold Home Zone");
+
+            // Red holds both border zones with completed DefenseTowers
+            float towerRadius = GameConfig.GetSpec(BuildingType.DefenseTower).FootprintRadius;
+            Vector3 redCenterA = director.Territory.GetZoneCenter(targetZoneBlue);
+            redCenterA.y = director.World.SampleBuildingBaseHeight(redCenterA.x, redCenterA.z, towerRadius);
+            BuildingInstance redTowerA = director.SpawnNetworkReplicaBuilding(9001, BuildingType.DefenseTower, Faction.Red, BuildingState.Complete, redCenterA, 0f);
+            redTowerA.IsNetworkReplica = false;
+            redTowerA.ZoneCoord = targetZoneBlue;
+
+            Vector3 redCenterB = director.Territory.GetZoneCenter(targetZoneGold);
+            redCenterB.y = director.World.SampleBuildingBaseHeight(redCenterB.x, redCenterB.z, towerRadius);
+            BuildingInstance redTowerB = director.SpawnNetworkReplicaBuilding(9002, BuildingType.DefenseTower, Faction.Red, BuildingState.Complete, redCenterB, 0f);
+            redTowerB.IsNetworkReplica = false;
+            redTowerB.ZoneCoord = targetZoneGold;
+
+            director.Territory.Recalculate(director.Buildings, director.ActiveAssaults);
+            Assert.AreEqual(Faction.Red, director.Territory.GetZoneOwner(targetZoneBlue));
+            Assert.AreEqual(Faction.Red, director.Territory.GetZoneOwner(targetZoneGold));
+
+            BuildingInstance blueHall = director.GetTownHall(Faction.Blue);
+            BuildingInstance goldHall = director.GetTownHall(Faction.Gold);
+            BuildingInstance redHall = director.GetTownHall(Faction.Red);
+            director.SpawnUnit(UnitType.Soldier, Faction.Blue, blueHall.GetFrontEntryPoint(), blueHall);
+            director.SpawnUnit(UnitType.Soldier, Faction.Gold, goldHall.GetFrontEntryPoint(), goldHall);
+
+            director.Fog.RevealZone(Faction.Blue, targetZoneBlue);
+            director.Fog.RevealZone(Faction.Gold, targetZoneGold);
+
+            Assert.IsTrue(TryFindValidTowerSpotInZone(director, Faction.Blue, targetZoneBlue, out Vector3 blueAssaultPos, out string blueReason), blueReason);
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.DefenseTower, blueAssaultPos, out string errBlue), errBlue);
+            BuildingInstance blueAssaultTower = director.Buildings[director.Buildings.Count - 1];
+
+            Assert.IsTrue(TryFindValidTowerSpotInZone(director, Faction.Gold, targetZoneGold, out Vector3 goldAssaultPos, out string goldReason), goldReason);
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Gold, BuildingType.DefenseTower, goldAssaultPos, out string errGold), errGold);
+            BuildingInstance goldDemoTower = director.Buildings[director.Buildings.Count - 1];
+            goldDemoTower.MarkUnderDemolition();
+
+            Assert.AreEqual(BuildingState.AssaultContested, blueAssaultTower.State);
+            Assert.AreEqual(BuildingState.UnderDemolition, goldDemoTower.State);
+            Assert.AreEqual(2, director.ActiveAssaults.Count);
+
+            // Destroy Red's Town Hall -> Red is eliminated while both Blue and Gold towers are locked
+            redHall.TakeSiegeDamage(redHall.MaxHp + 100f, blueAssaultTower.transform.position, out bool hallDestroyed);
+            Assert.IsTrue(hallDestroyed);
+            director.NotifyBuildingDemolished(redHall);
+            yield return null;
+
+            Assert.IsTrue(director.IsFactionEliminated(Faction.Red));
+            Assert.AreEqual(0, director.ActiveAssaults.Count);
+
+            Assert.AreEqual(BuildingState.Blueprint, blueAssaultTower.State,
+                "Simultaneous AssaultContested Blue tower in another Red zone must unlock into Blueprint");
+            Assert.IsNull(blueAssaultTower.ActiveAssault);
+            Assert.IsTrue(blueAssaultTower.NeedsWoodDelivery || blueAssaultTower.NeedsStoneDelivery);
+
+            Assert.AreEqual(BuildingState.Blueprint, goldDemoTower.State,
+                "Simultaneous UnderDemolition Gold tower in another Red zone must resume as Blueprint");
+            Assert.IsNull(goldDemoTower.ActiveAssault);
+            Assert.IsTrue(goldDemoTower.NeedsWoodDelivery || goldDemoTower.NeedsStoneDelivery);
+        }
     }
 }

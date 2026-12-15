@@ -185,6 +185,18 @@ namespace SunnySettlers.Gameplay
             UpdateHpBarVisual();
         }
 
+        public void ResumeBuildFromDemolition()
+        {
+            if (IsDestroyed || State != BuildingState.UnderDemolition) return;
+            State = (DeliveredWood > 0 || DeliveredStone > 0)
+                ? BuildingState.UnderConstruction
+                : BuildingState.Blueprint;
+            MaxHp = GameConfig.UnfinishedTowerDemolitionHp;
+            CurrentHp = MaxHp;
+            if (_hpBarRoot != null) _hpBarRoot.SetActive(false);
+            RefreshStageVisuals(true);
+        }
+
         public void TakeSiegeDamage(float dmg, Vector3 fromPos, out bool justDestroyed)
         {
             justDestroyed = false;
