@@ -172,7 +172,7 @@ namespace SunnySettlers.Gameplay
                     attackerEconomy.RefundReserved(ReservedWood, ReservedStone);
                     FloatingFeedback.SpawnText(
                         RallyPoint + Vector3.up * 2.4f,
-                        $"Attack Failed! +{ReservedWood}W +{ReservedStone}S Refunded",
+                        $"Attack Repelled! +{ReservedWood}W +{ReservedStone}S Refunded",
                         Palette.AccentGold,
                         1.1f);
                     TargetTower.DestroyBuilding(true);
@@ -200,7 +200,7 @@ namespace SunnySettlers.Gameplay
                         State = AssaultState.DestroyingEnemyTower;
                         FloatingFeedback.SpawnText(
                             EnemyControllingTower.transform.position + Vector3.up * 2.6f,
-                            "Sieging Enemy Tower!",
+                            "Sieging Rival Watchtower!",
                             Palette.AccentGold,
                             1.05f);
                     }
@@ -238,7 +238,7 @@ namespace SunnySettlers.Gameplay
                     TargetTower.MarkUnderDemolition();
                     FloatingFeedback.SpawnText(
                         RallyPoint + Vector3.up * 2.5f,
-                        "Guards Lost! Enemy Destroying Tower!",
+                        "Soldiers Fallen! Enemy Tearing Down Watchtower!",
                         Palette.AlertCoral,
                         1.1f);
                     didEnterEnemyDemolition = true;
@@ -254,7 +254,7 @@ namespace SunnySettlers.Gameplay
                     State = AssaultState.FailedCanceled;
                     FloatingFeedback.SpawnText(
                         RallyPoint + Vector3.up * 2.4f,
-                        "All Guards Fallen! Tower Canceled",
+                        "Attack Repelled! Watchtower Refunded",
                         Palette.AccentGold,
                         1.1f);
                     TargetTower.DestroyBuilding(true);
@@ -289,7 +289,7 @@ namespace SunnySettlers.Gameplay
             TargetTower.BeginBuildFromAssault();
             FloatingFeedback.SpawnText(
                 RallyPoint + Vector3.up * 2.5f,
-                "Enemy Tower Fallen! Building Ours!",
+                "Watchtower Defeated! Building Ours!",
                 Palette.ValidMint,
                 1.1f);
             didEnemyTowerFall = true;

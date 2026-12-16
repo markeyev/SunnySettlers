@@ -153,7 +153,7 @@ namespace SunnySettlers.Core
             ToyAudioManager.Instance?.SetPausedDuck(false);
             DisplaySettings?.ApplyFramePacing(State);
             GameShellUI.Instance?.SyncState(GameState.Playing);
-            GameShellUI.Instance?.ShowToast("Build [8] Pathfinder's Lodge (max 1) to scout Fog of War! Each building type caps at occupied zones.", false);
+            GameShellUI.Instance?.ShowToast("Welcome to your island! Build a [1] Woodcutter's Hut and [8] Pathfinder's Lodge to explore the mist.", false);
         }
 
         public void TogglePause()

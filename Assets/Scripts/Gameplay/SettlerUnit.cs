@@ -1258,8 +1258,8 @@ namespace SunnySettlers.Gameplay
                     if (_director.Fog.RevealZone(Owner, _scoutTargetZone) && Owner == LocalFaction)
                     {
                         ToyAudioManager.Instance?.PlayZoneDiscovered(transform.position);
-                        FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, $"Zone ({_scoutTargetZone.x},{_scoutTargetZone.y}) Explored!", Palette.AccentGold, 0.95f);
-                        GameShellUI.Instance?.ShowToast($"Pathfinder revealed Zone ({_scoutTargetZone.x},{_scoutTargetZone.y})!", false);
+                        FloatingFeedback.SpawnText(transform.position + Vector3.up * 1.4f, "Territory Explored!", Palette.AccentGold, 0.95f);
+                        GameShellUI.Instance?.ShowToast("Pathfinder explored new territory!", false);
                     }
                     _hasScoutTarget = false;
                     _phase = SubPhase.Idle;

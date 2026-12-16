@@ -327,7 +327,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 12f,
                     MaxHp = 320f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Heart of your kingdom. Controls your Heartland zone and stores resources."
+                    ShortSummary = "Heart of your settlement. Holds your starting zone and stores resources."
                 }
             },
             {
@@ -335,7 +335,7 @@ namespace SunnySettlers.Core
                 new BuildingSpec
                 {
                     Type = BuildingType.Woodcutter,
-                    DisplayName = "Woodcutter",
+                    DisplayName = "Woodcutter's Hut",
                     Hotkey = "1",
                     WoodCost = 2,
                     StoneCost = 0,
@@ -345,7 +345,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.0f,
                     MaxHp = 140f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Chops trees in its home zone into Wood logs."
+                    ShortSummary = "Fells nearby trees for Wood. Gathers faster in dense forests."
                 }
             },
             {
@@ -363,7 +363,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.5f,
                     MaxHp = 160f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Mines finite granite deposits (10-26) in its home zone. Never respawns!"
+                    ShortSummary = "Mines Stone from rocky deposits. Deposits are finite — expand to find more."
                 }
             },
             {
@@ -381,7 +381,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.0f,
                     MaxHp = 150f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Hunts deer in its home zone for Food."
+                    ShortSummary = "Hunts wild deer for Food. Works best in forested zones."
                 }
             },
             {
@@ -399,7 +399,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 9.0f,
                     MaxHp = 220f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Trains 1 Soldier every 20s using 4 Food + 2 Wood."
+                    ShortSummary = "Trains Soldiers to defend your land and capture rival zones. Costs Food and Wood."
                 }
             },
             {
@@ -407,7 +407,7 @@ namespace SunnySettlers.Core
                 new BuildingSpec
                 {
                     Type = BuildingType.DefenseTower,
-                    DisplayName = "Defense Tower",
+                    DisplayName = "Watchtower",
                     Hotkey = "7",
                     WoodCost = 4,
                     StoneCost = 3,
@@ -417,7 +417,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.5f,
                     MaxHp = 320f,
                     CanPlaceOnEnemyLand = true,
-                    ShortSummary = "1 per Zone. Fortified tower firing rapid heavy arrows! Place in adjacent Neutral/Enemy zone."
+                    ShortSummary = "1 per zone. Claims adjacent land, guards borders with arrows, or launches a siege on rivals."
                 }
             },
             {
@@ -435,7 +435,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.5f,
                     MaxHp = 160f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "1 per Zone. Tends an unlimited fertile field in its home zone for Food. Fewer trees = faster!"
+                    ShortSummary = "1 per zone. Harvests endless Food from fertile fields. Cleared land boosts yield."
                 }
             },
             {
@@ -453,7 +453,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.0f,
                     MaxHp = 145f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "1 per Zone. Catches unlimited river fish in its home zone for Food. Bridges reduce catch speed."
+                    ShortSummary = "1 per zone. Catches endless Food from river shoals. Quieter away from bridges."
                 }
             },
             {
@@ -471,7 +471,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 6.0f,
                     MaxHp = 140f,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "Max 1. Scouts fogged zones; once all explored, forages 1 random resource every 46s (50% chance) to Town Hall."
+                    ShortSummary = "Limit 1. Sends a Pathfinder to reveal fogged land, then forages bonus resources."
                 }
             },
             {
@@ -479,7 +479,7 @@ namespace SunnySettlers.Core
                 new BuildingSpec
                 {
                     Type = BuildingType.MilitiaGarrison,
-                    DisplayName = "Militia Reserve",
+                    DisplayName = "Militia Bellhouse",
                     Hotkey = "9",
                     WoodCost = MilitiaGarrisonWoodCost,
                     StoneCost = 0,
@@ -489,7 +489,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 8.0f,
                     MaxHp = MilitiaGarrisonMaxHp,
                     CanPlaceOnEnemyLand = false,
-                    ShortSummary = "1 per Zone. 1000 HP Citizen Militia Bellhouse blocking enemy Watchtowers until defeated."
+                    ShortSummary = "1 per zone. Rallies armed villagers who block rival Watchtowers until defeated."
                 }
             }
         };

@@ -313,7 +313,7 @@ namespace SunnySettlers.Networking
 
                 ActiveTicketId = resp.ticketId;
                 if (!string.IsNullOrEmpty(resp.serverVersion)) SetRemoteServerVersion(resp.serverVersion);
-                OnQueueStatusUpdated?.Invoke($"Searching {queueLabel} (ELO {resp.elo} · {resp.tier})...", true);
+                OnQueueStatusUpdated?.Invoke($"Searching {queueLabel} (Rating {resp.elo} · {resp.tier})...", true);
             }
 
             while (IsSearching && !string.IsNullOrEmpty(ActiveTicketId))
@@ -410,7 +410,7 @@ namespace SunnySettlers.Networking
                     int elapsedSec = Mathf.RoundToInt(Time.realtimeSinceStartup - _searchStartTime);
                     int reqPlayers = statusDto.requiredPlayers > 0 ? statusDto.requiredPlayers : MatchQueueUtility.GetPlayerCount(queue);
                     string windowTxt = queue == MatchQueueType.Ranked
-                        ? (statusDto.searchWindowElo > 0 ? $" ±{statusDto.searchWindowElo} ELO" : " (any ELO)")
+                        ? (statusDto.searchWindowElo > 0 ? $" ±{statusDto.searchWindowElo} Rating" : " (any Rating)")
                         : "";
                     string countTxt = reqPlayers >= 3
                         ? $"{Mathf.Max(1, statusDto.queueSize)}/{reqPlayers} players"

@@ -43,10 +43,21 @@ namespace SunnySettlers.Core
             switch (queue)
             {
                 case MatchQueueType.Ranked: return "Ranked 1v1";
-                case MatchQueueType.Public3P: return "Public 3P FFA";
-                case MatchQueueType.Public4PTeams2v2: return "Public 4P 2v2";
-                case MatchQueueType.Public4PFreeForAll: return "Public 4P FFA";
-                default: return "Public 1v1";
+                case MatchQueueType.Public3P: return "3-Player Free-for-All";
+                case MatchQueueType.Public4PTeams2v2: return "2v2 Teams";
+                case MatchQueueType.Public4PFreeForAll: return "4-Player Free-for-All";
+                default: return "Casual 1v1";
+            }
+        }
+
+        public static string FormatToDisplayName(MatchFormat format)
+        {
+            switch (format)
+            {
+                case MatchFormat.FreeForAll3P: return "3-Player Free-for-All";
+                case MatchFormat.Teams2v2: return "2v2 Teams";
+                case MatchFormat.FreeForAll4P: return "4-Player Free-for-All";
+                default: return "1v1 Duel";
             }
         }
 

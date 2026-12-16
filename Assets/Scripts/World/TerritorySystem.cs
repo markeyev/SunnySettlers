@@ -420,7 +420,7 @@ namespace SunnySettlers.World
             {
                 if (_world.Topology.GetDistanceToZoneBorder(zone, worldPos) < spec.FootprintRadius + 0.35f)
                 {
-                    reason = "Keep inside zone borders (away from seam)!";
+                    reason = "Keep inside your territory borders!";
                     return false;
                 }
             }
@@ -430,7 +430,7 @@ namespace SunnySettlers.World
                 float halfZone = GameConfig.ZoneSize * 0.5f - spec.FootprintRadius - 0.6f;
                 if (Mathf.Abs(worldPos.x - zCenter.x) > halfZone || Mathf.Abs(worldPos.z - zCenter.z) > halfZone)
                 {
-                    reason = "Keep inside zone borders (away from seam)!";
+                    reason = "Keep inside your territory borders!";
                     return false;
                 }
             }
@@ -444,7 +444,7 @@ namespace SunnySettlers.World
             // Fog of War Gate: cannot build or invade inside unexplored zones
             if (_fog != null && !_fog.IsZoneExplored(builderFaction, zone))
             {
-                reason = $"Zone ({zone.x},{zone.y}) is unexplored! Send a Pathfinder to scout it first.";
+                reason = "This zone is unexplored! Send a Pathfinder to scout it first.";
                 return false;
             }
 
@@ -503,27 +503,27 @@ namespace SunnySettlers.World
                     {
                         if (type == BuildingType.StoneQuarry && CountRemainingStoneInZone(zone) <= 0)
                         {
-                            reason = $"No Stone left in Zone ({zone.x},{zone.y})! Build in a rocky zone with stone.";
+                            reason = "No Stone left in this zone! Build in a rocky zone with stone.";
                             return false;
                         }
                         if (type == BuildingType.Woodcutter && CountStandingTreesInZone(zone) <= 0)
                         {
-                            reason = $"No Trees left in Zone ({zone.x},{zone.y})! Build in a forested zone.";
+                            reason = "No Trees left in this zone! Build in a forested zone.";
                             return false;
                         }
                         if (type == BuildingType.HunterLodge && CountAliveWildlifeInZone(zone) <= 0)
                         {
-                            reason = $"No Deer in Zone ({zone.x},{zone.y})! Build in a zone with wildlife.";
+                            reason = "No Deer in this zone! Build in a zone with wildlife.";
                             return false;
                         }
                         if (type == BuildingType.Farm && CountFertileFieldsInZone(zone) <= 0)
                         {
-                            reason = $"No Fertile Field in Zone ({zone.x},{zone.y})! Build in a zone with golden crop fields.";
+                            reason = "No Fertile Field in this zone! Build in a zone with golden crop fields.";
                             return false;
                         }
                         if (type == BuildingType.FishermanHut && CountFishShoalsInZone(zone) <= 0)
                         {
-                            reason = $"No Fish Shoal in Zone ({zone.x},{zone.y})! Build in a river zone with fish.";
+                            reason = "No Fish Shoal in this zone! Build in a river zone with fish.";
                             return false;
                         }
                     }
@@ -537,10 +537,10 @@ namespace SunnySettlers.World
                             if (b.Type == type && WorldToZone(b.transform.position) == zone)
                             {
                                 reason = type == BuildingType.Farm
-                                    ? $"Only 1 Farm allowed in Zone ({zone.x},{zone.y})!"
+                                    ? "Only 1 Farm allowed per zone!"
                                     : (type == BuildingType.FishermanHut
-                                        ? $"Only 1 Fisherman's Hut allowed in Zone ({zone.x},{zone.y})!"
-                                        : $"Only 1 Militia Reserve allowed in Zone ({zone.x},{zone.y})!");
+                                        ? "Only 1 Fisherman's Hut allowed per zone!"
+                                        : "Only 1 Militia Bellhouse allowed per zone!");
                                 return false;
                             }
                         }
@@ -550,7 +550,7 @@ namespace SunnySettlers.World
                     {
                         if (_fences != null && _fences.GetCooldownRemaining(zone) > 0.05f)
                         {
-                            reason = $"Militia Reserve cooldown: {Mathf.CeilToInt(_fences.GetCooldownRemaining(zone))}s remaining after attack!";
+                            reason = $"Militia Bellhouse cooldown: {Mathf.CeilToInt(_fences.GetCooldownRemaining(zone))}s remaining after attack!";
                             return false;
                         }
                         if (assaults != null)
@@ -561,7 +561,7 @@ namespace SunnySettlers.World
                                 if (op != null && op.TargetZone == zone &&
                                     op.State != AssaultState.Completed && op.State != AssaultState.FailedCanceled)
                                 {
-                                    reason = $"Cannot build Militia Reserve in Zone ({zone.x},{zone.y}) during an active siege!";
+                                    reason = "Cannot build a Militia Bellhouse during an active siege!";
                                     return false;
                                 }
                             }
@@ -570,22 +570,22 @@ namespace SunnySettlers.World
                     return true;
                 }
                 reason = AreEnemies(builderFaction, zoneOwner)
-                    ? $"Zone ({zone.x},{zone.y}) is Enemy land ({FactionUtility.GetDisplayName(zoneOwner)})! Conquer it first."
+                    ? $"This zone belongs to {FactionUtility.GetDisplayName(zoneOwner)}! Conquer it first."
                     : (zoneOwner != Faction.None
-                        ? $"Zone ({zone.x},{zone.y}) belongs to your Ally ({FactionUtility.GetDisplayName(zoneOwner)})!"
-                        : $"Zone ({zone.x},{zone.y}) is unowned! Claim it with a Defense Tower first.");
+                        ? $"This zone belongs to your Ally ({FactionUtility.GetDisplayName(zoneOwner)})!"
+                        : "This zone is unowned! Claim it with a Watchtower first.");
                 return false;
             }
 
-            // Defense Tower strict 1-per-zone & adjacent expansion rules:
+            // Watchtower strict 1-per-zone & adjacent expansion rules:
             if (zoneOwner == builderFaction)
             {
-                reason = $"You already control Zone ({zone.x},{zone.y}) (1 tower max per zone)!";
+                reason = "You already control this zone (1 Watchtower max per zone)!";
                 return false;
             }
             if (zoneOwner != Faction.None && AreAllies(builderFaction, zoneOwner))
             {
-                reason = $"Zone ({zone.x},{zone.y}) is controlled by Ally {FactionUtility.GetDisplayName(zoneOwner)}!";
+                reason = $"This zone is controlled by Ally {FactionUtility.GetDisplayName(zoneOwner)}!";
                 return false;
             }
 
@@ -599,7 +599,7 @@ namespace SunnySettlers.World
                     if (WorldToZone(b.transform.position) != zone) continue;
                     if (b.Owner == builderFaction && (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall))
                     {
-                        reason = $"Only 1 Defense Tower allowed in Zone ({zone.x},{zone.y})!";
+                        reason = "Only 1 Watchtower allowed per zone!";
                         return false;
                     }
                 }
@@ -613,7 +613,7 @@ namespace SunnySettlers.World
                     if (op == null || op.State == AssaultState.Completed || op.State == AssaultState.FailedCanceled) continue;
                     if (op.TargetZone == zone)
                     {
-                        reason = $"Zone ({zone.x},{zone.y}) already has an active siege!";
+                        reason = "This zone already has an active siege!";
                         return false;
                     }
                 }
@@ -621,7 +621,7 @@ namespace SunnySettlers.World
 
             if (!IsZoneAdjacentToFaction(zone, builderFaction))
             {
-                reason = $"Zone ({zone.x},{zone.y}) is too far — expand into an adjacent zone!";
+                reason = "Too far — expand into an adjacent zone!";
                 return false;
             }
 
@@ -646,7 +646,7 @@ namespace SunnySettlers.World
                 BuildingInstance garrison = FindAnyEnemyMilitiaGarrisonInZone(zone, builderFaction, buildings);
                 if (garrison != null)
                 {
-                    reason = $"Zone ({zone.x},{zone.y}) is Protected by Citizen Militia! Click it to attack first ({Mathf.CeilToInt(garrison.CurrentHp)} HP).";
+                    reason = $"This zone is protected by Militia! Click it to attack first ({Mathf.CeilToInt(garrison.CurrentHp)} HP).";
                     return false;
                 }
                 isEnemyLandAssault = true;

@@ -651,7 +651,7 @@ namespace SunnySettlers.Networking
             gm?.StartNewGame();
             if (!dedicated)
             {
-                string modeLabel = matchCfg.PlayerCount >= 3 ? $"{matchCfg.PlayerCount}P PvP" : "1v1 PvP";
+                string modeLabel = MatchQueueUtility.FormatToDisplayName(matchCfg.Format);
                 GameShellUI.Instance?.ShowToast($"{modeLabel} Started! You command Blue Kingdom.", false);
             }
 
@@ -1446,11 +1446,12 @@ namespace SunnySettlers.Networking
             }
 
             string factionName = FactionUtility.GetDisplayName(localFaction);
+            string formatLabel = MatchQueueUtility.FormatToDisplayName(matchCfg.Format);
             string toast = matchCfg.PlayerCount >= 3
-                ? $"{matchCfg.PlayerCount}P PvP ({matchCfg.Format}) — You command {factionName} Kingdom!"
+                ? $"{formatLabel} — You command {factionName} Kingdom!"
                 : (isRanked
                     ? $"Ranked 1v1 ({_matchBlueName} [{_matchBlueElo}] vs {_matchRedName} [{_matchRedElo}]) — You command {factionName}!"
-                    : $"1v1 PvP Started! You command {factionName} Kingdom.");
+                    : $"1v1 Duel Started! You command {factionName} Kingdom.");
             GameShellUI.Instance?.ShowToast(toast, false);
 
             ApplyEconomySnapshotToClient(EconomyState.Value);
@@ -1554,7 +1555,7 @@ namespace SunnySettlers.Networking
                                     : new Vector2Int(bit / GameConfig.ZoneGridCount, bit % GameConfig.ZoneGridCount);
                                 Vector3 zonePos = director.Territory != null ? director.Territory.GetZoneCenter(zone) : Vector3.zero;
                                 ToyAudioManager.Instance?.PlayZoneDiscovered(zonePos);
-                                GameShellUI.Instance?.ShowToast($"Pathfinder revealed Zone ({zone.x},{zone.y})!", false);
+                                GameShellUI.Instance?.ShowToast("Pathfinder explored new territory!", false);
                                 break;
                             }
                         }

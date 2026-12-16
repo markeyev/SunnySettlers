@@ -100,7 +100,7 @@ namespace SunnySettlers.Networking
                 OnLobbyStatusChanged?.Invoke("Connecting to Unity Services...");
                 await EnsureSignedInAsync();
 
-                OnLobbyStatusChanged?.Invoke("Creating Relay room...");
+                OnLobbyStatusChanged?.Invoke("Creating private room...");
                 var options = new SessionOptions
                 {
                     MaxPlayers = Mathf.Clamp(PendingMatchConfig.PlayerCount, 2, PvPConfig.MaxPlayers)
@@ -157,7 +157,7 @@ namespace SunnySettlers.Networking
                 CurrentJoinCode = sanitized;
 
                 HookNetworkCallbacks();
-                OnLobbyStatusChanged?.Invoke("Connected! Starting 1v1 PvP match...");
+                OnLobbyStatusChanged?.Invoke("Connected! Starting match...");
                 return true;
             }
             catch (Exception ex)

@@ -433,7 +433,7 @@ namespace SunnySettlers.UI
             }
             if (_titleBtnLabel != null)
             {
-                _titleBtnLabel.text = isRanked ? "SURRENDER & LEAVE" : "MAIN TITLE";
+                _titleBtnLabel.text = isRanked ? "SURRENDER & LEAVE" : "MAIN MENU";
             }
         }
 
@@ -534,8 +534,8 @@ namespace SunnySettlers.UI
             rImg.raycastTarget = false;
 
             string subtitleStr = IsWebGlRuntime()
-                ? "TOY-DIORAMA KINGDOM SKIRMISH · BROWSER EDITION"
-                : "HANDCRAFTED TOY-DIORAMA KINGDOM SKIRMISH";
+                ? "BUILD A VILLAGE · CLAIM THE ISLAND · BROWSER"
+                : "BUILD A VILLAGE · CLAIM THE ISLAND";
             var subTmp = CreateText(titleBanner.transform, "Subtitle", subtitleStr, 12, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -38f), new Vector2(540f, 24f));
             subTmp.characterSpacing = 1.6f;
 
@@ -604,7 +604,7 @@ namespace SunnySettlers.UI
                 });
                 howBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(97f, -34f);
 
-                var quitBtn = CreateGlassButton(deck.transform, "QuitTitleButton", "QUIT TO DESKTOP", new Vector2(0.5f, 0.5f), new Vector2(376f, 40f), _glassSubPillSprite, Palette.UiGlassTextMuted, 12, () =>
+                var quitBtn = CreateGlassButton(deck.transform, "QuitTitleButton", "QUIT GAME", new Vector2(0.5f, 0.5f), new Vector2(376f, 40f), _glassSubPillSprite, Palette.UiGlassTextMuted, 12, () =>
                 {
                     ToyAudioManager.Instance?.PlayUiClick();
                     GameManager.Instance?.QuitGame();
@@ -618,15 +618,15 @@ namespace SunnySettlers.UI
             _skirmishSetupPanel = CreatePanel("SkirmishSetupOverlay", transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.76f));
             var card = CreateShadedPanel("SkirmishSetupCard", _skirmishSetupPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(700f, 552f), Vector2.zero, _glassPanelSprite);
 
-            var heading = CreateText(card.transform, "SkirmishHeading", "SOLO VS AI — MATCH SETUP", 22, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 236f), new Vector2(600f, 36f));
+            var heading = CreateText(card.transform, "SkirmishHeading", "SOLO VS AI", 22, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 236f), new Vector2(600f, 36f));
             heading.characterSpacing = 1.4f;
-            var sub = CreateText(card.transform, "SkirmishSubheading", "Pick a battle format and your kingdom color.", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, 204f), new Vector2(560f, 24f));
+            var sub = CreateText(card.transform, "SkirmishSubheading", "Choose a battle mode and your kingdom color.", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, 204f), new Vector2(560f, 24f));
             sub.characterSpacing = 0.4f;
 
-            CreateSkirmishModeCard(card.transform, "SkirmishFmt_1v1", "1v1 DUEL", "2 Kingdoms · Classic Island (25 Zones)", MatchFormat.Duel1v1, new Vector2(-158f, 132f));
-            CreateSkirmishModeCard(card.transform, "SkirmishFmt_3P", "3-PLAYER FFA", "3 Kingdoms · Y-River Island (31 Zones)", MatchFormat.FreeForAll3P, new Vector2(158f, 132f));
-            CreateSkirmishModeCard(card.transform, "SkirmishFmt_2v2", "2v2 TEAMS", "Blue + Gold vs Red + Purple (41 Zones)", MatchFormat.Teams2v2, new Vector2(-158f, 42f));
-            CreateSkirmishModeCard(card.transform, "SkirmishFmt_4P", "4-PLAYER FFA", "4 Kingdoms · Every Ruler Alone (41 Zones)", MatchFormat.FreeForAll4P, new Vector2(158f, 42f));
+            CreateSkirmishModeCard(card.transform, "SkirmishFmt_1v1", "1v1 DUEL", "2 Kingdoms · Twin Shores", MatchFormat.Duel1v1, new Vector2(-158f, 132f));
+            CreateSkirmishModeCard(card.transform, "SkirmishFmt_3P", "3-PLAYER FREE-FOR-ALL", "3 Kingdoms · Three Rivers", MatchFormat.FreeForAll3P, new Vector2(158f, 132f));
+            CreateSkirmishModeCard(card.transform, "SkirmishFmt_2v2", "2v2 TEAMS", "Allied Pairs · Crossroads Isle", MatchFormat.Teams2v2, new Vector2(-158f, 42f));
+            CreateSkirmishModeCard(card.transform, "SkirmishFmt_4P", "4-PLAYER FREE-FOR-ALL", "4 Kingdoms · Crossroads Isle", MatchFormat.FreeForAll4P, new Vector2(158f, 42f));
 
             var descBox = CreateShadedPanel("SkirmishDescBox", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(620f, 70f), new Vector2(0f, -46f), _glassSubPillSprite);
             _skirmishDescText = CreateText(descBox.transform, "SkirmishDescTxt", "", 13, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(588f, 54f));
@@ -678,9 +678,15 @@ namespace SunnySettlers.UI
             });
 
             var titleTmp = CreateText(go.transform, "Label", title, 14, Palette.UiTextLight, TextAlignmentOptions.Center, new Vector2(0f, 13f), new Vector2(280f, 24f));
-            titleTmp.characterSpacing = 0.8f;
+            titleTmp.characterSpacing = 0.6f;
+            titleTmp.enableAutoSizing = true;
+            titleTmp.fontSizeMin = 10f;
+            titleTmp.fontSizeMax = 14f;
             var subTmp = CreateText(go.transform, "Sub", subtitle, 11, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -13f), new Vector2(280f, 22f));
             subTmp.characterSpacing = 0.2f;
+            subTmp.enableAutoSizing = true;
+            subTmp.fontSizeMin = 9f;
+            subTmp.fontSizeMax = 11f;
 
             _skirmishFmtBgs[format] = bg;
             _skirmishFmtLabels[format] = titleTmp;
@@ -720,18 +726,20 @@ namespace SunnySettlers.UI
             return idx >= 0 && idx < count;
         }
 
+        public static string GetFriendlyFormatName(MatchFormat format) => MatchQueueUtility.FormatToDisplayName(format);
+
         private static string GetSkirmishFormatDescription(MatchFormat format)
         {
             switch (format)
             {
                 case MatchFormat.FreeForAll3P:
-                    return "3-Player Free-For-All: Battle 2 AI rivals across a 31-zone Y-river island with 6 bridges (bridges unlock at 10:00). Destroy both rival Town Halls to win.";
+                    return "3-Player Free-for-All on Three Rivers: Outlast 2 AI rivals across 6 bridges (bridges open at 10:00). Capture both rival Town Halls to win.";
                 case MatchFormat.Teams2v2:
-                    return "2v2 Teams: Fight with 1 AI teammate (Blue+Gold vs Red+Purple) on a 41-zone + river island with 8 bridges. Allies share Fog of War; eliminated teammates spectate.";
+                    return "2v2 Teams on Crossroads Isle: Blue & Gold vs Red & Purple across 8 bridges. Allies share vision; defeated teammates may watch.";
                 case MatchFormat.FreeForAll4P:
-                    return "4-Player Free-For-All: Battle 3 AI rivals across a 41-zone + cross river island (8 bridges, open at 10:00). Last kingdom standing wins.";
+                    return "4-Player Free-for-All on Crossroads Isle: Four kingdoms clash across 8 bridges (bridges open at 10:00). Last kingdom standing wins.";
                 default:
-                    return "1v1 Duel: Classic two-kingdom showdown on a 25-zone river island with 2 bridges (open at 10:00). Capture territory and destroy the enemy Town Hall to win.";
+                    return "1v1 Duel on Twin Shores: Face 1 AI rival across a river island with 2 bridges (open at 10:00). Expand territory and capture the rival Town Hall to win.";
             }
         }
 
@@ -1027,15 +1035,15 @@ namespace SunnySettlers.UI
             _mmNameInput = CreateInputField(_mmSection.transform, "MmNameInput", new Vector2(-190f, 140f), new Vector2(150f, 38f), "Settler", 14, 18, TMP_InputField.CharacterValidation.None);
 
             var profileBanner = CreateShadedPanel("ProfileBanner", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(418f, 40f), new Vector2(113f, 140f), _glassSubPillSprite);
-            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "ELO 1000 · BRONZE   |   0W - 0L (Ranked)", 14, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(396f, 32f));
+            _mmProfileText = CreateText(profileBanner.transform, "ProfileTxt", "RATING 1000 · BRONZE   |   0W - 0L (Ranked)", 14, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(396f, 32f));
             _mmProfileText.characterSpacing = 0.6f;
 
-            _mmFindRankedBtn = CreateOnlineQueueCard(_mmSection.transform, "FindRankedBtn", "RANKED 1v1 (ELO)", "Competitive · 25 Zones · No pause", MatchQueueType.Ranked, new Vector2(-162f, 74f), new Vector2(312f, 62f));
-            _mmFindCasualBtn = CreateOnlineQueueCard(_mmSection.transform, "FindCasualBtn", "CASUAL 1v1", "Unranked duel · 25 Zones · 2 Bridges", MatchQueueType.Casual, new Vector2(162f, 74f), new Vector2(312f, 62f));
+            _mmFindRankedBtn = CreateOnlineQueueCard(_mmSection.transform, "FindRankedBtn", "RANKED 1v1", "Twin Shores · Competitive", MatchQueueType.Ranked, new Vector2(-162f, 74f), new Vector2(312f, 62f));
+            _mmFindCasualBtn = CreateOnlineQueueCard(_mmSection.transform, "FindCasualBtn", "CASUAL 1v1", "Twin Shores · Unranked", MatchQueueType.Casual, new Vector2(162f, 74f), new Vector2(312f, 62f));
 
-            _mmFindPublic3PBtn = CreateOnlineQueueCard(_mmSection.transform, "FindPublic3PBtn", "PUBLIC 3P FFA", "3 Players · Y-River (31Z)", MatchQueueType.Public3P, new Vector2(-214f, 4f), new Vector2(204f, 62f));
-            _mmFindPublic4P2v2Btn = CreateOnlineQueueCard(_mmSection.transform, "FindPublic4P2v2Btn", "PUBLIC 4P 2v2", "Teams: B+G vs R+P (41Z)", MatchQueueType.Public4PTeams2v2, new Vector2(0f, 4f), new Vector2(204f, 62f));
-            _mmFindPublic4PFfaBtn = CreateOnlineQueueCard(_mmSection.transform, "FindPublic4PFfaBtn", "PUBLIC 4P FFA", "4 Players · Cross River (41Z)", MatchQueueType.Public4PFreeForAll, new Vector2(214f, 4f), new Vector2(204f, 62f));
+            _mmFindPublic3PBtn = CreateOnlineQueueCard(_mmSection.transform, "FindPublic3PBtn", "3-PLAYER FREE-FOR-ALL", "Three Rivers · 3 Players", MatchQueueType.Public3P, new Vector2(-214f, 4f), new Vector2(204f, 62f));
+            _mmFindPublic4P2v2Btn = CreateOnlineQueueCard(_mmSection.transform, "FindPublic4P2v2Btn", "2v2 TEAMS", "Crossroads Isle · Allied Pairs", MatchQueueType.Public4PTeams2v2, new Vector2(0f, 4f), new Vector2(204f, 62f));
+            _mmFindPublic4PFfaBtn = CreateOnlineQueueCard(_mmSection.transform, "FindPublic4PFfaBtn", "4-PLAYER FREE-FOR-ALL", "Crossroads Isle · 4 Players", MatchQueueType.Public4PFreeForAll, new Vector2(214f, 4f), new Vector2(204f, 62f));
 
             var mmDescBox = CreateShadedPanel("MmModeDescBox", _mmSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(636f, 64f), new Vector2(0f, -68f), _glassSubPillSprite);
             _mmModeDescText = CreateText(mmDescBox.transform, "MmModeDescTxt", "", 13, Palette.UiParchment, TextAlignmentOptions.Center, Vector2.zero, new Vector2(604f, 50f));
@@ -1065,7 +1073,7 @@ namespace SunnySettlers.UI
             // Tab 1: Ranked Leaderboard
             _leaderboardSection = CreateContainer("LeaderboardSection", card.transform, Vector2.zero, Vector2.one);
             var lbBox = CreateShadedPanel("LeaderboardBox", _leaderboardSection.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(636f, 260f), new Vector2(0f, 16f), _glassSubPillSprite);
-            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH to load top Ranked kingdoms.", 14, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(596f, 224f));
+            _leaderboardBodyText = CreateText(lbBox.transform, "LeaderboardBody", "Click REFRESH STANDINGS to load top Ranked rulers.", 14, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(596f, 224f));
             _leaderboardBodyText.characterSpacing = 0.4f;
 
             var lbRefreshBtn = CreateGlassButton(_leaderboardSection.transform, "LbRefreshBtn", "REFRESH STANDINGS", new Vector2(0.5f, 0.5f), new Vector2(248f, 44f), _glassTileNormalSprite, Palette.AccentGold, 13, () =>
@@ -1085,9 +1093,9 @@ namespace SunnySettlers.UI
             hostHint.characterSpacing = 0.2f;
 
             CreatePrivateFormatButton(hostCard.transform, "PrivFmt_1v1", "1v1 DUEL", MatchFormat.Duel1v1, new Vector2(-79f, 80f));
-            CreatePrivateFormatButton(hostCard.transform, "PrivFmt_3P", "3P FFA", MatchFormat.FreeForAll3P, new Vector2(79f, 80f));
-            CreatePrivateFormatButton(hostCard.transform, "PrivFmt_2v2", "4P 2v2 TEAMS", MatchFormat.Teams2v2, new Vector2(-79f, 34f));
-            CreatePrivateFormatButton(hostCard.transform, "PrivFmt_4P", "4P FFA", MatchFormat.FreeForAll4P, new Vector2(79f, 34f));
+            CreatePrivateFormatButton(hostCard.transform, "PrivFmt_3P", "3P FREE-FOR-ALL", MatchFormat.FreeForAll3P, new Vector2(79f, 80f));
+            CreatePrivateFormatButton(hostCard.transform, "PrivFmt_2v2", "2v2 TEAMS", MatchFormat.Teams2v2, new Vector2(-79f, 34f));
+            CreatePrivateFormatButton(hostCard.transform, "PrivFmt_4P", "4P FREE-FOR-ALL", MatchFormat.FreeForAll4P, new Vector2(79f, 34f));
 
             _privateModeDescText = CreateText(hostCard.transform, "PrivModeDescTxt", "", 11, Palette.UiParchment, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(308f, 26f));
             _privateModeDescText.characterSpacing = 0.2f;
@@ -1100,7 +1108,7 @@ namespace SunnySettlers.UI
                 if (_pvpStatusText != null)
                 {
                     _pvpStatusText.color = Palette.UiTextLight;
-                    _pvpStatusText.text = $"Signing in and allocating {_selectedPrivateFormat} Relay room...";
+                    _pvpStatusText.text = $"Creating {GetFriendlyFormatName(_selectedPrivateFormat)} room...";
                 }
                 MatchConfig cfg = MatchQueueUtility.CreateMatchConfigForFormat(_selectedPrivateFormat, Faction.Blue, allHumanSeats: true);
                 PvPSessionManager.Instance?.StartHostRelayFromUI(cfg);
@@ -1122,7 +1130,7 @@ namespace SunnySettlers.UI
             var codeBg = CreateShadedPanel("CodeBox", hostCard.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(296f, 38f), new Vector2(0f, -94f), _glassTileNormalSprite);
             _pvpCodeText = CreateText(codeBg.transform, "RoomCode", "---", 20, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(276f, 32f));
 
-            _privateStartAiFillBtn = CreateGlassButton(hostCard.transform, "PrivStartAiFillBtn", "START NOW WITH AI FILL", new Vector2(0.5f, 0.5f), new Vector2(296f, 36f), _glassTileNormalSprite, Palette.AccentGold, 11, () =>
+            _privateStartAiFillBtn = CreateGlassButton(hostCard.transform, "PrivStartAiFillBtn", "START WITH AI", new Vector2(0.5f, 0.5f), new Vector2(296f, 36f), _glassTileNormalSprite, Palette.AccentGold, 11, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 PvPSessionManager.Instance?.StartPrivateMatchNowWithAI();
@@ -1150,7 +1158,7 @@ namespace SunnySettlers.UI
             _pvpStatusText = CreateText(card.transform, "PvPStatus", "Ready.", 13, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -208f), new Vector2(660f, 36f));
             _pvpStatusText.characterSpacing = 0.4f;
 
-            var cancelBtn = CreateGlassButton(card.transform, "CancelPvpBtn", "BACK TO TITLE", new Vector2(0.5f, 0.5f), new Vector2(228f, 44f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
+            var cancelBtn = CreateGlassButton(card.transform, "CancelPvpBtn", "MAIN MENU", new Vector2(0.5f, 0.5f), new Vector2(228f, 44f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 MatchmakingClient.Instance?.CancelQueueSilently();
@@ -1183,9 +1191,15 @@ namespace SunnySettlers.UI
             });
 
             var titleTmp = CreateText(go.transform, "Label", title, 13, Palette.UiTextLight, TextAlignmentOptions.Center, new Vector2(0f, 11f), new Vector2(size.x - 16f, 22f));
-            titleTmp.characterSpacing = 0.6f;
+            titleTmp.characterSpacing = 0.4f;
+            titleTmp.enableAutoSizing = true;
+            titleTmp.fontSizeMin = 9f;
+            titleTmp.fontSizeMax = 13f;
             var subTmp = CreateText(go.transform, "Sub", subtitle, 10, Palette.UiGlassTextMuted, TextAlignmentOptions.Center, new Vector2(0f, -12f), new Vector2(size.x - 14f, 20f));
             subTmp.characterSpacing = 0.2f;
+            subTmp.enableAutoSizing = true;
+            subTmp.fontSizeMin = 8f;
+            subTmp.fontSizeMax = 10f;
 
             _mmQueueBgs[queue] = bg;
             _mmQueueSubLabels[queue] = subTmp;
@@ -1228,15 +1242,15 @@ namespace SunnySettlers.UI
             switch (queue)
             {
                 case MatchQueueType.Ranked:
-                    return $"RANKED 1v1 (ELO): Competitive match updating your rating (1000 start). 25-zone island, no pause, disconnects count as forfeit{qNote}.";
+                    return $"RANKED 1v1: Competitive match updating your rating on Twin Shores. Live action with no pause; leaving counts as forfeit{qNote}.";
                 case MatchQueueType.Casual:
-                    return $"CASUAL 1v1: Unranked head-to-head duel on a 25-zone river island (2 bridges). Practice tactics without ELO risk{qNote}.";
+                    return $"CASUAL 1v1: Unranked duel on Twin Shores across 2 river bridges. Practice tactics with nothing on the line{qNote}.";
                 case MatchQueueType.Public3P:
-                    return $"PUBLIC 3P FFA: 3 human kingdoms on a 31-zone Y-river island with 6 bridges (open at 10:00). Last ruler standing wins{qNote}.";
+                    return $"3-PLAYER FREE-FOR-ALL: Three rulers clash on Three Rivers across 6 bridges (bridges open at 10:00). Last ruler standing wins{qNote}.";
                 case MatchQueueType.Public4PTeams2v2:
-                    return $"PUBLIC 4P 2v2: Allied Blue+Gold vs Red+Purple on a 41-zone + river island (8 bridges). Teammates share Fog of War & victory{qNote}.";
+                    return $"2v2 TEAMS: Allied Blue & Gold vs Red & Purple on Crossroads Isle (8 bridges). Teammates share vision and victory{qNote}.";
                 case MatchQueueType.Public4PFreeForAll:
-                    return $"PUBLIC 4P FFA: 4 human kingdoms on a 41-zone + cross river island (8 bridges, open at 10:00). Last kingdom standing wins{qNote}.";
+                    return $"4-PLAYER FREE-FOR-ALL: Four kingdoms battle on Crossroads Isle across 8 bridges (bridges open at 10:00). Last kingdom standing wins{qNote}.";
                 default:
                     return "";
             }
@@ -1252,7 +1266,15 @@ namespace SunnySettlers.UI
             });
             go.GetComponent<RectTransform>().anchoredPosition = pos;
             _privateFmtBgs[format] = go.GetComponent<Image>();
-            _privateFmtLabels[format] = go.GetComponentInChildren<TextMeshProUGUI>();
+            var privLbl = go.GetComponentInChildren<TextMeshProUGUI>();
+            if (privLbl != null)
+            {
+                privLbl.enableAutoSizing = true;
+                privLbl.fontSizeMin = 8.5f;
+                privLbl.fontSizeMax = 11f;
+                privLbl.characterSpacing = 0.3f;
+            }
+            _privateFmtLabels[format] = privLbl;
         }
 
         private void RefreshPrivateFormatButtonsVisual()
@@ -1275,16 +1297,16 @@ namespace SunnySettlers.UI
                 switch (_selectedPrivateFormat)
                 {
                     case MatchFormat.FreeForAll3P:
-                        _privateModeDescText.text = "3 Players FFA · 31 Zones · 6 Bridges";
+                        _privateModeDescText.text = "3-Player Free-for-All · Three Rivers · 6 Bridges";
                         break;
                     case MatchFormat.Teams2v2:
-                        _privateModeDescText.text = "2v2 Teams (B+G vs R+P) · 41 Zones · 8 Bridges";
+                        _privateModeDescText.text = "2v2 Teams (Blue & Gold vs Red & Purple) · Crossroads Isle";
                         break;
                     case MatchFormat.FreeForAll4P:
-                        _privateModeDescText.text = "4 Players FFA · 41 Zones · 8 Bridges";
+                        _privateModeDescText.text = "4-Player Free-for-All · Crossroads Isle · 8 Bridges";
                         break;
                     default:
-                        _privateModeDescText.text = "1v1 Duel · 25 Zones · 2 Bridges";
+                        _privateModeDescText.text = "1v1 Duel · Twin Shores · 2 Bridges";
                         break;
                 }
             }
@@ -1378,7 +1400,7 @@ namespace SunnySettlers.UI
                 _pvpTabSubtitleText.text = _activePvpTab == 0
                     ? "Match automatically against other online players on dedicated servers."
                     : (_activePvpTab == 1
-                        ? "Top Ranked 1v1 kingdoms ordered by ELO rating."
+                        ? "Top Ranked 1v1 rulers ordered by rating."
                         : "Invite-only match using a shareable room code (or fill open seats with AI).");
             }
 
@@ -1511,7 +1533,7 @@ namespace SunnySettlers.UI
                     if (_mmProfileText != null)
                     {
                         _mmProfileText.color = Palette.AccentGold;
-                        _mmProfileText.text = $"ELO {profile.elo} · {profile.tier.ToUpperInvariant()}   |   {profile.rankedWins}W - {profile.rankedLosses}L (Ranked)";
+                        _mmProfileText.text = $"RATING {profile.elo} · {profile.tier.ToUpperInvariant()}   |   {profile.rankedWins}W - {profile.rankedLosses}L (Ranked)";
                     }
                 },
                 err =>
@@ -1545,7 +1567,7 @@ namespace SunnySettlers.UI
                     for (int i = 0; i < resp.entries.Length; i++)
                     {
                         LeaderboardEntryDto e = resp.entries[i];
-                        sb.AppendLine($"#{e.rank,-2}  {e.displayName,-16}  {e.elo} ELO ({e.tier})   {e.rankedWins}W-{e.rankedLosses}L");
+                        sb.AppendLine($"#{e.rank,-2}  {e.displayName,-16}  {e.elo} ({e.tier})   {e.rankedWins}W-{e.rankedLosses}L");
                     }
                     _leaderboardBodyText.text = sb.ToString();
                 },
@@ -1576,15 +1598,15 @@ namespace SunnySettlers.UI
             _lastHealth = health;
             _hasHealth = true;
             if (_mmQueueSubLabels.TryGetValue(MatchQueueType.Ranked, out var lR) && lR != null)
-                lR.text = $"Competitive · 25Z · {health.rankedQueueSize} waiting";
+                lR.text = $"Twin Shores · {health.rankedQueueSize} waiting";
             if (_mmQueueSubLabels.TryGetValue(MatchQueueType.Casual, out var lC) && lC != null)
-                lC.text = $"Unranked · 25Z · {health.casualQueueSize} waiting";
+                lC.text = $"Twin Shores · {health.casualQueueSize} waiting";
             if (_mmQueueSubLabels.TryGetValue(MatchQueueType.Public3P, out var l3) && l3 != null)
-                l3.text = $"3P Y-River (31Z) · {health.public3pQueueSize} waiting";
+                l3.text = $"Three Rivers · {health.public3pQueueSize} waiting";
             if (_mmQueueSubLabels.TryGetValue(MatchQueueType.Public4PTeams2v2, out var l22) && l22 != null)
-                l22.text = $"Teams B+G/R+P · {health.public4p2v2QueueSize} waiting";
+                l22.text = $"Crossroads Isle · {health.public4p2v2QueueSize} waiting";
             if (_mmQueueSubLabels.TryGetValue(MatchQueueType.Public4PFreeForAll, out var l4) && l4 != null)
-                l4.text = $"4P +River (41Z) · {health.public4pFfaQueueSize} waiting";
+                l4.text = $"Crossroads Isle · {health.public4pFfaQueueSize} waiting";
             if (_mmModeDescText != null)
             {
                 _mmModeDescText.text = GetOnlineQueueDescription(_selectedOnlineQueue, health, true);
@@ -1915,7 +1937,7 @@ namespace SunnySettlers.UI
 
             _spectatorBannerObj = CreateShadedPanel("SpectatorBanner", _hudPanel.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(560f, 52f), new Vector2(0f, 44f), _glassPanelSprite);
             _spectatorBannerObj.GetComponent<Image>().raycastTarget = false;
-            _spectatorBannerText = CreateText(_spectatorBannerObj.transform, "SpectatorTxt", "ELIMINATED — SPECTATING MATCH (YOU MAY LEAVE ANYTIME)", 13, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(528f, 30f));
+            _spectatorBannerText = CreateText(_spectatorBannerObj.transform, "SpectatorTxt", "YOUR TOWN HALL HAS FALLEN — WATCHING THE BATTLE (ESC TO LEAVE)", 13, Palette.AccentGold, TextAlignmentOptions.Center, Vector2.zero, new Vector2(528f, 30f));
             _spectatorBannerText.characterSpacing = 0.5f;
             _spectatorBannerObj.SetActive(false);
 
@@ -2210,20 +2232,21 @@ namespace SunnySettlers.UI
             var bodyBox = CreateShadedPanel("HtpBodyBox", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(608f, 312f), new Vector2(0f, 8f), _glassSubPillSprite);
 
             string rules =
-                "GOAL: Expand territory with Watchtowers and siege the enemy Castle!\n\n" +
-                "GAME MODES (2–4 PLAYERS):\n" +
-                "• 1v1 Duel (25 zones) · 3P FFA (31-zone Y-river, 6 bridges) · 4P FFA (41-zone + river, 8 bridges)\n" +
-                "• 2v2 Teams: Blue + Gold vs Red + Purple (shared Fog of War; eliminated teammates spectate)\n\n" +
-                "ECONOMY & COMBAT:\n" +
-                "• [1] Lumber Hut · [2] Quarry · [3–5] Farm, Hunter, Fisher · [6] Barracks (cap 1 per 2.3 pop)\n" +
-                "• [7] Watchtower (+3S salvage on enemy towers) · [8] Scout · [9] Militia Reserve (10W, 1000HP)\n" +
-                "• Bridges open at 10:00 game time (5:00 at 2x speed) · [X] Remove refunds 50% Wood / 100% Stone\n" +
+                "GOAL: Expand your village with Watchtowers and capture every rival Town Hall!\n\n" +
+                "ISLANDS & MODES (2–4 PLAYERS):\n" +
+                "• Twin Shores (1v1 Duel) · Three Rivers (3-Player Free-for-All) · Crossroads Isle (4 Players)\n" +
+                "• 2v2 Teams: Blue & Gold vs Red & Purple (shared vision and victory)\n\n" +
+                "SETTLEMENT & ARMY:\n" +
+                "• [1] Woodcutter's Hut · [2] Stone Quarry · [3] Hunter's Lodge · [4] Farm · [5] Fisherman's Hut\n" +
+                "• [6] Barracks (army limit grows with villagers) · [7] Watchtower (+Stone salvage on rival towers)\n" +
+                "• [8] Pathfinder's Lodge (explores mist & forages) · [9] Militia Bellhouse (defends your borders)\n" +
+                "• River bridges open at 10:00 (5:00 at 2x speed) · [X] Demolish refunds 50% Wood & 100% Stone\n" +
                 "• CONTROLS: WASD/Arrows pan · Scroll zoom · Right-click cancel";
 
             var bodyTmp = CreateText(bodyBox.transform, "HtpBodyTxt", rules, 13, Palette.UiTextLight, TextAlignmentOptions.TopLeft, Vector2.zero, new Vector2(564f, 276f));
             bodyTmp.characterSpacing = 0.4f;
 
-            CreateGlassButton(card.transform, "HtpCloseBtn", "GOT IT", new Vector2(0.5f, 0.5f), new Vector2(212f, 50f), _glassHeroGoldSprite, Palette.UiTextDark, 16, () =>
+            CreateGlassButton(card.transform, "HtpCloseBtn", "CLOSE", new Vector2(0.5f, 0.5f), new Vector2(212f, 50f), _glassHeroGoldSprite, Palette.UiTextDark, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 _howToPlayPanel.SetActive(false);
@@ -2239,7 +2262,7 @@ namespace SunnySettlers.UI
 
             var promoTitle = CreateText(card.transform, "PromoTitle", "ONLINE 2-4P MULTIPLAYER ON DESKTOP", 21, Palette.AccentGold, TextAlignmentOptions.Center, new Vector2(0f, 100f), new Vector2(520f, 38f));
             promoTitle.characterSpacing = 1.2f;
-            var promoBody = CreateText(card.transform, "PromoBody", "The browser version plays Solo vs AI (1v1, 3P FFA, 2v2 Teams, 4P FFA) and shows the live Ranked Leaderboard.\n\nDownload the free Windows or macOS build below on itch.io to play Ranked 1v1, Public 2-4P Queues, and Play With Friends rooms!", 14, Palette.UiTextLight, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(500f, 128f));
+            var promoBody = CreateText(card.transform, "PromoBody", "The browser version plays Solo vs AI (1v1 Duel, 3-Player Free-for-All, 2v2 Teams, 4-Player Free-for-All) and shows the live Ranked Leaderboard.\n\nDownload the free Windows or macOS build below on itch.io to play Ranked 1v1, Public 2–4P Matchmaking, and Private Rooms with friends!", 14, Palette.UiTextLight, TextAlignmentOptions.Center, new Vector2(0f, -4f), new Vector2(500f, 128f));
             promoBody.characterSpacing = 0.4f;
 
             CreateGlassButton(card.transform, "PromoCloseBtn", "CLOSE", new Vector2(0.5f, 0.5f), new Vector2(188f, 46f), _glassTileNormalSprite, Palette.UiTextLight, 14, () =>
@@ -2334,7 +2357,7 @@ namespace SunnySettlers.UI
             });
             _restartBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -152f);
 
-            var titleBtn = CreateGlassButton(card.transform, "TitleBtn", "MAIN TITLE", new Vector2(0.5f, 0.5f), new Vector2(272f, 42f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
+            var titleBtn = CreateGlassButton(card.transform, "TitleBtn", "MAIN MENU", new Vector2(0.5f, 0.5f), new Vector2(272f, 42f), _glassDemolishNormalSprite, Palette.UiTextLight, 14, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ReturnToTitle();
@@ -2428,7 +2451,7 @@ namespace SunnySettlers.UI
             });
             _againBtnObj.GetComponent<RectTransform>().anchoredPosition = new Vector2(-115f, -105f);
 
-            var menuBtn = CreateGlassButton(card.transform, "MenuBtn", "TITLE SCREEN", new Vector2(0.5f, 0.5f), new Vector2(216f, 54f), _glassTileNormalSprite, Palette.UiTextLight, 16, () =>
+            var menuBtn = CreateGlassButton(card.transform, "MenuBtn", "MAIN MENU", new Vector2(0.5f, 0.5f), new Vector2(216f, 54f), _glassTileNormalSprite, Palette.UiTextLight, 16, () =>
             {
                 ToyAudioManager.Instance?.PlayUiClick();
                 GameManager.Instance?.ReturnToTitle();
@@ -2538,13 +2561,13 @@ namespace SunnySettlers.UI
                 }
                 else
                 {
-                    formatLine = $"{MatchQueueUtility.FormatToWireName(cfg.Format).ToUpperInvariant()} ({cfg.PlayerCount}P)\n";
+                    formatLine = $"{GetFriendlyFormatName(cfg.Format)}\n";
                 }
             }
             string baseText =
                 $"{formatLine}" +
                 $"Land Controlled: {_director.Territory.GetOwnedPercent(LocalFaction):F0}%\n" +
-                $"Houses Built: {_director.PlayerBuildingsBuilt}   |   Assaults Won: {_director.PlayerBattlesWon}\n" +
+                $"Buildings Built: {_director.PlayerBuildingsBuilt}   |   Battles Won: {_director.PlayerBattlesWon}\n" +
                 $"Match Time: {mins:F1} min";
 
             if (summary.HasValue && summary.Value.IsRanked)
@@ -2556,11 +2579,11 @@ namespace SunnySettlers.UI
                 int delta = localBlue ? s.BlueDelta : s.RedDelta;
                 string tier = MatchmakingRatingUtility.GetRankTier(after);
                 string forfeitNote = string.Equals(s.Reason, "forfeit", System.StringComparison.OrdinalIgnoreCase) ? " · Forfeit" : "";
-                _endSummary.text = $"{baseText}\nRanked ELO: {before} -> {after} ({MatchmakingRatingUtility.FormatDelta(delta)}) · {tier}{forfeitNote}";
+                _endSummary.text = $"{baseText}\nRanked Rating: {before} -> {after} ({MatchmakingRatingUtility.FormatDelta(delta)}) · {tier}{forfeitNote}";
             }
             else if (GameManager.Instance != null && GameManager.Instance.IsRankedMatch)
             {
-                _endSummary.text = $"{baseText}\nRanked ELO: Settling result with server...";
+                _endSummary.text = $"{baseText}\nRanked Rating: Settling result with server...";
             }
             else
             {
@@ -2994,10 +3017,10 @@ namespace SunnySettlers.UI
             float targetCardX = 0f;
             if (_hoveredCardKey == "remove")
             {
-                _cardHoverTitle.text = "DEMOLISH BUILDING [X]";
+                _cardHoverTitle.text = "DEMOLISH [X]";
                 _cardHoverTitle.color = Palette.TeamRedLight;
                 _cardHoverCost.text = "Refund: 50% Wood · 100% Stone";
-                _cardHoverDesc.text = "Click an owned house or tower to dismantle it";
+                _cardHoverDesc.text = "Click one of your buildings to demolish it. Demolishing a Watchtower returns the zone to neutral.";
                 _cardHoverDesc.color = Palette.UiGlassTextMuted;
                 targetCardX = 226f;
             }
@@ -3046,16 +3069,16 @@ namespace SunnySettlers.UI
 
         private static string GetBuildingTooltipDesc(BuildingType bType) => bType switch
         {
-            BuildingType.Woodcutter => "Harvests nearby forest trees into Wood",
+            BuildingType.Woodcutter => "Fells nearby forest trees into Wood",
             BuildingType.StoneQuarry => "Mines nearby rocky outcrops into Stone",
             BuildingType.HunterLodge => "Hunts wild deer in the zone for Food",
-            BuildingType.Farm => "1 per Zone · Requires open Fertile Field",
+            BuildingType.Farm => "1 per Zone · Requires an open Fertile Field",
             BuildingType.FishermanHut => "1 per Zone · Requires river Fish Shoals",
-            BuildingType.Barracks => $"Trains Soldiers ({GameConfig.SoldierTrainFoodCost}F + {GameConfig.SoldierTrainWoodCost}W each)",
-            BuildingType.DefenseTower => "1 per Zone · Claims adjacent & attacks enemy zones",
-            BuildingType.PathfinderLodge => "Max 1 · Trains Scout to clear Fog of War",
-            BuildingType.MilitiaGarrison => "1 per Zone · 1000 HP Militia blocks enemy towers",
-            _ => "Kingdom structure"
+            BuildingType.Barracks => $"Trains Soldiers ({GameConfig.SoldierTrainFoodCost} Food + {GameConfig.SoldierTrainWoodCost} Wood) · Army cap grows with population",
+            BuildingType.DefenseTower => "1 per Zone · Claims adjacent land or sieges rival zones",
+            BuildingType.PathfinderLodge => "Limit 1 · Sends a Pathfinder to clear mist, then forages",
+            BuildingType.MilitiaGarrison => "1 per Zone · Rallies Militia who block rival Watchtowers",
+            _ => "Settlement structure"
         };
 
         private GameObject CreateContainer(string name, Transform parent, Vector2 minA, Vector2 maxA)

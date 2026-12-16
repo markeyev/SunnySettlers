@@ -169,7 +169,7 @@ namespace SunnySettlers.Gameplay
             else
             {
                 EnsureDemolishRing();
-                HoverStatusText = "REMOVE MODE: Click your house or Defense Tower (Esc / Right-click exits)";
+                HoverStatusText = "DEMOLISH MODE: Click one of your buildings (Esc / Right-click exits)";
             }
         }
 
@@ -536,7 +536,7 @@ namespace SunnySettlers.Gameplay
                     bool explored = _director.Fog == null || _director.Fog.IsZoneExplored(LocalFaction, z);
                     if (!explored)
                     {
-                        InspectTitle = $"Unexplored Territory — Zone ({z.x},{z.y})";
+                        InspectTitle = "Unexplored Territory";
                         InspectDetail = "Build [8] Pathfinder's Lodge so your Pathfinder scouts & opens this zone.";
                         InspectAccent = Palette.FogCloudMid;
                     }
@@ -554,15 +554,15 @@ namespace SunnySettlers.Gameplay
                             int maxHp = Mathf.CeilToInt(garrison.MaxHp);
                             int aliveMilitia = garrison.ActiveMilitiaVisualCount;
                             bool isEnemyAdj = _director.AreEnemies(LocalFaction, zoneOwner) && _director.Territory.IsZoneAdjacentToFaction(z, LocalFaction);
-                            InspectTitle = $"{mOwner} Zone ({z.x},{z.y}) Militia Reserve";
+                            InspectTitle = $"{mOwner} Militia Bellhouse";
                             InspectDetail = isEnemyAdj
                                 ? $"HP {hp}/{maxHp} ({aliveMilitia}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Click to attack ({_director.CountAvailableSoldiers(LocalFaction)} ready)"
-                                : $"HP {hp}/{maxHp} ({aliveMilitia}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Blocks enemy towers";
+                                : $"HP {hp}/{maxHp} ({aliveMilitia}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Blocks rival Watchtowers";
                             InspectAccent = Palette.GetFactionColor(zoneOwner, true);
                         }
                         else if (_director.Fences.GetCooldownRemaining(z) > 0.05f && zoneOwner == LocalFaction)
                         {
-                            InspectTitle = $"Zone ({z.x},{z.y}) — Militia Cooldown";
+                            InspectTitle = "Militia Bellhouse — Cooldown";
                             InspectDetail = $"Rebuild cooldown: {Mathf.CeilToInt(_director.Fences.GetCooldownRemaining(z))}s remaining after attack";
                             InspectAccent = Palette.AccentGold;
                         }
@@ -621,7 +621,7 @@ namespace SunnySettlers.Gameplay
             switch (b.Type)
             {
                 case BuildingType.StoneQuarry:
-                    InspectDetail = $"Zone ({b.ZoneCoord.x},{b.ZoneCoord.y}) Stone left: {_director.GetRemainingStoneInZone(b.ZoneCoord)} Stone";
+                    InspectDetail = $"Stone left in zone: {_director.GetRemainingStoneInZone(b.ZoneCoord)} Stone";
                     break;
                 case BuildingType.Woodcutter:
                     InspectDetail = $"Standing Trees: {_director.GetStandingTreeCountInZone(b.ZoneCoord)}/{zoneTrees} ({forestTag} speed)";
@@ -669,17 +669,17 @@ namespace SunnySettlers.Gameplay
                         bool adj = _director.Territory != null && _director.Territory.IsZoneAdjacentToFaction(b.ZoneCoord, LocalFaction);
                         InspectDetail = adj
                             ? $"ATTACK! Click to send Soldiers ({_director.CountAvailableSoldiers(LocalFaction)} ready) · HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia)"
-                            : $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Blocks enemy towers";
+                            : $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Blocks rival Watchtowers";
                     }
                     else
                     {
                         InspectDetail = b.IsUnderMilitiaSiege
-                            ? $"UNDER ATTACK! HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Citizen Militia defending Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})"
-                            : $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Protects Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})";
+                            ? $"UNDER ATTACK! HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Militia defending this zone"
+                            : $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Protects this zone";
                     }
                     break;
                 default:
-                    InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Controls Zone ({b.ZoneCoord.x},{b.ZoneCoord.y})";
+                    InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Controls this zone";
                     break;
             }
             InspectAccent = Palette.GetFactionColor(b.Owner, true);
@@ -692,13 +692,13 @@ namespace SunnySettlers.Gameplay
             if (stone.RemainingAmount > 0)
             {
                 InspectTitle = $"Stone Deposit ({stone.RemainingAmount}/{stone.MaxAmount} Stone)";
-                InspectDetail = $"Remaining here: {stone.RemainingAmount} Stone · Zone ({z.x},{z.y}) total: {zoneTotal} Stone";
+                InspectDetail = $"Remaining here: {stone.RemainingAmount} Stone · Zone total: {zoneTotal} Stone";
                 InspectAccent = Palette.StoneLight;
             }
             else
             {
                 InspectTitle = "Stone Deposit (Depleted)";
-                InspectDetail = $"0 Stone left here · Zone ({z.x},{z.y}) total: {zoneTotal} Stone";
+                InspectDetail = $"0 Stone left here · Zone total: {zoneTotal} Stone";
                 InspectAccent = Palette.AlertCoral;
             }
         }
@@ -708,7 +708,7 @@ namespace SunnySettlers.Gameplay
             Vector2Int z = field.ZoneCoord;
             int trees = _director.GetTotalTreeCountInZone(z);
             InspectTitle = "Fertile Wheat Field (Unlimited Food)";
-            InspectDetail = $"Zone ({z.x},{z.y}) · Build [4] Farm · {GameConfig.FormatFarmTreeBonus(trees)} ({trees} trees)";
+            InspectDetail = $"Build [4] Farm · {GameConfig.FormatFarmTreeBonus(trees)} ({trees} trees)";
             InspectAccent = Palette.WheatGold;
         }
 
@@ -716,7 +716,7 @@ namespace SunnySettlers.Gameplay
         {
             Vector2Int z = shoal.ZoneCoord;
             InspectTitle = "River Fish Shoal (Unlimited Food)";
-            InspectDetail = $"Zone ({z.x},{z.y}) · Build [5] Fisherman's Hut · {GameConfig.FormatFishingModifier(_director.HasBridgeInZone(z))}";
+            InspectDetail = $"Build [5] Fisherman's Hut · {GameConfig.FormatFishingModifier(_director.HasBridgeInZone(z))}";
             InspectAccent = Palette.FishSilverBlue;
         }
 
@@ -768,7 +768,7 @@ namespace SunnySettlers.Gameplay
             {
                 if (_demolishRing != null) _demolishRing.SetActive(false);
                 HoverIsValid = false;
-                HoverStatusText = "REMOVE MODE: Click your house or Defense Tower (Esc / Right-click exits)";
+                HoverStatusText = "DEMOLISH MODE: Click one of your buildings (Esc / Right-click exits)";
                 return false;
             }
 
@@ -781,13 +781,13 @@ namespace SunnySettlers.Gameplay
             if (target.Owner != LocalFaction)
             {
                 HoverIsValid = false;
-                HoverStatusText = "Cannot remove enemy buildings!";
+                HoverStatusText = "Cannot demolish enemy buildings!";
                 return false;
             }
             if (target.Type == BuildingType.TownHall)
             {
                 HoverIsValid = false;
-                HoverStatusText = "Cannot remove your Town Hall!";
+                HoverStatusText = "Cannot demolish your Town Hall!";
                 return false;
             }
 
@@ -795,8 +795,8 @@ namespace SunnySettlers.Gameplay
             string refundTxt = $"+{woodBack}W" + (stoneBack > 0 ? $" +{stoneBack}S" : "");
             HoverIsValid = true;
             HoverStatusText = target.Type == BuildingType.DefenseTower
-                ? $"Click to remove Defense Tower ({refundTxt}) — zone becomes Neutral!"
-                : $"Click to remove {target.Spec.DisplayName} ({refundTxt} back)";
+                ? $"Click to demolish Watchtower ({refundTxt}) — zone becomes Neutral!"
+                : $"Click to demolish {target.Spec.DisplayName} ({refundTxt} back)";
 
             if (clickLeft)
             {
@@ -848,8 +848,8 @@ namespace SunnySettlers.Gameplay
                 HoverIsValid = readySoldiers > 0;
                 HoverIsAssault = HoverIsValid;
                 HoverStatusText = readySoldiers > 0
-                    ? $"ATTACK MILITIA RESERVE! Click to send Soldiers ({readySoldiers} ready)"
-                    : "Need at least 1 idle Soldier to attack the Militia Reserve!";
+                    ? $"ATTACK MILITIA! Click to send Soldiers ({readySoldiers} ready)"
+                    : "Need at least 1 idle Soldier to attack the Militia!";
                 if (clickLeft && DispatchMilitiaAttack(directGarrison.ZoneCoord, directGarrison.transform.position))
                 {
                     SelectBuilding(null);
@@ -898,28 +898,28 @@ namespace SunnySettlers.Gameplay
             if (!validSpot) HoverStatusText = reason;
             else if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
-            else if (isAssault) HoverStatusText = $"ATTACK ZONE ({zone.x},{zone.y})! Soldiers fight & destroy enemy tower first ({availableSoldiers} ready)";
+            else if (isAssault) HoverStatusText = $"ATTACK THIS ZONE! Soldiers fight & destroy rival Watchtower first ({availableSoldiers} ready)";
             else if (bType == BuildingType.DefenseTower)
             {
                 string extra = stoneLeft > 0 ? $"{stoneLeft} Stone"
                     : (fieldsHere > 0 ? $"Field ({farmBonus})"
                     : (fishHere > 0 ? $"Fish ({fishMod})"
                     : (deerLeft > 0 ? $"{deerLeft} Deer" : forestBonus)));
-                HoverStatusText = $"Click to claim Neutral Zone ({zone.x},{zone.y}) [{extra}]";
+                HoverStatusText = $"Click to claim Neutral Zone [{extra}]";
             }
             else if (bType == BuildingType.StoneQuarry)
-                HoverStatusText = $"Click to place Stone Quarry in Zone ({zone.x},{zone.y}) — {stoneLeft} Stone in zone";
+                HoverStatusText = $"Click to place Stone Quarry — {stoneLeft} Stone in zone";
             else if (bType == BuildingType.Woodcutter)
-                HoverStatusText = $"Click to place Woodcutter in Zone ({zone.x},{zone.y}) — {treesLeft} Trees ({forestBonus} speed)";
+                HoverStatusText = $"Click to place Woodcutter's Hut — {treesLeft} Trees ({forestBonus} speed)";
             else if (bType == BuildingType.HunterLodge)
-                HoverStatusText = $"Click to place Hunter's Lodge in Zone ({zone.x},{zone.y}) — {deerLeft} Deer ({forestBonus} hunt speed)";
+                HoverStatusText = $"Click to place Hunter's Lodge — {deerLeft} Deer ({forestBonus} hunt speed)";
             else if (bType == BuildingType.Farm)
-                HoverStatusText = $"Click to place Farm in Zone ({zone.x},{zone.y}) — Unlimited Field ({farmBonus})";
+                HoverStatusText = $"Click to place Farm — Unlimited Field ({farmBonus})";
             else if (bType == BuildingType.FishermanHut)
-                HoverStatusText = $"Click to place Fisherman's Hut in Zone ({zone.x},{zone.y}) — Unlimited Fish ({fishMod})";
+                HoverStatusText = $"Click to place Fisherman's Hut — Unlimited Fish ({fishMod})";
             else if (bType == BuildingType.PathfinderLodge)
-                HoverStatusText = $"Click to place Pathfinder's Lodge in Zone ({zone.x},{zone.y}) — Sends Pathfinder to explore fog";
-            else HoverStatusText = $"Click to place {spec.DisplayName} in Zone ({zone.x},{zone.y})";
+                HoverStatusText = "Click to place Pathfinder's Lodge — Sends Pathfinder to explore fog";
+            else HoverStatusText = $"Click to place {spec.DisplayName}";
 
             Material tint = HoverIsAssault ? _assaultMat : (HoverIsValid ? _validMat : _invalidMat);
             if (_previewRenderers != null)

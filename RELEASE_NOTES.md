@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.36.5 (2026-12-16)
+
+### Client (v0.36.5)
+
+- **Game-Wide Branding, Naming & UI Copy Polish**:
+  - Updated the title tagline to **Build a Village · Claim the Island** and removed `"Skirmish"` and `"Toy-Diorama"` phrasing across menus, guides, and tooltips.
+  - Standardized all building, unit, and tool names everywhere (`Town Hall`, `Woodcutter's Hut`, `Stone Quarry`, `Hunter's Lodge`, `Farm`, `Fisherman's Hut`, `Barracks`, `Watchtower`, `Pathfinder's Lodge` / `Pathfinder`, `Militia Bellhouse` / `Militia`, and `[X] Demolish`).
+  - Introduced named islands and clear mode titles across Solo vs AI, Public Matchmaking, Private Rooms, How To Play, and Victory/Defeat screens (`1v1 Duel` on **Twin Shores**, `3-Player Free-for-All` on **Three Rivers**, `2v2 Teams` and `4-Player Free-for-All` on **Crossroads Isle**).
+  - Removed raw coordinates, internal terms, and technical shorthand from inspect cards, placement hints, toasts, spectator/end screens, and navigation buttons (`MAIN MENU`, `CLOSE`, `QUIT GAME`, `START WITH AI`), and refreshed the opening match toast and browser loading subtitle.
+
+### Server (v0.36.5)
+
+- Updated dedicated game server binary to **v0.36.5** with synchronized territory, assault, and status messaging across multiplayer matches.
+
 ## v0.36.4 (2026-12-15)
 
 ### Client (v0.36.4)

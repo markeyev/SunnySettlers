@@ -383,5 +383,50 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual(0, wear.GetMaskByte(mid), "Pathway must expire back to 0 after 180s without traffic");
             Assert.AreEqual(0, wear.GetPassCount(mid));
         }
+
+        [Test]
+        public void BrandingAndNaming_UsesCanonicalBuildingAndModeCopy()
+        {
+            Assert.AreEqual("Town Hall", GameConfig.GetSpec(BuildingType.TownHall).DisplayName);
+            Assert.AreEqual("Woodcutter's Hut", GameConfig.GetSpec(BuildingType.Woodcutter).DisplayName);
+            Assert.AreEqual("Stone Quarry", GameConfig.GetSpec(BuildingType.StoneQuarry).DisplayName);
+            Assert.AreEqual("Hunter's Lodge", GameConfig.GetSpec(BuildingType.HunterLodge).DisplayName);
+            Assert.AreEqual("Farm", GameConfig.GetSpec(BuildingType.Farm).DisplayName);
+            Assert.AreEqual("Fisherman's Hut", GameConfig.GetSpec(BuildingType.FishermanHut).DisplayName);
+            Assert.AreEqual("Barracks", GameConfig.GetSpec(BuildingType.Barracks).DisplayName);
+            Assert.AreEqual("Watchtower", GameConfig.GetSpec(BuildingType.DefenseTower).DisplayName);
+            Assert.AreEqual("Pathfinder's Lodge", GameConfig.GetSpec(BuildingType.PathfinderLodge).DisplayName);
+            Assert.AreEqual("Militia Bellhouse", GameConfig.GetSpec(BuildingType.MilitiaGarrison).DisplayName);
+
+            string[] bannedInSpecs =
+            {
+                "Defense Tower",
+                "Militia Reserve",
+                "Citizen Militia",
+                "Heartland",
+                "every 46s",
+                "(10-26)",
+                "1000 HP"
+            };
+            foreach (BuildingType bType in Enum.GetValues(typeof(BuildingType)))
+            {
+                BuildingSpec spec = GameConfig.GetSpec(bType);
+                foreach (string banned in bannedInSpecs)
+                {
+                    Assert.IsFalse(spec.DisplayName.Contains(banned), $"{bType} DisplayName contains legacy '{banned}'");
+                    Assert.IsFalse(spec.ShortSummary.Contains(banned), $"{bType} ShortSummary contains legacy '{banned}'");
+                }
+            }
+
+            Assert.AreEqual("1v1 Duel", SunnySettlers.UI.GameShellUI.GetFriendlyFormatName(MatchFormat.Duel1v1));
+            Assert.AreEqual("3-Player Free-for-All", SunnySettlers.UI.GameShellUI.GetFriendlyFormatName(MatchFormat.FreeForAll3P));
+            Assert.AreEqual("2v2 Teams", SunnySettlers.UI.GameShellUI.GetFriendlyFormatName(MatchFormat.Teams2v2));
+            Assert.AreEqual("4-Player Free-for-All", SunnySettlers.UI.GameShellUI.GetFriendlyFormatName(MatchFormat.FreeForAll4P));
+            Assert.AreEqual("Ranked 1v1", MatchQueueUtility.ToDisplayName(MatchQueueType.Ranked));
+            Assert.AreEqual("Casual 1v1", MatchQueueUtility.ToDisplayName(MatchQueueType.Casual));
+            Assert.AreEqual("3-Player Free-for-All", MatchQueueUtility.ToDisplayName(MatchQueueType.Public3P));
+            Assert.AreEqual("2v2 Teams", MatchQueueUtility.ToDisplayName(MatchQueueType.Public4PTeams2v2));
+            Assert.AreEqual("4-Player Free-for-All", MatchQueueUtility.ToDisplayName(MatchQueueType.Public4PFreeForAll));
+        }
     }
 }
