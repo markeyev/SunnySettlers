@@ -417,7 +417,7 @@ namespace SunnySettlers.Core
                     BuildWorkSeconds = 7.5f,
                     MaxHp = 320f,
                     CanPlaceOnEnemyLand = true,
-                    ShortSummary = "1 per zone. Claims adjacent land, guards borders with arrows, or launches a siege on rivals."
+                    ShortSummary = "1 per zone. Claims adjacent land, guards borders, launches sieges, and can be clicked to rally Soldiers."
                 }
             },
             {

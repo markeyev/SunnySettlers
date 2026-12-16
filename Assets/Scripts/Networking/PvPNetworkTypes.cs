@@ -86,9 +86,25 @@ namespace SunnySettlers.Networking
         public ulong GoldFogMask;
         public ulong PurpleFogMask;
         public float MatchElapsedSeconds;
+        public int BlueRallyTowerNetId;
+        public int RedRallyTowerNetId;
+        public int GoldRallyTowerNetId;
+        public int PurpleRallyTowerNetId;
 
         public bool BlueFed => (FedFlags & 1) != 0;
         public bool RedFed => (FedFlags & 2) != 0;
+
+        public int GetRallyTowerNetId(Faction faction)
+        {
+            switch (faction)
+            {
+                case Faction.Blue: return BlueRallyTowerNetId;
+                case Faction.Red: return RedRallyTowerNetId;
+                case Faction.Gold: return GoldRallyTowerNetId;
+                case Faction.Purple: return PurpleRallyTowerNetId;
+                default: return 0;
+            }
+        }
 
         public bool IsFed(Faction faction)
         {
@@ -142,7 +158,11 @@ namespace SunnySettlers.Networking
                 && RedFogMask == other.RedFogMask
                 && GoldFogMask == other.GoldFogMask
                 && PurpleFogMask == other.PurpleFogMask
-                && Mathf.Abs(MatchElapsedSeconds - other.MatchElapsedSeconds) < 0.25f;
+                && Mathf.Abs(MatchElapsedSeconds - other.MatchElapsedSeconds) < 0.25f
+                && BlueRallyTowerNetId == other.BlueRallyTowerNetId
+                && RedRallyTowerNetId == other.RedRallyTowerNetId
+                && GoldRallyTowerNetId == other.GoldRallyTowerNetId
+                && PurpleRallyTowerNetId == other.PurpleRallyTowerNetId;
         }
     }
 

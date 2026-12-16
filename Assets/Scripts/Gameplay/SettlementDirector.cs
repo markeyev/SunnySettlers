@@ -74,6 +74,8 @@ namespace SunnySettlers.Gameplay
         private readonly FactionEconomy[] _economies = new FactionEconomy[FactionUtility.MaxPlayableFactions];
         private readonly bool[] _armyFed = { true, true, true, true };
         private readonly bool[] _eliminated = new bool[FactionUtility.MaxPlayableFactions];
+        private readonly BuildingInstance[] _rallyWatchtowers = new BuildingInstance[FactionUtility.MaxPlayableFactions];
+        private readonly int[] _networkRallyWatchtowerIds = new int[FactionUtility.MaxPlayableFactions];
         private readonly List<Faction> _activeFactionsScratch = new List<Faction>(FactionUtility.MaxPlayableFactions);
         private readonly int[] _soldiersByFaction = new int[FactionUtility.MaxPlayableFactions];
         private readonly int[] _trainingByFaction = new int[FactionUtility.MaxPlayableFactions];
@@ -169,6 +171,8 @@ namespace SunnySettlers.Gameplay
                 _economies[i] = new FactionEconomy(f, w, s, fd);
                 _armyFed[i] = true;
                 _eliminated[i] = !MatchConfig.IsFactionActive(f);
+                _rallyWatchtowers[i] = null;
+                _networkRallyWatchtowerIds[i] = 0;
             }
 
             if (!spawnStarterUnitsAndHalls)
@@ -257,6 +261,8 @@ namespace SunnySettlers.Gameplay
             Units.Clear();
             ActiveAssaults.Clear();
             ActiveMilitiaSieges.Clear();
+            System.Array.Clear(_rallyWatchtowers, 0, _rallyWatchtowers.Length);
+            System.Array.Clear(_networkRallyWatchtowerIds, 0, _networkRallyWatchtowerIds.Length);
 
             _nextBuildingNetId = 1;
             _nextUnitNetId = 1;
@@ -834,9 +840,144 @@ namespace SunnySettlers.Gameplay
             return true;
         }
 
+        public BuildingInstance GetRallyWatchtower(Faction faction)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0 || idx >= _rallyWatchtowers.Length) return null;
+
+            BuildingInstance cached = _rallyWatchtowers[idx];
+            if (IsValidRallyWatchtowerForFaction(cached, faction))
+            {
+                return cached;
+            }
+
+            if (cached != null)
+            {
+                _rallyWatchtowers[idx] = null;
+                if (IsAuthoritativeSimulation) _networkRallyWatchtowerIds[idx] = 0;
+            }
+
+            int netId = _networkRallyWatchtowerIds[idx];
+            if (netId > 0)
+            {
+                BuildingInstance resolved = FindBuildingByNetworkId(netId);
+                if (IsValidRallyWatchtowerForFaction(resolved, faction))
+                {
+                    _rallyWatchtowers[idx] = resolved;
+                    return resolved;
+                }
+                if (resolved != null && (resolved.IsDestroyed || resolved.Owner != faction))
+                {
+                    _networkRallyWatchtowerIds[idx] = 0;
+                }
+            }
+            return null;
+        }
+
+        public int GetRallyWatchtowerNetId(Faction faction)
+        {
+            BuildingInstance tower = GetRallyWatchtower(faction);
+            return tower != null ? tower.NetworkId : 0;
+        }
+
+        public bool IsRallyWatchtower(BuildingInstance building) =>
+            building != null && GetRallyWatchtower(building.Owner) == building;
+
+        public void SetRallyWatchtowerIdFromNetwork(Faction faction, int netId)
+        {
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0 || idx >= _networkRallyWatchtowerIds.Length) return;
+            _networkRallyWatchtowerIds[idx] = netId;
+            if (netId <= 0)
+            {
+                _rallyWatchtowers[idx] = null;
+                return;
+            }
+            BuildingInstance resolved = FindBuildingByNetworkId(netId);
+            _rallyWatchtowers[idx] = IsValidRallyWatchtowerForFaction(resolved, faction) ? resolved : null;
+        }
+
+        public bool TrySetRallyWatchtower(Faction faction, BuildingInstance tower, out string feedback)
+        {
+            if (!IsValidRallyWatchtowerForFaction(tower, faction))
+            {
+                feedback = "Only your completed Watchtowers can be set as a Rally Point.";
+                return false;
+            }
+
+            int idx = FactionUtility.ToIndex(faction);
+            if (idx < 0 || idx >= _rallyWatchtowers.Length)
+            {
+                feedback = "Invalid kingdom.";
+                return false;
+            }
+
+            bool alreadyActive = GetRallyWatchtower(faction) == tower;
+            _rallyWatchtowers[idx] = tower;
+            _networkRallyWatchtowerIds[idx] = tower.NetworkId;
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                SettlerUnit u = Units[i];
+                if (u != null && u.IsAlive && u.Owner == faction && u.Type == UnitType.Soldier)
+                {
+                    u.ClearPreferredGuardTower();
+                }
+            }
+
+            int idleCount = CountAvailableSoldiers(faction);
+            string soldierWord = idleCount == 1 ? "Soldier" : "Soldiers";
+            if (alreadyActive)
+            {
+                feedback = idleCount > 0
+                    ? $"Rallying {idleCount} idle {soldierWord} to this Watchtower!"
+                    : "Rally Point active — newly trained Soldiers will gather at this Watchtower.";
+            }
+            else
+            {
+                feedback = idleCount > 0
+                    ? $"Watchtower set as Rally Point! {idleCount} {soldierWord} marching to gather here."
+                    : "Watchtower set as Rally Point! Newly trained Soldiers will gather here.";
+            }
+
+            if (faction == LocalFaction)
+            {
+                ToyAudioManager.Instance?.PlayZoneDiscovered(tower.transform.position);
+                OnStatusToast?.Invoke(feedback, false);
+            }
+            FloatingFeedback.SpawnBurst(tower.transform.position + Vector3.up * 2.1f, Palette.AccentGold, 14, 3.6f, 0.16f);
+            FloatingFeedback.SpawnText(
+                tower.transform.position + Vector3.up * 2.5f,
+                alreadyActive ? "Rallying Soldiers!" : "Rally Point!",
+                Palette.AccentGold,
+                1.05f);
+            return true;
+        }
+
+        private static bool IsValidRallyWatchtowerForFaction(BuildingInstance tower, Faction faction) =>
+            tower != null
+            && !tower.IsDestroyed
+            && tower.Owner == faction
+            && tower.Type == BuildingType.DefenseTower
+            && tower.State == BuildingState.Complete;
+
+        private void ClearRallyWatchtowerIfMatches(BuildingInstance building)
+        {
+            if (building == null) return;
+            for (int i = 0; i < _rallyWatchtowers.Length; i++)
+            {
+                if (_rallyWatchtowers[i] == building || (building.NetworkId > 0 && _networkRallyWatchtowerIds[i] == building.NetworkId))
+                {
+                    _rallyWatchtowers[i] = null;
+                    _networkRallyWatchtowerIds[i] = 0;
+                }
+            }
+        }
+
         public void NotifyBuildingDemolished(BuildingInstance destroyedBuilding)
         {
             if (destroyedBuilding == null) return;
+            ClearRallyWatchtowerIfMatches(destroyedBuilding);
             if (destroyedBuilding.Type == BuildingType.TownHall)
             {
                 EliminateFaction(destroyedBuilding.Owner);
@@ -986,6 +1127,8 @@ namespace SunnySettlers.Gameplay
             if (idx < 0 || !IsFactionActive(victim) || _eliminated[idx]) return;
 
             _eliminated[idx] = true;
+            _rallyWatchtowers[idx] = null;
+            _networkRallyWatchtowerIds[idx] = 0;
 
             for (int i = ActiveAssaults.Count - 1; i >= 0; i--)
             {
@@ -2003,6 +2146,9 @@ namespace SunnySettlers.Gameplay
 
         public BuildingInstance FindGuardPostForSoldier(Faction faction, int seed)
         {
+            BuildingInstance rallyTower = GetRallyWatchtower(faction);
+            if (rallyTower != null) return rallyTower;
+
             Vector3 myHallPos = GetFactionTownHallDefaultPos(faction);
             Vector3 enemyHallPos = GetFactionTownHallDefaultPos(FactionUtility.GetEnemy(faction));
             float nearestEnemyDist = float.MaxValue;

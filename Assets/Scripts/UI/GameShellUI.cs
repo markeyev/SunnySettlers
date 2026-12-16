@@ -2020,14 +2020,17 @@ namespace SunnySettlers.UI
             _toastText.characterSpacing = 0.4f;
 
             // Cursor-following World Hover Inspector Tooltip
-            _hoverTooltipObj = CreateShadedPanel("WorldHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(378f, 70f), Vector2.zero, _glassPanelSprite);
+            _hoverTooltipObj = CreateShadedPanel("WorldHoverTooltip", _hudPanel.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(384f, 78f), Vector2.zero, _glassPanelSprite);
             _hoverTooltipObj.GetComponent<Image>().raycastTarget = false;
             _hoverBgImg = _hoverTooltipObj.GetComponent<Image>();
             _hoverTooltipRect = _hoverTooltipObj.GetComponent<RectTransform>();
-            _hoverTitleText = CreateText(_hoverTooltipObj.transform, "HoverTitle", "", 13, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(0f, 12f), new Vector2(342f, 22f));
+            _hoverTitleText = CreateText(_hoverTooltipObj.transform, "HoverTitle", "", 13, Palette.AccentGold, TextAlignmentOptions.Left, new Vector2(0f, 16f), new Vector2(346f, 22f));
             _hoverTitleText.characterSpacing = 0.6f;
-            _hoverDetailText = CreateText(_hoverTooltipObj.transform, "HoverDetail", "", 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(0f, -11f), new Vector2(342f, 22f));
+            _hoverDetailText = CreateText(_hoverTooltipObj.transform, "HoverDetail", "", 11, Palette.UiTextLight, TextAlignmentOptions.Left, new Vector2(0f, -12f), new Vector2(346f, 34f));
             _hoverDetailText.characterSpacing = 0.3f;
+            _hoverDetailText.enableAutoSizing = true;
+            _hoverDetailText.fontSizeMin = 9.5f;
+            _hoverDetailText.fontSizeMax = 11f;
             _hoverTooltipObj.SetActive(false);
         }
 
@@ -2238,7 +2241,7 @@ namespace SunnySettlers.UI
                 "• 2v2 Teams: Blue & Gold vs Red & Purple (shared vision and victory)\n\n" +
                 "SETTLEMENT & ARMY:\n" +
                 "• [1] Woodcutter's Hut · [2] Stone Quarry · [3] Hunter's Lodge · [4] Farm · [5] Fisherman's Hut\n" +
-                "• [6] Barracks (army limit grows with villagers) · [7] Watchtower (+Stone salvage on rival towers)\n" +
+                "• [6] Barracks (army limit grows with villagers) · [7] Watchtower (click yours to rally Soldiers)\n" +
                 "• [8] Pathfinder's Lodge (explores mist & forages) · [9] Militia Bellhouse (defends your borders)\n" +
                 "• River bridges open at 10:00 (5:00 at 2x speed) · [X] Demolish refunds 50% Wood & 100% Stone\n" +
                 "• CONTROLS: WASD/Arrows pan · Scroll zoom · Right-click cancel";
@@ -3075,7 +3078,7 @@ namespace SunnySettlers.UI
             BuildingType.Farm => "1 per Zone · Requires an open Fertile Field",
             BuildingType.FishermanHut => "1 per Zone · Requires river Fish Shoals",
             BuildingType.Barracks => $"Trains Soldiers ({GameConfig.SoldierTrainFoodCost} Food + {GameConfig.SoldierTrainWoodCost} Wood) · Army cap grows with population",
-            BuildingType.DefenseTower => "1 per Zone · Claims adjacent land or sieges rival zones",
+            BuildingType.DefenseTower => "1 per Zone · Claims land, launches sieges & rallies Soldiers when clicked",
             BuildingType.PathfinderLodge => "Limit 1 · Sends a Pathfinder to clear mist, then forages",
             BuildingType.MilitiaGarrison => "1 per Zone · Rallies Militia who block rival Watchtowers",
             _ => "Settlement structure"

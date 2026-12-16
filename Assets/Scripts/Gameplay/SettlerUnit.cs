@@ -269,6 +269,13 @@ namespace SunnySettlers.Gameplay
             _patrolWait = 0f;
         }
 
+        public void ClearPreferredGuardTower()
+        {
+            _preferredGuardTower = null;
+            _patrolWait = 0f;
+            _moveTarget = Vector3.zero;
+        }
+
         public void ClearMilitiaSiege()
         {
             AssignedMilitiaSiege = null;
@@ -1571,7 +1578,17 @@ namespace SunnySettlers.Gameplay
             BuildingInstance guardPost = _preferredGuardTower ?? _director.FindGuardPostForSoldier(Owner, _unitSeed);
             if (guardPost != null)
             {
-                WanderNear(guardPost.GetFrontEntryPoint(), 3.8f, dt);
+                Vector3 postAnchor = guardPost.GetFrontEntryPoint();
+                if (PlanarDist(transform.position, postAnchor) > 4.6f)
+                {
+                    _patrolWait = 0f;
+                    _moveTarget = postAnchor;
+                    MoveTowards(postAnchor, GameConfig.SoldierMoveSpeed, dt, UnitActionAnim.Walk);
+                }
+                else
+                {
+                    WanderNear(postAnchor, 3.8f, dt);
+                }
             }
             else
             {

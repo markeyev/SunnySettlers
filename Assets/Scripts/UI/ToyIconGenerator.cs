@@ -614,7 +614,88 @@ namespace SunnySettlers.UI
             // Warm clash sparkle at blade intersection
             DrawCircleExact(work, 15.5f, 15.5f, 1.3f, gold);
 
-            // Apply 1px dark contrast outline onto transparent neighbors so cursor pops on any terrain
+            ApplyDarkCursorOutline(work, outline);
+            work.name = "AttackCursor_CrossedSwords";
+            work.wrapMode = TextureWrapMode.Clamp;
+            work.Apply(false, false);
+            _attackCursorTex = work;
+            return _attackCursorTex;
+        }
+
+        private static Texture2D _rallyCursorTex;
+
+        /// <summary>
+        /// Returns a cached 32x32 golden banner rally-point cursor texture (CPU-readable RGBA32,
+        /// hotspot at the planted flagpole ring base (10, 25)).
+        /// </summary>
+        public static Texture2D GetRallyCursorTexture()
+        {
+            if (_rallyCursorTex != null) return _rallyCursorTex;
+
+            const int s = 32;
+            Texture2D work = NewCanvas(s);
+
+            Color outline = new Color(0.10f, 0.08f, 0.07f, 1f);
+            Color poleWood = new Color(0.56f, 0.34f, 0.16f, 1f);
+            Color gold = new Color(0.98f, 0.80f, 0.24f, 1f);
+            Color goldBright = new Color(1.00f, 0.93f, 0.54f, 1f);
+            Color royalBlue = new Color(0.22f, 0.54f, 0.96f, 1f);
+            Color royalBlueDeep = new Color(0.13f, 0.36f, 0.74f, 1f);
+
+            // Rally gathering ellipse ring centered at (10, 6)
+            for (int y = 2; y <= 10; y++)
+            {
+                for (int x = 2; x <= 18; x++)
+                {
+                    float dx = (x - 10f) / 6.5f;
+                    float dy = (y - 6f) / 2.6f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d >= 0.62f && d <= 1.15f)
+                    {
+                        work.SetPixel(x, y, d < 0.88f ? goldBright : gold);
+                    }
+                }
+            }
+
+            // Waving swallowtail rally pennant attached to flagpole (x: 11..27, y: 15..26)
+            for (int x = 11; x <= 27; x++)
+            {
+                float u = (x - 11f) / 16f;
+                float wave = Mathf.Sin(u * Mathf.PI * 1.4f) * 1.3f;
+                float yMin = 15.5f + wave + u * 1.2f;
+                float yMax = 26.0f + wave - u * 0.9f;
+                float notch = x >= 23 ? (x - 23f) * 0.95f : 0f;
+                float mid = (yMin + yMax) * 0.5f;
+
+                for (int y = Mathf.FloorToInt(yMin); y <= Mathf.CeilToInt(yMax); y++)
+                {
+                    if (y < yMin || y > yMax) continue;
+                    if (notch > 0f && Mathf.Abs(y - mid) < notch) continue;
+
+                    bool isBorder = (y - yMin) < 1.35f || (yMax - y) < 1.35f;
+                    Color col = isBorder
+                        ? gold
+                        : (y >= mid ? royalBlue : royalBlueDeep);
+                    work.SetPixel(x, y, col);
+                }
+            }
+
+            // Flagpole & finial orb
+            DrawLineSegment(work, 10f, 6f, 10f, 26.5f, poleWood, 1.15f);
+            DrawCircleExact(work, 10f, 27.5f, 1.75f, goldBright);
+            DrawCircleExact(work, 10f, 6f, 1.35f, goldBright);
+
+            ApplyDarkCursorOutline(work, outline);
+            work.name = "RallyCursor_WatchtowerBanner";
+            work.wrapMode = TextureWrapMode.Clamp;
+            work.Apply(false, false);
+            _rallyCursorTex = work;
+            return _rallyCursorTex;
+        }
+
+        private static void ApplyDarkCursorOutline(Texture2D work, Color outline)
+        {
+            int s = work.width;
             Color[] src = work.GetPixels();
             Color[] dst = new Color[src.Length];
             for (int y = 0; y < s; y++)
@@ -649,11 +730,6 @@ namespace SunnySettlers.UI
             }
 
             work.SetPixels(dst);
-            work.name = "AttackCursor_CrossedSwords";
-            work.wrapMode = TextureWrapMode.Clamp;
-            work.Apply(false, false);
-            _attackCursorTex = work;
-            return _attackCursorTex;
         }
 
         private static void DrawSwordStroke(Texture2D tex, float x0, float y0, float x1, float y1, Color edgeCol, Color coreCol, float radius)

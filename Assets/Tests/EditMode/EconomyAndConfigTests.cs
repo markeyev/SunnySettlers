@@ -428,5 +428,31 @@ namespace SunnySettlers.Tests.EditMode
             Assert.AreEqual("2v2 Teams", MatchQueueUtility.ToDisplayName(MatchQueueType.Public4PTeams2v2));
             Assert.AreEqual("4-Player Free-for-All", MatchQueueUtility.ToDisplayName(MatchQueueType.Public4PFreeForAll));
         }
+
+        [Test]
+        public void RallyCursorTexture_IsReadable32x32WithVisiblePixels()
+        {
+            Texture2D atk = SunnySettlers.UI.ToyIconGenerator.GetAttackCursorTexture();
+            Texture2D tex = SunnySettlers.UI.ToyIconGenerator.GetRallyCursorTexture();
+            Assert.IsNotNull(tex);
+            Assert.AreEqual(32, tex.width);
+            Assert.AreEqual(32, tex.height);
+            Assert.IsTrue(tex.isReadable, "Rally cursor texture must remain CPU readable for Cursor.SetCursor");
+
+            Color corner = tex.GetPixel(0, 31);
+            Assert.Less(corner.a, 0.05f, "Background corners of rally cursor texture should be transparent");
+
+            int opaqueCount = 0;
+            bool differsFromAttack = false;
+            Color[] pixels = tex.GetPixels();
+            Color[] atkPixels = atk.GetPixels();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                if (pixels[i].a > 0.8f) opaqueCount++;
+                if (pixels[i] != atkPixels[i]) differsFromAttack = true;
+            }
+            Assert.Greater(opaqueCount, 60, "Rally banner cursor icon must draw clearly visible opaque artwork");
+            Assert.IsTrue(differsFromAttack, "Rally cursor texture must be visually distinct from Attack cursor texture");
+        }
     }
 }

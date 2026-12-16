@@ -19,6 +19,8 @@ namespace SunnySettlers.Gameplay
         public bool HoverIsAssault { get; private set; }
         public bool IsAttackCursorActive { get; private set; }
         public BuildingInstance HoveredAttackGarrison { get; private set; }
+        public bool IsRallyCursorActive { get; private set; }
+        public BuildingInstance HoveredRallyTower { get; private set; }
 
         public string InspectTitle { get; private set; } = "";
         public string InspectDetail { get; private set; } = "";
@@ -29,6 +31,7 @@ namespace SunnySettlers.Gameplay
         public System.Func<BuildingType, Vector3, bool> OnCustomPlaceRequest;
         public System.Func<BuildingInstance, bool> OnCustomDemolishRequest;
         public System.Func<Vector2Int, bool> OnCustomSiegeMilitiaRequest;
+        public System.Func<BuildingInstance, bool> OnCustomSetRallyTowerRequest;
 
         private Faction LocalFaction => _director != null ? _director.LocalFaction : Faction.Blue;
 
@@ -38,6 +41,10 @@ namespace SunnySettlers.Gameplay
         private GameObject _rangeRing;
         private GameObject _demolishRing;
         private GameObject _attackTargetRing;
+        private GameObject _rallyHoverRing;
+        private GameObject _activeRallyRing;
+        private GameObject _activeRallyBeacon;
+        private Material _activeRallyMat;
         private Renderer[] _previewRenderers;
         private Material _validMat;
         private Material _assaultMat;
@@ -95,6 +102,7 @@ namespace SunnySettlers.Gameplay
             _validMat = Palette.GetTransparent("GhostValid", new Color(Palette.ValidMint.r, Palette.ValidMint.g, Palette.ValidMint.b, 0.55f));
             _assaultMat = Palette.GetTransparent("GhostAssault", new Color(Palette.AccentGold.r, Palette.AccentGold.g, Palette.AccentGold.b, 0.62f));
             _invalidMat = Palette.GetTransparent("GhostInvalid", new Color(Palette.AlertCoral.r, Palette.AlertCoral.g, Palette.AlertCoral.b, 0.45f));
+            _activeRallyMat = Palette.GetTransparent("ActiveRallyMarker", new Color(Palette.AccentGold.r, Palette.AccentGold.g, Palette.AccentGold.b, 0.78f));
         }
 
         public void SelectBuilding(BuildingType? type)
@@ -206,8 +214,82 @@ namespace SunnySettlers.Gameplay
             _attackTargetRing.SetActive(false);
         }
 
+        private void EnsureRallyRings()
+        {
+            if (_rallyHoverRing == null)
+            {
+                _rallyHoverRing = ToyBuildingFactory.AddPart(
+                    null,
+                    PrimitiveType.Cylinder,
+                    "WatchtowerRallyHoverRing",
+                    Vector3.zero,
+                    new Vector3(5.6f, 0.045f, 5.6f),
+                    Vector3.zero,
+                    _assaultMat != null ? _assaultMat : _validMat);
+                _rallyHoverRing.SetActive(false);
+            }
+            if (_activeRallyRing == null)
+            {
+                Material rallyMat = _activeRallyMat != null ? _activeRallyMat : _assaultMat;
+                _activeRallyRing = ToyBuildingFactory.AddPart(
+                    null,
+                    PrimitiveType.Cylinder,
+                    "WatchtowerActiveRallyRing",
+                    Vector3.zero,
+                    new Vector3(6.2f, 0.04f, 6.2f),
+                    Vector3.zero,
+                    rallyMat);
+                _activeRallyRing.SetActive(false);
+            }
+            if (_activeRallyBeacon == null)
+            {
+                Material rallyMat = _activeRallyMat != null ? _activeRallyMat : _assaultMat;
+                _activeRallyBeacon = ToyBuildingFactory.AddPart(
+                    null,
+                    PrimitiveType.Sphere,
+                    "WatchtowerActiveRallyBeacon",
+                    Vector3.zero,
+                    new Vector3(0.75f, 0.95f, 0.75f),
+                    Vector3.zero,
+                    rallyMat);
+                _activeRallyBeacon.SetActive(false);
+            }
+        }
+
+        private void UpdateActiveRallyVisual()
+        {
+            BuildingInstance rallyTower = _director != null ? _director.GetRallyWatchtower(LocalFaction) : null;
+            if (rallyTower == null)
+            {
+                if (_activeRallyRing != null && _activeRallyRing.activeSelf) _activeRallyRing.SetActive(false);
+                if (_activeRallyBeacon != null && _activeRallyBeacon.activeSelf) _activeRallyBeacon.SetActive(false);
+                return;
+            }
+
+            EnsureRallyRings();
+            float pulse = 1f + 0.05f * Mathf.Sin(Time.unscaledTime * 3.5f);
+            float diam = Mathf.Max(4.8f, rallyTower.Spec.FootprintRadius * 2.55f) * pulse;
+            if (_activeRallyRing != null)
+            {
+                _activeRallyRing.transform.position = rallyTower.transform.position + Vector3.up * 0.07f;
+                _activeRallyRing.transform.localScale = new Vector3(diam, 0.04f, diam);
+                _activeRallyRing.SetActive(true);
+            }
+            if (_activeRallyBeacon != null)
+            {
+                float bob = Mathf.Sin(Time.unscaledTime * 4.2f) * 0.22f;
+                _activeRallyBeacon.transform.position = rallyTower.transform.position + Vector3.up * (6.2f + bob);
+                _activeRallyBeacon.SetActive(true);
+            }
+        }
+
         private void SetAttackCursor(bool active, BuildingInstance targetGarrison = null)
         {
+            if (active)
+            {
+                SetRallyCursor(false);
+            }
+
             HoveredAttackGarrison = active ? targetGarrison : null;
             if (active && targetGarrison != null)
             {
@@ -232,7 +314,44 @@ namespace SunnySettlers.Gameplay
             {
                 Cursor.SetCursor(SunnySettlers.UI.ToyIconGenerator.GetAttackCursorTexture(), new Vector2(4f, 4f), CursorMode.Auto);
             }
-            else
+            else if (!IsRallyCursorActive)
+            {
+                Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            }
+        }
+
+        private void SetRallyCursor(bool active, BuildingInstance targetTower = null)
+        {
+            if (active)
+            {
+                SetAttackCursor(false);
+            }
+
+            HoveredRallyTower = active ? targetTower : null;
+            if (active && targetTower != null)
+            {
+                EnsureRallyRings();
+                if (_rallyHoverRing != null)
+                {
+                    float pulse = 1f + 0.07f * Mathf.Sin(Time.unscaledTime * 6f);
+                    float d = Mathf.Max(4.6f, targetTower.Spec.FootprintRadius * 2.75f) * pulse;
+                    _rallyHoverRing.transform.position = targetTower.transform.position + Vector3.up * 0.09f;
+                    _rallyHoverRing.transform.localScale = new Vector3(d, 0.045f, d);
+                    _rallyHoverRing.SetActive(true);
+                }
+            }
+            else if (_rallyHoverRing != null && _rallyHoverRing.activeSelf)
+            {
+                _rallyHoverRing.SetActive(false);
+            }
+
+            if (active == IsRallyCursorActive) return;
+            IsRallyCursorActive = active;
+            if (active)
+            {
+                Cursor.SetCursor(SunnySettlers.UI.ToyIconGenerator.GetRallyCursorTexture(), new Vector2(10f, 25f), CursorMode.Auto);
+            }
+            else if (!IsAttackCursorActive)
             {
                 Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
             }
@@ -241,17 +360,23 @@ namespace SunnySettlers.Gameplay
         private void OnDisable()
         {
             SetAttackCursor(false);
+            SetRallyCursor(false);
         }
 
         private void OnDestroy()
         {
-            if (IsAttackCursorActive)
+            if (IsAttackCursorActive || IsRallyCursorActive)
             {
                 IsAttackCursorActive = false;
+                IsRallyCursorActive = false;
                 HoveredAttackGarrison = null;
+                HoveredRallyTower = null;
                 Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
             }
             if (_attackTargetRing != null) Destroy(_attackTargetRing);
+            if (_rallyHoverRing != null) Destroy(_rallyHoverRing);
+            if (_activeRallyRing != null) Destroy(_activeRallyRing);
+            if (_activeRallyBeacon != null) Destroy(_activeRallyBeacon);
         }
 
         private void ClearPreview()
@@ -275,17 +400,22 @@ namespace SunnySettlers.Gameplay
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
                 SetAttackCursor(false);
+                SetRallyCursor(false);
+                if (_activeRallyRing != null) _activeRallyRing.SetActive(false);
+                if (_activeRallyBeacon != null) _activeRallyBeacon.SetActive(false);
                 ClearWorldInspect();
                 _hoverCacheValid = false;
                 return;
             }
 
             HandleHotkeys();
+            UpdateActiveRallyVisual();
 
             Mouse mouse = Mouse.current;
             if (_director == null || (mouse == null && !_pointerOverride.HasValue))
             {
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 ClearWorldInspect();
                 _hoverCacheValid = false;
                 return;
@@ -295,6 +425,7 @@ namespace SunnySettlers.Gameplay
             if (_cam == null)
             {
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 ClearWorldInspect();
                 _hoverCacheValid = false;
                 return;
@@ -323,12 +454,19 @@ namespace SunnySettlers.Gameplay
                 {
                     SetAttackCursor(true, HoveredAttackGarrison);
                 }
+                else if (IsRallyCursorActive && HoveredRallyTower != null)
+                {
+                    SetRallyCursor(true, HoveredRallyTower);
+                }
 
-                // Direct click on an explored enemy Militia Reserve (when idle) dispatches Soldiers to defeat it
+                // Direct click on explored enemy Militia dispatches Soldiers; direct click on own Watchtower sets Soldier Rally Point
                 bool idleClickLeft = mouse != null && mouse.leftButton.wasPressedThisFrame && Time.frameCount != _selectedFrame;
                 if (idleClickLeft && (EventSystem.current == null || !IsScreenPosOverUI(screenPos)))
                 {
-                    TryIdleClickEnemyMilitia(screenPos);
+                    if (!TryIdleClickEnemyMilitia(screenPos))
+                    {
+                        TryIdleClickOwnWatchtower(screenPos);
+                    }
                 }
                 return;
             }
@@ -341,6 +479,7 @@ namespace SunnySettlers.Gameplay
                 SelectBuilding(null);
                 SetDemolishMode(false);
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 return;
             }
 
@@ -349,6 +488,7 @@ namespace SunnySettlers.Gameplay
                 if (_previewRoot != null) _previewRoot.SetActive(false);
                 if (_demolishRing != null) _demolishRing.SetActive(false);
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 if (!IsDemolishMode) HoverStatusText = "";
                 return;
             }
@@ -357,10 +497,12 @@ namespace SunnySettlers.Gameplay
             if (IsDemolishMode)
             {
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 TryProcessDemolishAt(screenPos, clickLeft);
             }
             else
             {
+                SetRallyCursor(false);
                 TryProcessPointerAt(screenPos, clickLeft);
             }
         }
@@ -378,12 +520,14 @@ namespace SunnySettlers.Gameplay
             if (_director == null)
             {
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 return;
             }
             if (_cam == null) _cam = Camera.main;
             if (_cam == null || (EventSystem.current != null && IsScreenPosOverUI(screenPos)))
             {
                 SetAttackCursor(false);
+                SetRallyCursor(false);
                 return;
             }
 
@@ -391,9 +535,14 @@ namespace SunnySettlers.Gameplay
             {
                 SetAttackCursor(true, atkGarrison);
             }
+            else if (TryFindOwnRallyWatchtower(screenPos, out BuildingInstance ownWatchtower))
+            {
+                SetRallyCursor(true, ownWatchtower);
+            }
             else
             {
                 SetAttackCursor(false);
+                SetRallyCursor(false);
             }
 
             Ray ray = _cam.ScreenPointToRay(screenPos);
@@ -677,6 +826,26 @@ namespace SunnySettlers.Gameplay
                             ? $"UNDER ATTACK! HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Militia defending this zone"
                             : $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} ({b.ActiveMilitiaVisualCount}/{GameConfig.MilitiaDefenderVisualCount} Militia) · Protects this zone";
                     }
+                    break;
+                case BuildingType.DefenseTower:
+                    if (b.Owner == LocalFaction)
+                    {
+                        int hp = Mathf.CeilToInt(b.CurrentHp);
+                        int maxHp = Mathf.CeilToInt(b.MaxHp);
+                        int idleSoldiers = _director.CountAvailableSoldiers(LocalFaction);
+                        if (_director.IsRallyWatchtower(b))
+                        {
+                            InspectTitle = $"{sideLabel} Watchtower · Rally Point";
+                            InspectDetail = $"Soldiers gather here · Click to recall idle Soldiers ({idleSoldiers} ready) · HP {hp}/{maxHp}";
+                        }
+                        else
+                        {
+                            InspectDetail = $"Click to set as Rally Point — all Soldiers gather here ({idleSoldiers} ready) · HP {hp}/{maxHp}";
+                        }
+                        InspectAccent = Palette.AccentGold;
+                        return;
+                    }
+                    InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Controls this zone";
                     break;
                 default:
                     InspectDetail = $"HP {Mathf.CeilToInt(b.CurrentHp)}/{Mathf.CeilToInt(b.MaxHp)} · Controls this zone";
@@ -1071,6 +1240,90 @@ namespace SunnySettlers.Gameplay
             if (!_director.Territory.IsZoneAdjacentToFaction(zone, LocalFaction)) return false;
 
             return DispatchMilitiaAttack(zone, hitPos);
+        }
+
+        public bool TryIdleClickOwnWatchtower(Vector2 screenPos)
+        {
+            if (_director == null || _cam == null) return false;
+            if (!TryFindOwnRallyWatchtower(screenPos, out BuildingInstance tower)) return false;
+            bool ok = DispatchSetRallyTower(tower);
+            if (ok) _hoverCacheValid = false;
+            return ok;
+        }
+
+        private bool DispatchSetRallyTower(BuildingInstance tower)
+        {
+            if (tower == null || _director == null) return false;
+            if (OnCustomSetRallyTowerRequest != null)
+            {
+                return OnCustomSetRallyTowerRequest(tower);
+            }
+            if (_director.TrySetRallyWatchtower(LocalFaction, tower, out string msg))
+            {
+                return true;
+            }
+            FloatingFeedback.SpawnText(tower.transform.position + Vector3.up * 1.4f, msg, Palette.AlertCoral, 0.9f);
+            return false;
+        }
+
+        private bool TryFindOwnRallyWatchtower(Vector2 screenPos, out BuildingInstance tower)
+        {
+            tower = null;
+            if (_director == null || _cam == null) return false;
+
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            BuildingInstance closestHit = null;
+            float bestDist = float.MaxValue;
+            int hitCount = Physics.RaycastNonAlloc(ray, _hoverHitBuffer, 300f);
+            for (int i = 0; i < hitCount; i++)
+            {
+                if (_hoverHitBuffer[i].collider == null) continue;
+                var b = _hoverHitBuffer[i].collider.GetComponentInParent<BuildingInstance>();
+                if (b != null && !b.IsDestroyed && _hoverHitBuffer[i].distance < bestDist)
+                {
+                    bestDist = _hoverHitBuffer[i].distance;
+                    closestHit = b;
+                }
+            }
+
+            if (closestHit != null)
+            {
+                if (closestHit.Type == BuildingType.DefenseTower
+                    && closestHit.Owner == LocalFaction
+                    && closestHit.State == BuildingState.Complete)
+                {
+                    tower = closestHit;
+                    return true;
+                }
+                return false;
+            }
+
+            if (!TryRaycastGround(ray, out Vector3 hitPos))
+                return false;
+
+            float bestProx = float.MaxValue;
+            BuildingInstance nearTower = null;
+            for (int i = 0; i < _director.Buildings.Count; i++)
+            {
+                BuildingInstance b = _director.Buildings[i];
+                if (b == null || b.IsDestroyed || b.Owner != LocalFaction || b.Type != BuildingType.DefenseTower || b.State != BuildingState.Complete)
+                {
+                    continue;
+                }
+                float d = PlanarDist(hitPos, b.transform.position);
+                if (d <= b.Spec.FootprintRadius + 1.2f && d < bestProx)
+                {
+                    bestProx = d;
+                    nearTower = b;
+                }
+            }
+
+            if (nearTower != null)
+            {
+                tower = nearTower;
+                return true;
+            }
+            return false;
         }
 
         private bool IsScreenPosOverUI(Vector2 screenPos)

@@ -2785,5 +2785,134 @@ namespace SunnySettlers.Tests.PlayMode
                 }
             }
         }
+
+        [UnityTest]
+        public IEnumerator WatchtowerRallyPoint_HoverShowsRallyCursorAndCopy_ClickRalliesIdleAndNewSoldiers()
+        {
+            yield return BootMainGameCoroutine();
+
+            var director = SettlementDirector.Instance;
+            var placement = Object.FindAnyObjectByType<BuildPlacementController>();
+            var cam = Camera.main;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(placement);
+            Assert.IsNotNull(cam);
+
+            director.BlueEconomy.AddResource(ResourceType.Wood, 60);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 40);
+            director.RedEconomy.AddResource(ResourceType.Wood, 20);
+            director.RedEconomy.AddResource(ResourceType.Stone, 15);
+
+            Vector2Int blueHome = new Vector2Int(0, 0);
+            IReadOnlyList<Vector2Int> adjZones = director.World.Topology.GetNeighbors(blueHome);
+            Assert.IsNotNull(adjZones);
+            Assert.GreaterOrEqual(adjZones.Count, 2, "Expected at least two zones adjacent to Blue Town Hall.");
+            Vector2Int zoneA = adjZones[0];
+            Vector2Int zoneB = adjZones[1];
+            director.Fog?.RevealZone(Faction.Blue, zoneA);
+            director.Fog?.RevealZone(Faction.Blue, zoneB);
+
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, zoneA, false, out Vector3 spotA));
+            BuildingInstance towerA = PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, spotA);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Blue, BuildingType.DefenseTower, zoneB, false, out Vector3 spotB));
+            BuildingInstance towerB = PlaceAndComplete(director, Faction.Blue, BuildingType.DefenseTower, spotB);
+
+            // Spawn 2 idle Blue Soldiers near Town Hall so they must march once a Rally Watchtower is clicked
+            BuildingInstance hall = director.GetTownHall(Faction.Blue);
+            SettlerUnit soldier1 = director.SpawnUnit(UnitType.Soldier, Faction.Blue, hall.GetFrontEntryPoint() + Vector3.right * 0.8f, hall);
+            SettlerUnit soldier2 = director.SpawnUnit(UnitType.Soldier, Faction.Blue, hall.GetFrontEntryPoint() + Vector3.left * 0.8f, hall);
+            yield return null;
+
+            var camCtrl = cam.GetComponent<SunnySettlers.CameraRig.DioramaCameraController>();
+            if (camCtrl != null) camCtrl.enabled = false;
+
+            // Hover Tower A -> Rally cursor + branded Watchtower Rally Point inspect text
+            Vector3 targetA = towerA.transform.position + Vector3.up * 1.4f;
+            cam.transform.position = towerA.transform.position + new Vector3(0f, 18f, -15f);
+            cam.transform.LookAt(targetA);
+            Physics.SyncTransforms();
+            Vector3 screenA3 = cam.WorldToScreenPoint(targetA);
+            Vector2 screenA = new Vector2(screenA3.x, screenA3.y);
+
+            placement.SetPointerOverride(screenA);
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(placement.IsRallyCursorActive, "Hovering own completed Watchtower must activate the Rally cursor.");
+            Assert.IsFalse(placement.IsAttackCursorActive, "Hovering own Watchtower must not activate the Attack cursor.");
+            Assert.AreEqual(towerA, placement.HoveredRallyTower);
+            Assert.IsTrue(placement.InspectTitle.Contains("Watchtower"), $"Expected Watchtower title, got '{placement.InspectTitle}'");
+            Assert.IsTrue(placement.InspectDetail.Contains("Rally Point"), $"Expected Rally Point description, got '{placement.InspectDetail}'");
+            Assert.IsTrue(placement.InspectDetail.Contains("Soldiers"), $"Expected Soldiers in description, got '{placement.InspectDetail}'");
+            Assert.IsFalse(placement.InspectTitle.Contains("Defense Tower") || placement.InspectDetail.Contains("Defense Tower"),
+                "Copy must use 'Watchtower', never 'Defense Tower'.");
+
+            // Click Tower A -> becomes Blue Rally Point and idle Soldiers march toward Tower A
+            float startDist1 = Vector2.Distance(new Vector2(soldier1.transform.position.x, soldier1.transform.position.z), new Vector2(towerA.GetFrontEntryPoint().x, towerA.GetFrontEntryPoint().z));
+            float startDist2 = Vector2.Distance(new Vector2(soldier2.transform.position.x, soldier2.transform.position.z), new Vector2(towerA.GetFrontEntryPoint().x, towerA.GetFrontEntryPoint().z));
+            Assert.IsTrue(placement.TryIdleClickOwnWatchtower(screenA), "Clicking own Watchtower must set Rally Point.");
+            Assert.AreEqual(towerA, director.GetRallyWatchtower(Faction.Blue));
+            Assert.AreEqual(towerA, director.FindGuardPostForSoldier(Faction.Blue, 0));
+
+            yield return null;
+            Assert.IsTrue(placement.InspectTitle.Contains("Rally Point"), $"Re-hovering active rally tower should show Rally Point in title, got '{placement.InspectTitle}'");
+
+            float elapsed = 0f;
+            while (elapsed < 1.25f)
+            {
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+            float afterDist1 = Vector2.Distance(new Vector2(soldier1.transform.position.x, soldier1.transform.position.z), new Vector2(towerA.GetFrontEntryPoint().x, towerA.GetFrontEntryPoint().z));
+            float afterDist2 = Vector2.Distance(new Vector2(soldier2.transform.position.x, soldier2.transform.position.z), new Vector2(towerA.GetFrontEntryPoint().x, towerA.GetFrontEntryPoint().z));
+            Assert.Less(afterDist1, startDist1 - 2.0f, $"Soldier 1 should march toward Rally Watchtower A (start={startDist1:F2}, after={afterDist1:F2})");
+            Assert.Less(afterDist2, startDist2 - 2.0f, $"Soldier 2 should march toward Rally Watchtower A (start={startDist2:F2}, after={afterDist2:F2})");
+
+            // Click Tower B -> switches Rally Point cleanly
+            Vector3 targetB = towerB.transform.position + Vector3.up * 1.4f;
+            cam.transform.position = towerB.transform.position + new Vector3(0f, 18f, -15f);
+            cam.transform.LookAt(targetB);
+            Physics.SyncTransforms();
+            Vector3 screenB3 = cam.WorldToScreenPoint(targetB);
+            Vector2 screenB = new Vector2(screenB3.x, screenB3.y);
+            placement.SetPointerOverride(screenB);
+            yield return null;
+            Assert.AreEqual(towerB, placement.HoveredRallyTower);
+            Assert.IsTrue(placement.TryIdleClickOwnWatchtower(screenB));
+            Assert.AreEqual(towerB, director.GetRallyWatchtower(Faction.Blue));
+
+            // Demolishing active Rally Watchtower clears Rally Point cleanly
+            Assert.IsTrue(director.TryDemolishBuilding(Faction.Blue, towerB, out _));
+            Assert.IsNull(director.GetRallyWatchtower(Faction.Blue), "Demolishing active Rally Watchtower must clear Rally Point.");
+
+            // Hovering / clicking an enemy Red Watchtower must NOT show Rally cursor or set Blue Rally Point
+            IReadOnlyList<Vector2Int> redAdj = director.World.Topology.GetNeighbors(new Vector2Int(4, 4));
+            Assert.IsNotNull(redAdj);
+            Assert.GreaterOrEqual(redAdj.Count, 1);
+            Vector2Int redZone = redAdj[0];
+            director.Fog?.RevealZone(Faction.Red, redZone);
+            director.Fog?.RevealZone(Faction.Blue, redZone);
+            Assert.IsTrue(TryFindValidSpotInZone(director, Faction.Red, BuildingType.DefenseTower, redZone, false, out Vector3 redSpot));
+            BuildingInstance redTower = PlaceAndComplete(director, Faction.Red, BuildingType.DefenseTower, redSpot);
+
+            Vector3 targetRed = redTower.transform.position + Vector3.up * 1.4f;
+            cam.transform.position = redTower.transform.position + new Vector3(0f, 18f, -15f);
+            cam.transform.LookAt(targetRed);
+            Physics.SyncTransforms();
+            Vector3 screenRed3 = cam.WorldToScreenPoint(targetRed);
+            Vector2 screenRed = new Vector2(screenRed3.x, screenRed3.y);
+            placement.SetPointerOverride(screenRed);
+            yield return null;
+            yield return null;
+            Assert.IsFalse(placement.IsRallyCursorActive, "Enemy Watchtower must not trigger the Rally cursor.");
+            Assert.IsFalse(placement.TryIdleClickOwnWatchtower(screenRed), "Clicking enemy Watchtower must not set it as Blue Rally Point.");
+            Assert.IsNull(director.GetRallyWatchtower(Faction.Blue));
+
+            // Moving pointer to open UI/edge clears Rally cursor
+            placement.SetPointerOverride(new Vector2(2f, 2f));
+            yield return null;
+            Assert.IsFalse(placement.IsRallyCursorActive);
+            placement.SetPointerOverride(null);
+        }
     }
 }

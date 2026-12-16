@@ -683,6 +683,12 @@ namespace SunnySettlers.Networking
                 RequestSiegeMilitiaRpc((byte)z.x, (byte)z.y);
                 return true;
             };
+            placement.OnCustomSetRallyTowerRequest = tower =>
+            {
+                if (tower == null || tower.IsDestroyed || tower.NetworkId <= 0) return false;
+                RequestSetRallyTowerRpc(tower.NetworkId);
+                return true;
+            };
         }
 
         private void HandleHostMatchEnded(bool hostBlueWon)
@@ -915,6 +921,40 @@ namespace SunnySettlers.Networking
                 _fencesDirty = true;
                 PushEconomyAndFogState();
                 PushZoneFencesSnapshot();
+            }
+
+            if (ShouldSendFeedbackToSender(senderId))
+            {
+                CommandFeedbackRpc(feedback, !ok, RpcTarget.Single(senderId, RpcTargetUse.Temp));
+            }
+        }
+
+        [Rpc(SendTo.Server)]
+        public void RequestSetRallyTowerRpc(int buildingNetworkId, RpcParams rpcParams = default)
+        {
+            if ((PvPMatchPhase)MatchPhase.Value != PvPMatchPhase.Playing) return;
+
+            ulong senderId = rpcParams.Receive.SenderClientId;
+            Faction senderFaction = ResolveSenderFaction(senderId);
+            if (senderFaction == Faction.None) return;
+
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null) return;
+
+            BuildingInstance target = director.FindBuildingByNetworkId(buildingNetworkId);
+            if (target == null)
+            {
+                if (ShouldSendFeedbackToSender(senderId))
+                {
+                    CommandFeedbackRpc("Watchtower no longer exists.", true, RpcTarget.Single(senderId, RpcTargetUse.Temp));
+                }
+                return;
+            }
+
+            bool ok = director.TrySetRallyWatchtower(senderFaction, target, out string feedback);
+            if (ok)
+            {
+                PushEconomyAndFogState();
             }
 
             if (ShouldSendFeedbackToSender(senderId))
@@ -1162,7 +1202,11 @@ namespace SunnySettlers.Networking
                 RedFogMask = director.Fog != null ? director.Fog.PackExploredBitmask64(Faction.Red) : ulong.MaxValue,
                 GoldFogMask = director.Fog != null ? director.Fog.PackExploredBitmask64(Faction.Gold) : ulong.MaxValue,
                 PurpleFogMask = director.Fog != null ? director.Fog.PackExploredBitmask64(Faction.Purple) : ulong.MaxValue,
-                MatchElapsedSeconds = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : 0f
+                MatchElapsedSeconds = GameManager.Instance != null ? GameManager.Instance.MatchElapsedSeconds : 0f,
+                BlueRallyTowerNetId = director.GetRallyWatchtowerNetId(Faction.Blue),
+                RedRallyTowerNetId = director.GetRallyWatchtowerNetId(Faction.Red),
+                GoldRallyTowerNetId = director.GetRallyWatchtowerNetId(Faction.Gold),
+                PurpleRallyTowerNetId = director.GetRallyWatchtowerNetId(Faction.Purple)
             };
 
             if (!EconomyState.Value.Equals(snap))
@@ -1523,6 +1567,7 @@ namespace SunnySettlers.Networking
             {
                 Faction f = FactionUtility.FromIndex(i);
                 director.SetArmyFedFromNetwork(f, snap.IsFed(f));
+                director.SetRallyWatchtowerIdFromNetwork(f, snap.GetRallyTowerNetId(f));
                 if (snap.IsEliminated(f) && !director.IsFactionEliminated(f))
                 {
                     director.EliminateFaction(f);

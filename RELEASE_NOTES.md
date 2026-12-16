@@ -1,5 +1,19 @@
 # Sunny Settlers — Release Notes
 
+## v0.37.0 (2026-12-16)
+
+### Client (v0.37.0)
+
+- **Watchtower Rally Point**:
+  - Clicking any of your completed **Watchtowers** now sets it as your kingdom's **Rally Point**, summoning all idle **Soldiers** across your territory and routing newly trained Soldiers to gather there.
+  - Added a custom golden banner **Rally Point cursor** when hovering your completed Watchtowers, plus a golden ground ring and overhead beacon marking the active Rally Watchtower.
+  - Updated Watchtower hover inspect tooltips, card hover summaries, and **How To Play** guidance to explain the Rally Point action clearly using canonical **Watchtower**, **Rally Point**, and **Soldiers** terminology.
+  - Demolishing, losing, or switching the active Watchtower clears or transfers the Rally Point cleanly.
+
+### Server (v0.37.0)
+
+- Updated dedicated game server binary to **v0.37.0** with authoritative Rally Watchtower selection RPC handling and state snapshot synchronization across online matches (minimum compatible client version **0.37.0**).
+
 ## v0.36.5 (2026-12-16)
 
 ### Client (v0.36.5)
