@@ -39,6 +39,9 @@ namespace SunnySettlers.Visuals
         public GameObject CarriedFood;
         public GameObject CarriedWheat;
         public GameObject CarriedFish;
+
+        public UnitGender Gender = UnitGender.Male;
+        public int LookVariantIndex = -1;
     }
 
     /// <summary>
@@ -50,10 +53,10 @@ namespace SunnySettlers.Visuals
     {
         public static ToyUnitRig Build(UnitType type, Faction faction, Transform parent)
         {
-            return Build(type, faction, parent, true, true);
+            return Build(type, faction, parent, true, true, null, -1);
         }
 
-        public static ToyUnitRig Build(UnitType type, Faction faction, Transform parent, bool preferPrefab, bool combineJoints)
+        public static ToyUnitRig Build(UnitType type, Faction faction, Transform parent, bool preferPrefab, bool combineJoints, UnitGender? gender = null, int lookIndex = -1)
         {
             if (preferPrefab)
             {
@@ -67,7 +70,10 @@ namespace SunnySettlers.Visuals
                     {
                         visualPrefab.StripChildColliders();
                         visualPrefab.ApplyFaction(faction);
+                        visualPrefab.ApplyAppearance(gender, lookIndex);
                         ToyUnitRig prefabRig = visualPrefab.ToUnitRig();
+                        prefabRig.Gender = visualPrefab.ActiveGender;
+                        prefabRig.LookVariantIndex = visualPrefab.ActiveLookIndex;
                         if (combineJoints)
                         {
                             CombineRigJoints(prefabRig);

@@ -1,5 +1,20 @@
 # Sunny Settlers — Release Notes
 
+## v0.38.0 (2026-12-17)
+
+### Client (v0.38.0)
+
+- **Complete Visual Asset Overhaul & Variety**:
+  - Baked and upgraded all **10 building types** into shared pre-built prefabs with distinct architectural variants across **Town Halls**, **Watchtowers** (including creeping ivy details), **Woodcutter's Huts**, **Stone Quarries**, **Hunter's Lodges**, **Farms**, **Fisherman's Huts**, **Barracks**, **Pathfinder's Lodges**, and **Militia Bellhouses**.
+  - Upgraded all **9 unit types** (`Builder`, `Carrier`, `Gatherer`, `Hunter`, `Farmer`, `Fisherman`, `Pathfinder`, `Soldier`, `Militia`) with **Male and Female character variants** and varied outfits/appearances while keeping faction colors crisp.
+  - Upgraded natural world & prop assets with baked **Pine**, **Oak**, **Birch**, and **Autumn Oak** tree variants, detailed **Stone Deposits**, **Wooden Bridges**, animated **Wildlife**, **Fertile Fields**, and **Fish Shoals**.
+- **Rendering & Memory Optimization**:
+  - Moved buildings, units, trees, bridges, and deposits onto shared serialized meshes, materials, and variant prefabs to eliminate redundant runtime mesh rebuilding, cut draw overhead, and keep matches smoother across 2–4 player islands.
+
+### Server (v0.38.0)
+
+- Updated dedicated game server binary to **v0.38.0** alongside the `v0.38.0` world and entity updates (compatible with clients `>= 0.37.0`).
+
 ## v0.37.0 (2026-12-16)
 
 ### Client (v0.37.0)

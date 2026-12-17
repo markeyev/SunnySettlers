@@ -42,6 +42,70 @@ namespace SunnySettlers.Visuals
         public ParticleSystem chimneySmoke;
 
         public FactionTintSlot[] factionTintSlots;
+        public GameObject[] variantRoots;
+
+        public int VariantCount => variantRoots != null ? variantRoots.Length : 0;
+        public int ActiveVariantIndex { get; private set; } = -1;
+
+        public int ApplyVariant(int variantIndex)
+        {
+            if (variantRoots == null || variantRoots.Length == 0)
+            {
+                ActiveVariantIndex = -1;
+                return -1;
+            }
+
+            int resolved = variantIndex < 0
+                ? UnityEngine.Random.Range(0, variantRoots.Length)
+                : ((variantIndex % variantRoots.Length) + variantRoots.Length) % variantRoots.Length;
+
+            for (int i = 0; i < variantRoots.Length; i++)
+            {
+                if (variantRoots[i] != null)
+                {
+                    variantRoots[i].SetActive(i == resolved);
+                }
+            }
+
+            ActiveVariantIndex = resolved;
+            return resolved;
+        }
+
+        public GameObject[] DiscoverVariantRoots()
+        {
+            if (stage3Complete == null)
+            {
+                return Array.Empty<GameObject>();
+            }
+
+            var found = new List<(int order, string name, GameObject go)>();
+            Transform t = stage3Complete.transform;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                Transform child = t.GetChild(i);
+                if (child == null || !child.name.StartsWith("Variant_", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string suffix = child.name.Substring("Variant_".Length);
+                int order = int.TryParse(suffix, out int parsed) ? parsed : int.MaxValue;
+                found.Add((order, child.name, child.gameObject));
+            }
+
+            found.Sort((a, b) =>
+            {
+                int cmp = a.order.CompareTo(b.order);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.name, b.name);
+            });
+
+            var result = new GameObject[found.Count];
+            for (int i = 0; i < found.Count; i++)
+            {
+                result[i] = found[i].go;
+            }
+            return result;
+        }
 
         public void StripChildColliders()
         {

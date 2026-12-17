@@ -78,8 +78,36 @@ namespace SunnySettlers.World
             float scale = isStag ? 1.06f : 0.94f;
             _deerVisual.transform.localScale = Vector3.one * scale;
 
-            Material coatMat = Palette.GetLit("DeerCoatRich", Palette.DeerCoatRich, 0.22f, 0f);
-            Material backMat = Palette.GetLit("DeerBackDark", Palette.DeerBackDark, 0.20f, 0f);
+            int coatVariant = Mathf.Abs(Mathf.RoundToInt(_homeOrigin.x * 19f + _homeOrigin.z * 31f)) % 4;
+            Color primaryCoat;
+            Color saddleCoat;
+            string coatKey;
+            switch (coatVariant)
+            {
+                case 1:
+                    primaryCoat = Palette.DeerTan;
+                    saddleCoat = Palette.DeerCoatRich;
+                    coatKey = "Tawny";
+                    break;
+                case 2:
+                    primaryCoat = Color.Lerp(Palette.DeerBackDark, Palette.BarkDeep, 0.35f);
+                    saddleCoat = Palette.BarkDeep;
+                    coatKey = "Chestnut";
+                    break;
+                case 3:
+                    primaryCoat = Color.Lerp(Palette.DeerCream, Palette.BirchBark, 0.45f);
+                    saddleCoat = Palette.SandstoneWarm;
+                    coatKey = "Pale";
+                    break;
+                default:
+                    primaryCoat = Palette.DeerCoatRich;
+                    saddleCoat = Palette.DeerBackDark;
+                    coatKey = "Classic";
+                    break;
+            }
+
+            Material coatMat = Palette.GetLit($"DeerCoat_{coatKey}", primaryCoat, 0.22f, 0f);
+            Material backMat = Palette.GetLit($"DeerBack_{coatKey}", saddleCoat, 0.20f, 0f);
             Material creamMat = Palette.GetLit("DeerCream", Palette.DeerCream, 0.20f, 0f);
             Material whiteMat = Palette.GetLit("DeerWhiteTail", Palette.SailWhite, 0.20f, 0f);
             Material antlerMat = Palette.GetLit("AntlerBone", Palette.AntlerBone, 0.28f, 0f);
@@ -96,6 +124,25 @@ namespace SunnySettlers.World
             ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "ChestBrisket", new Vector3(0f, -0.05f, 0.25f), new Vector3(0.24f, 0.22f, 0.24f), Vector3.zero, coatMat);
             ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "Belly", new Vector3(0f, -0.11f, -0.02f), new Vector3(0.24f, 0.16f, 0.48f), Vector3.zero, creamMat);
             ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Sphere, "RumpPatch", new Vector3(0f, 0.02f, -0.39f), new Vector3(0.20f, 0.22f, 0.14f), Vector3.zero, whiteMat);
+
+            if (coatVariant == 1)
+            {
+                Vector3[] spotOffsets =
+                {
+                    new Vector3(-0.135f, 0.07f, 0.08f),
+                    new Vector3(-0.145f, 0.04f, -0.10f),
+                    new Vector3(-0.125f, 0.09f, -0.22f),
+                    new Vector3(0.135f, 0.07f, 0.06f),
+                    new Vector3(0.145f, 0.04f, -0.12f),
+                    new Vector3(0.125f, 0.09f, -0.24f)
+                };
+                for (int sp = 0; sp < spotOffsets.Length; sp++)
+                {
+                    GameObject spot = ToyBuildingFactory.AddPart(_bodyPivot, PrimitiveType.Cube, $"FawnSpot_{sp}",
+                        spotOffsets[sp], new Vector3(0.032f, 0.042f, 0.048f), new Vector3(0f, 0f, 18f * (sp < 3 ? -1f : 1f)), creamMat);
+                    ProceduralMeshCombiner.SetShadowMode(spot, ShadowCastingMode.Off, false);
+                }
+            }
 
             // White-underside perky tail
             _tailPivot = new GameObject("TailPivot").transform;
@@ -128,8 +175,11 @@ namespace SunnySettlers.World
 
             if (isStag)
             {
-                ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "AntlerL", ToyTerrainMeshFactory.CreateDeerAntlerMesh(true), new Vector3(-0.042f, 0.078f, -0.025f), Quaternion.identity, antlerMat);
-                ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "AntlerR", ToyTerrainMeshFactory.CreateDeerAntlerMesh(false), new Vector3(0.042f, 0.078f, -0.025f), Quaternion.identity, antlerMat);
+                Vector3 antScale = coatVariant == 2 ? new Vector3(1.18f, 1.15f, 1.15f) : Vector3.one;
+                GameObject antL = ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "AntlerL", ToyTerrainMeshFactory.CreateDeerAntlerMesh(true), new Vector3(-0.042f, 0.078f, -0.025f), Quaternion.identity, antlerMat);
+                GameObject antR = ToyTerrainMeshFactory.CreateMeshObject(headAnchor, "AntlerR", ToyTerrainMeshFactory.CreateDeerAntlerMesh(false), new Vector3(0.042f, 0.078f, -0.025f), Quaternion.identity, antlerMat);
+                if (antL != null) antL.transform.localScale = antScale;
+                if (antR != null) antR.transform.localScale = antScale;
             }
 
             // 4 articulated slender deer legs (shoulder/haunch + slim cannon bone + cloven hoof)

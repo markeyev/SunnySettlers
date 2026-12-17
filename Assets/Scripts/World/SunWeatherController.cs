@@ -194,7 +194,6 @@ namespace SunnySettlers.World
             }
 
             _sunLight.cookie = _ownedCookieTex;
-            _sunLight.cookieSize = CloudCookieWorldSize.x;
 
             if (_additionalLightData == null)
                 _additionalLightData = _sunLight.GetUniversalAdditionalLightData();

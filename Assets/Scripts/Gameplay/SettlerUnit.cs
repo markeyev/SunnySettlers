@@ -205,6 +205,9 @@ namespace SunnySettlers.Gameplay
         internal Vector2Int LastFogZone = new Vector2Int(int.MinValue, int.MinValue);
         internal bool HasCachedFogState;
 
+        public UnitGender Gender { get; private set; } = UnitGender.Male;
+        public int LookVariantIndex { get; private set; } = -1;
+
         public void Initialize(
             UnitType type,
             Faction owner,
@@ -237,6 +240,8 @@ namespace SunnySettlers.Gameplay
             Health = MaxHealth;
 
             _rig = ToyUnitFactory.Build(type, owner, transform);
+            Gender = _rig != null ? _rig.Gender : UnitGender.Male;
+            LookVariantIndex = _rig != null ? _rig.LookVariantIndex : -1;
             _anim = gameObject.AddComponent<ToyUnitAnimator>();
             _anim.Initialize(_rig);
             _anim.OnActionImpact += HandleAnimImpact;

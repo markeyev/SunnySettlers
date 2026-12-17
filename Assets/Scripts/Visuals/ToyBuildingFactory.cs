@@ -19,6 +19,7 @@ namespace SunnySettlers.Visuals
         public Transform BellPivot;
         public ParticleSystem ChimneySmoke;
         public Renderer[] FactionBannerRenderers;
+        public int VariantIndex = -1;
     }
 
     /// <summary>
@@ -30,10 +31,10 @@ namespace SunnySettlers.Visuals
     {
         public static BuildingVisualRefs Build(BuildingType type, Faction faction, Transform parent)
         {
-            return Build(type, faction, parent, true, true);
+            return Build(type, faction, parent, true, true, -1);
         }
 
-        public static BuildingVisualRefs Build(BuildingType type, Faction faction, Transform parent, bool preferPrefab, bool combineStages)
+        public static BuildingVisualRefs Build(BuildingType type, Faction faction, Transform parent, bool preferPrefab, bool combineStages, int variantIndex = -1)
         {
             if (preferPrefab)
             {
@@ -47,7 +48,9 @@ namespace SunnySettlers.Visuals
                     {
                         visualPrefab.StripChildColliders();
                         visualPrefab.ApplyFaction(faction);
+                        int resolvedVariant = visualPrefab.ApplyVariant(variantIndex);
                         BuildingVisualRefs prefabRefs = visualPrefab.ToVisualRefs();
+                        prefabRefs.VariantIndex = resolvedVariant;
                         if (combineStages)
                         {
                             CombineBuildingStages(prefabRefs);

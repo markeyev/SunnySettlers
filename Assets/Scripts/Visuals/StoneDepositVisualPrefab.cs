@@ -14,6 +14,34 @@ namespace SunnySettlers.Visuals
         public GameObject activeBaseGroup;
         public Transform[] rockChunks;
         public GameObject depletedBaseGroup;
+        public GameObject[] variantOverlays;
+
+        public int VariantCount => variantOverlays != null ? variantOverlays.Length : 0;
+        public int ActiveVariantIndex { get; private set; } = -1;
+
+        public int ApplyVariant(int variantIndex)
+        {
+            if (variantOverlays == null || variantOverlays.Length == 0)
+            {
+                ActiveVariantIndex = -1;
+                return -1;
+            }
+
+            int resolved = variantIndex < 0
+                ? UnityEngine.Random.Range(0, variantOverlays.Length)
+                : ((variantIndex % variantOverlays.Length) + variantOverlays.Length) % variantOverlays.Length;
+
+            for (int i = 0; i < variantOverlays.Length; i++)
+            {
+                if (variantOverlays[i] != null)
+                {
+                    variantOverlays[i].SetActive(i == resolved);
+                }
+            }
+
+            ActiveVariantIndex = resolved;
+            return resolved;
+        }
 
         public void StripChildColliders()
         {

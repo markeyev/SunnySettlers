@@ -65,6 +65,10 @@ namespace SunnySettlers.Editor
                     if (vp != null)
                     {
                         vp.ApplyFaction(Faction.Blue);
+                        if (vp.VariantCount > 0)
+                        {
+                            vp.ApplyVariant(0);
+                        }
                     }
                     BuildingVisualRefs refs = vp != null ? vp.ToVisualRefs() : null;
                     if (refs != null)
@@ -122,6 +126,7 @@ namespace SunnySettlers.Editor
                     {
                         vp.ApplyFaction(Faction.Blue);
                         vp.ResetPoseToNeutral();
+                        vp.ApplyAppearance(UnitGender.Male, 0);
                     }
                 }
             }
@@ -230,6 +235,27 @@ namespace SunnySettlers.Editor
             SceneView.RepaintAll();
         }
 
+        public static int GetActiveBuildingVariantCount()
+        {
+            BuildingVisualPrefab vp = FindActiveBuildingVisualPrefab();
+            return vp != null ? vp.VariantCount : 0;
+        }
+
+        public static int GetActiveBuildingVariantIndex()
+        {
+            BuildingVisualPrefab vp = FindActiveBuildingVisualPrefab();
+            return vp != null ? vp.ActiveVariantIndex : -1;
+        }
+
+        public static int SetPreviewVariant(int variantIndex)
+        {
+            BuildingVisualPrefab vp = FindActiveBuildingVisualPrefab();
+            if (vp == null || vp.VariantCount == 0) return -1;
+            int resolved = vp.ApplyVariant(variantIndex);
+            SceneView.RepaintAll();
+            return resolved;
+        }
+
         public static BuildingVisualPrefab FindActiveBuildingVisualPrefab()
         {
             GameObject root = GameObject.Find(ActiveAssetRootName);
@@ -250,6 +276,41 @@ namespace SunnySettlers.Editor
             if (vp == null) return;
             vp.ApplyFaction(faction);
             SceneView.RepaintAll();
+        }
+
+        public static UnitGender GetActiveUnitGender()
+        {
+            UnitVisualPrefab vp = FindActiveUnitVisualPrefab();
+            return vp != null ? vp.ActiveGender : UnitGender.Male;
+        }
+
+        public static int GetActiveUnitLookCount()
+        {
+            UnitVisualPrefab vp = FindActiveUnitVisualPrefab();
+            return vp != null ? vp.LookVariantCount : 0;
+        }
+
+        public static int GetActiveUnitLookIndex()
+        {
+            UnitVisualPrefab vp = FindActiveUnitVisualPrefab();
+            return vp != null ? vp.ActiveLookIndex : -1;
+        }
+
+        public static void SetUnitPreviewGender(UnitGender gender)
+        {
+            UnitVisualPrefab vp = FindActiveUnitVisualPrefab();
+            if (vp == null) return;
+            vp.ApplyAppearance(gender, Mathf.Max(0, vp.ActiveLookIndex));
+            SceneView.RepaintAll();
+        }
+
+        public static int SetUnitPreviewLook(int lookIndex)
+        {
+            UnitVisualPrefab vp = FindActiveUnitVisualPrefab();
+            if (vp == null) return -1;
+            vp.ApplyAppearance(vp.ActiveGender, lookIndex);
+            SceneView.RepaintAll();
+            return vp.ActiveLookIndex;
         }
 
         public static void SetUnitPreviewCarry(ResourceType? cargo)

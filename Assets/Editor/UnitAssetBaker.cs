@@ -190,6 +190,8 @@ namespace SunnySettlers.Editor
             vp.StripChildColliders();
             vp.ResetPoseToNeutral();
             ToyUnitFactory.SetCarriedVisual(vp.ToUnitRig(), null, vp.unitType);
+            vp.RefreshAppearanceReferences();
+            vp.ApplyAppearance(UnitGender.Male, 0);
 
             var handled = new HashSet<(Renderer, int)>();
             if (vp.factionTintSlots != null)

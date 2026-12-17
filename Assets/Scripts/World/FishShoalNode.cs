@@ -62,6 +62,7 @@ namespace SunnySettlers.World
 
         private void BuildVisuals()
         {
+            int variant = Mathf.Abs(Mathf.RoundToInt(WaterCenter.x * 13f + WaterCenter.z * 23f)) % 3;
             Material silverMat = Palette.GetLit("FishSilverBlue", Palette.FishSilverBlue, 0.52f, 0.12f);
             Material goldMat = Palette.GetLit("FishGoldAccent", Palette.FishGoldAccent, 0.48f, 0.15f);
             Material finMat = Palette.GetLit("FishCoralFin", Palette.FishCoralFin, 0.38f, 0f);
@@ -77,11 +78,11 @@ namespace SunnySettlers.World
                 var root = new GameObject($"RiverFish_{i}").transform;
                 root.SetParent(transform, false);
 
-                Material coat = (i % 3 == 0) ? goldMat : silverMat;
+                Material coat = (variant == 2 ? (i % 2 == 0) : (i % 3 == 0)) ? goldMat : silverMat;
                 GameObject bodyGo = ToyTerrainMeshFactory.CreateMeshObject(root, "FishBody", bodyMesh, Vector3.zero, Quaternion.identity, coat);
                 if (i == 0 && bodyGo != null) _primaryRenderer = bodyGo.GetComponent<Renderer>();
-                ToyBuildingFactory.AddPart(root, PrimitiveType.Sphere, "EyeL", new Vector3(-0.064f, 0.032f, 0.28f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
-                ToyBuildingFactory.AddPart(root, PrimitiveType.Sphere, "EyeR", new Vector3(0.064f, 0.032f, 0.28f), Vector3.one * 0.036f, Vector3.zero, eyeMat);
+                ToyBuildingFactory.AddPart(root, PrimitiveType.Cube, "EyeL", new Vector3(-0.064f, 0.032f, 0.28f), Vector3.one * 0.034f, Vector3.zero, eyeMat);
+                ToyBuildingFactory.AddPart(root, PrimitiveType.Cube, "EyeR", new Vector3(0.064f, 0.032f, 0.28f), Vector3.one * 0.034f, Vector3.zero, eyeMat);
 
                 var tailPivot = new GameObject("TailPivot").transform;
                 tailPivot.SetParent(root, false);
@@ -103,6 +104,37 @@ namespace SunnySettlers.World
             for (int r = 0; r < _ripples.Length; r++)
             {
                 _ripples[r] = ToyTerrainMeshFactory.CreateMeshObject(transform, $"WaterRipple_{r}", rippleMesh, new Vector3((r - 1) * 0.7f, 0.052f, (r % 2 - 0.5f) * 1.0f), Quaternion.identity, rippleMat).transform;
+            }
+
+            if (variant == 1)
+            {
+                // Lily pads + floating pink/cream lotus blossoms around eddy
+                Material padMat = Palette.GetLit("LilyPadGreen", Palette.BushGreen, 0.24f, 0f);
+                Material lotusMat = Palette.GetLit("LotusPink", Palette.FlowerPink, 0.28f, 0f);
+                Vector3[] pads = { new Vector3(-0.95f, 0.045f, 0.85f), new Vector3(0.92f, 0.045f, -0.95f), new Vector3(0.88f, 0.045f, 0.78f) };
+                for (int lp = 0; lp < pads.Length; lp++)
+                {
+                    GameObject pad = ToyBuildingFactory.AddPart(transform, PrimitiveType.Cylinder, $"LilyPad_{lp}", pads[lp], new Vector3(0.42f, 0.015f, 0.42f), Vector3.zero, padMat);
+                    ProceduralMeshCombiner.SetShadowMode(pad, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+                    if (lp < 2)
+                    {
+                        GameObject bloom = ToyBuildingFactory.AddPart(transform, PrimitiveType.Cube, $"Lotus_{lp}", pads[lp] + Vector3.up * 0.045f, Vector3.one * 0.12f, new Vector3(0f, lp * 45f, 0f), lotusMat);
+                        ProceduralMeshCombiner.SetShadowMode(bloom, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+                    }
+                }
+            }
+            else if (variant == 2)
+            {
+                // Mossy river stepping stones & small reed tufts near shoal edge
+                Material rockMat = Palette.GetLit("ShoalRock", Palette.GraniteDark, 0.25f, 0f, "rock");
+                Material mossMat = Palette.GetLit("ShoalMoss", Palette.GrassTuftLush, 0.18f, 0f);
+                Vector3[] rocks = { new Vector3(-1.05f, -0.02f, -0.95f), new Vector3(1.08f, -0.02f, 0.90f) };
+                for (int rk = 0; rk < rocks.Length; rk++)
+                {
+                    ToyTerrainMeshFactory.CreateMeshObject(transform, $"ShoalStone_{rk}", ToyTerrainMeshFactory.CreateFacetedRockMesh(820 + rk, 0.28f, 0.18f, 0.25f, 0.24f, 0.30f), rocks[rk], Quaternion.Euler(0f, rk * 55f, 0f), rockMat);
+                    GameObject moss = ToyBuildingFactory.AddPart(transform, PrimitiveType.Cube, $"ShoalMoss_{rk}", rocks[rk] + Vector3.up * 0.14f, new Vector3(0.20f, 0.05f, 0.18f), Vector3.zero, mossMat);
+                    ProceduralMeshCombiner.SetShadowMode(moss, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+                }
             }
         }
 

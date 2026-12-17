@@ -27,6 +27,15 @@ namespace SunnySettlers.Visuals
         public UnitFactionMaterialStyle style;
     }
 
+    [Serializable]
+    public struct UnitLookVariant
+    {
+        public string label;
+        public Material hairMaterial;
+        public Material skinMaterial;
+        public GameObject[] activeParts;
+    }
+
     /// <summary>
     /// Authoring contract attached to baked or hand-built unit prefabs under
     /// Assets/Resources/Prefabs/Units/&lt;UnitType&gt;.prefab.
@@ -71,6 +80,190 @@ namespace SunnySettlers.Visuals
 
         [Header("Faction Livery Slots")]
         public UnitFactionTintSlot[] factionTintSlots;
+
+        [Header("Gender & Look Variations")]
+        public GameObject[] maleOnlyParts;
+        public GameObject[] femaleOnlyParts;
+        public Renderer[] hairRenderers;
+        public Renderer[] skinRenderers;
+        public UnitLookVariant[] lookVariants;
+
+        public int LookVariantCount => lookVariants != null ? lookVariants.Length : 0;
+        public UnitGender ActiveGender { get; private set; } = UnitGender.Male;
+        public int ActiveLookIndex { get; private set; } = -1;
+        public bool HasGenderParts =>
+            (maleOnlyParts != null && maleOnlyParts.Length > 0)
+            || (femaleOnlyParts != null && femaleOnlyParts.Length > 0);
+
+        public void ApplyAppearance(UnitGender? gender, int lookIndex)
+        {
+            UnitGender resolvedGender = gender ?? (UnityEngine.Random.value < 0.5f ? UnitGender.Male : UnitGender.Female);
+            ActiveGender = resolvedGender;
+
+            if (maleOnlyParts != null)
+            {
+                for (int i = 0; i < maleOnlyParts.Length; i++)
+                {
+                    if (maleOnlyParts[i] != null)
+                    {
+                        maleOnlyParts[i].SetActive(resolvedGender == UnitGender.Male);
+                    }
+                }
+            }
+
+            if (femaleOnlyParts != null)
+            {
+                for (int i = 0; i < femaleOnlyParts.Length; i++)
+                {
+                    if (femaleOnlyParts[i] != null)
+                    {
+                        femaleOnlyParts[i].SetActive(resolvedGender == UnitGender.Female);
+                    }
+                }
+            }
+
+            if (lookVariants != null && lookVariants.Length > 0)
+            {
+                int resolvedLook = lookIndex < 0
+                    ? UnityEngine.Random.Range(0, lookVariants.Length)
+                    : ((lookIndex % lookVariants.Length) + lookVariants.Length) % lookVariants.Length;
+
+                for (int i = 0; i < lookVariants.Length; i++)
+                {
+                    GameObject[] parts = lookVariants[i].activeParts;
+                    if (parts == null) continue;
+                    for (int p = 0; p < parts.Length; p++)
+                    {
+                        if (parts[p] != null)
+                        {
+                            parts[p].SetActive(false);
+                        }
+                    }
+                }
+
+                UnitLookVariant chosen = lookVariants[resolvedLook];
+                if (chosen.activeParts != null)
+                {
+                    for (int p = 0; p < chosen.activeParts.Length; p++)
+                    {
+                        if (chosen.activeParts[p] != null)
+                        {
+                            chosen.activeParts[p].SetActive(true);
+                        }
+                    }
+                }
+
+                if (chosen.hairMaterial != null && hairRenderers != null)
+                {
+                    for (int h = 0; h < hairRenderers.Length; h++)
+                    {
+                        if (hairRenderers[h] != null)
+                        {
+                            hairRenderers[h].sharedMaterial = chosen.hairMaterial;
+                        }
+                    }
+                }
+
+                if (chosen.skinMaterial != null && skinRenderers != null)
+                {
+                    for (int s = 0; s < skinRenderers.Length; s++)
+                    {
+                        if (skinRenderers[s] != null)
+                        {
+                            skinRenderers[s].sharedMaterial = chosen.skinMaterial;
+                        }
+                    }
+                }
+
+                ActiveLookIndex = resolvedLook;
+            }
+            else
+            {
+                ActiveLookIndex = -1;
+            }
+        }
+
+        public void RefreshAppearanceReferences()
+        {
+            var maleList = new List<GameObject>();
+            var femaleList = new List<GameObject>();
+            var hairList = new List<Renderer>();
+            var skinList = new List<Renderer>();
+
+            Transform[] allTransforms = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                Transform tr = allTransforms[i];
+                if (tr == null) continue;
+                string n = tr.name;
+
+                if (string.Equals(n, "Beard", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("Male_", StringComparison.OrdinalIgnoreCase))
+                {
+                    maleList.Add(tr.gameObject);
+                }
+
+                if (n.StartsWith("Female_", StringComparison.OrdinalIgnoreCase))
+                {
+                    femaleList.Add(tr.gameObject);
+                }
+
+                Renderer rend = tr.GetComponent<Renderer>();
+                if (rend == null || rend is ParticleSystemRenderer) continue;
+
+                if (string.Equals(n, "HairCap", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(n, "BrowL", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(n, "BrowR", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(n, "Beard", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("Female_Hair", StringComparison.OrdinalIgnoreCase)
+                    || n.StartsWith("Male_Hair", StringComparison.OrdinalIgnoreCase))
+                {
+                    hairList.Add(rend);
+                }
+
+                if (string.Equals(n, "HeadMesh", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(n, "EarL", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(n, "EarR", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(n, "Hand", StringComparison.OrdinalIgnoreCase))
+                {
+                    skinList.Add(rend);
+                }
+            }
+
+            maleOnlyParts = maleList.ToArray();
+            femaleOnlyParts = femaleList.ToArray();
+            hairRenderers = hairList.ToArray();
+            skinRenderers = skinList.ToArray();
+
+            if (lookVariants != null && lookVariants.Length > 0)
+            {
+                for (int i = 0; i < lookVariants.Length; i++)
+                {
+                    string tag = $"Look_{i}";
+                    var found = new List<GameObject>();
+                    CollectTaggedChildren(torso, tag, found);
+                    CollectTaggedChildren(head, tag, found);
+                    if (found.Count > 0)
+                    {
+                        lookVariants[i].activeParts = found.ToArray();
+                    }
+                }
+            }
+        }
+
+        private static void CollectTaggedChildren(Transform root, string tag, List<GameObject> results)
+        {
+            if (root == null) return;
+            Transform[] children = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < children.Length; i++)
+            {
+                Transform c = children[i];
+                if (c != null && string.Equals(c.name, tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(c.gameObject);
+                }
+            }
+        }
 
         public void StripChildColliders()
         {

@@ -46,6 +46,30 @@ namespace SunnySettlers.World
             int varSeed = seed % 8;
             _windPhase = (seed % 100) * 0.0628f;
 
+            string treePrefabPath = isPine
+                ? "Prefabs/World/Tree_Pine"
+                : (!isAutumn
+                    ? "Prefabs/World/Tree_Oak"
+                    : (seed % 3 == 0 ? "Prefabs/World/Tree_Birch" : "Prefabs/World/Tree_AutumnOak"));
+            GameObject treePrefab = Resources.Load<GameObject>(treePrefabPath);
+            if (treePrefab != null)
+            {
+                GameObject instance = Object.Instantiate(treePrefab, _visualRoot, false);
+                instance.name = treePrefab.name;
+                var tvp = instance.GetComponent<TreeVisualPrefab>();
+                if (tvp != null)
+                {
+                    tvp.StripChildColliders();
+                    int vHash = Mathf.Abs(seed * 31 + Mathf.RoundToInt(transform.position.x * 13f) + Mathf.RoundToInt(transform.position.z * 7f));
+                    tvp.ApplyVariant(tvp.VariantCount > 0 ? vHash % tvp.VariantCount : 0);
+                    tvp.PruneInactiveVariants();
+                    ProceduralMeshCombiner.CombineStaticHierarchy(_visualRoot);
+                    _primaryRenderer = _visualRoot.GetComponentInChildren<Renderer>();
+                    return;
+                }
+                Object.DestroyImmediate(instance);
+            }
+
             // Subtle irregular soil / forest litter base (never a stark circular disc)
             Material litterMat = Palette.GetLit("TreeLitter", Palette.HighlandGrass, 0.10f, 0f, "grass");
             Mesh litterMesh = ToyTerrainMeshFactory.CreateOrganicPatchMesh(varSeed, 0.92f, 0.84f, 0.014f, -0.02f, 14);
@@ -144,6 +168,11 @@ namespace SunnySettlers.World
                 if (_stoneVisualPrefab != null)
                 {
                     _stoneVisualPrefab.StripChildColliders();
+                    if (_stoneVisualPrefab.VariantCount > 0)
+                    {
+                        int sHash = Mathf.Abs(Mathf.RoundToInt(transform.position.x * 23f + transform.position.z * 37f) + stoneAmount * 11);
+                        _stoneVisualPrefab.ApplyVariant(sHash % _stoneVisualPrefab.VariantCount);
+                    }
                     _rockChunks = _stoneVisualPrefab.rockChunks;
                     _stoneVisualPrefab.ApplyRemainingState(RemainingAmount, _maxAmount, false);
                     enabled = false;

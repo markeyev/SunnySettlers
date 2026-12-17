@@ -230,6 +230,7 @@ namespace SunnySettlers.Editor
 
             // Re-scan all renderers so any newly added banner/shield parts are tracked
             visualPrefab.factionTintSlots = ScanFactionTintSlots(instanceRoot);
+            visualPrefab.variantRoots = visualPrefab.DiscoverVariantRoots();
             SetCleanCompleteStage(visualPrefab);
             EditorUtility.SetDirty(visualPrefab);
         }
@@ -286,6 +287,11 @@ namespace SunnySettlers.Editor
             if (visualPrefab.stage2Framing != null) visualPrefab.stage2Framing.SetActive(false);
             if (visualPrefab.stage3Complete != null) visualPrefab.stage3Complete.SetActive(true);
             if (visualPrefab.assaultFlagRoot != null) visualPrefab.assaultFlagRoot.SetActive(false);
+
+            if (visualPrefab.VariantCount > 0)
+            {
+                visualPrefab.ApplyVariant(0);
+            }
 
             if (visualPrefab.chimneySmoke != null)
             {

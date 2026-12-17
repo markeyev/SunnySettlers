@@ -74,6 +74,12 @@ namespace SunnySettlers.World
         private readonly List<Transform> _sailboats = new List<Transform>();
         private readonly List<Vector3> _sailboatBasePos = new List<Vector3>();
         private readonly List<float> _sailboatPhases = new List<float>();
+        private readonly List<Transform> _buoys = new List<Transform>();
+        private readonly List<Vector3> _buoyBasePos = new List<Vector3>();
+        private readonly List<float> _buoyPhases = new List<float>();
+        private readonly List<Transform> _seagulls = new List<Transform>();
+        private readonly List<Vector3> _seagullCenters = new List<Vector3>();
+        private readonly List<float> _seagullPhases = new List<float>();
         private readonly List<Vector3> _roadSamples = new List<Vector3>();
         private readonly List<Vector3> _riverSamples = new List<Vector3>();
         private readonly List<Vector2Int> _rockyNeutralZones = new List<Vector2Int>();
@@ -326,6 +332,12 @@ namespace SunnySettlers.World
             _sailboats.Clear();
             _sailboatBasePos.Clear();
             _sailboatPhases.Clear();
+            _buoys.Clear();
+            _buoyBasePos.Clear();
+            _buoyPhases.Clear();
+            _seagulls.Clear();
+            _seagullCenters.Clear();
+            _seagullPhases.Clear();
             _roadSamples.Clear();
             _riverSamples.Clear();
             _rockyNeutralZones.Clear();
@@ -503,6 +515,29 @@ namespace SunnySettlers.World
                 Vector3 orbitOffset = new Vector3(Mathf.Sin(p * 0.22f) * 4.5f, Mathf.Sin(p * 2.1f) * 0.08f, Mathf.Cos(p * 0.18f) * 4.5f);
                 boat.position = basePos + orbitOffset;
                 boat.rotation = Quaternion.Euler(Mathf.Sin(p * 1.8f) * 3.5f, _sailboatPhases[i] * 50f + p * 8f, Mathf.Cos(p * 1.5f) * 2.5f);
+            }
+
+            for (int i = 0; i < _buoys.Count; i++)
+            {
+                Transform buoy = _buoys[i];
+                if (buoy == null) continue;
+                float p = _seaPhase * 1.8f + _buoyPhases[i];
+                buoy.position = _buoyBasePos[i] + new Vector3(0f, Mathf.Sin(p) * 0.06f, 0f);
+                buoy.rotation = Quaternion.Euler(Mathf.Sin(p * 0.9f) * 5f, _buoyPhases[i] * 30f, Mathf.Cos(p * 1.1f) * 5f);
+            }
+
+            for (int i = 0; i < _seagulls.Count; i++)
+            {
+                Transform gull = _seagulls[i];
+                if (gull == null) continue;
+                float speed = 0.24f + (i % 3) * 0.04f;
+                float a = _seaPhase * speed + _seagullPhases[i];
+                float rad = 11f + (i % 3) * 4.5f;
+                Vector3 c = _seagullCenters[i];
+                Vector3 offset = new Vector3(Mathf.Cos(a) * rad, Mathf.Sin(a * 2.2f) * 0.55f, Mathf.Sin(a) * rad);
+                gull.position = c + offset;
+                float yaw = -a * Mathf.Rad2Deg;
+                gull.rotation = Quaternion.Euler(0f, yaw, Mathf.Sin(a * 2.2f) * 10f);
             }
         }
 
@@ -1264,6 +1299,32 @@ namespace SunnySettlers.World
 
                 Mesh boulderMesh = ToyTerrainMeshFactory.CreateFacetedRockMesh(520 + i, 1.55f, 1.25f, 1.35f, 0.24f, 0.32f);
                 ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"CoastBoulder_{i}", boulderMesh, covePos + new Vector3(2.4f, 0.10f, 1.1f), Quaternion.Euler(0f, i * 37f, 0f), i % 2 == 0 ? rockLight : rockDark);
+
+                if (i == 0 || i == 3)
+                {
+                    // Beached wooden skiff + mooring bollards & coiled rope on sandy cove edge
+                    Vector3 skiffPos = covePos + new Vector3(-2.1f, 0.26f, -1.2f);
+                    float yaw = -ang * Mathf.Rad2Deg + 35f;
+                    MedievalBuildingMeshFactory.CreateMeshObject(coastalStatic, $"BeachedSkiff_{i}",
+                        MedievalBuildingMeshFactory.CreateWoodenSkiffMesh(1.9f, 0.78f, 0.38f),
+                        skiffPos, Quaternion.Euler(-4f, yaw, 8f), trunkMat);
+                    ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, $"CoveBollard_{i}", skiffPos + new Vector3(1.1f, 0.22f, 0.6f), new Vector3(0.18f, 0.32f, 0.18f), Vector3.zero, trunkMat);
+                    ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, $"CoveOar_{i}", skiffPos + new Vector3(0.3f, 0.36f, -0.4f), new Vector3(0.05f, 0.65f, 0.05f), new Vector3(78f, yaw + 15f, 0f), Palette.GetLit("CoastOar", Palette.OakPlankWarm, 0.24f, 0f, "wood"));
+                }
+                else if (i == 2)
+                {
+                    // Weathered driftwood shipwreck ribs & broken mast stub half-buried in cove sand
+                    Vector3 wreckPos = covePos + new Vector3(-1.4f, 0.12f, 1.5f);
+                    Material wreckMat = Palette.GetLit("ShipwreckWood", Palette.OakWeathered, 0.18f, 0f, "wood");
+                    for (int rb = 0; rb < 4; rb++)
+                    {
+                        ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cube, $"WreckRib_{rb}",
+                            wreckPos + new Vector3(rb * 0.45f, 0.26f, (rb % 2) * 0.18f),
+                            new Vector3(0.11f, 0.85f, 0.12f), new Vector3(18f, 25f, -34f + rb * 8f), wreckMat);
+                    }
+                    ToyBuildingFactory.AddPart(coastalStatic, PrimitiveType.Cylinder, "BrokenMastStub",
+                        wreckPos + new Vector3(0.8f, 0.42f, 0.1f), new Vector3(0.16f, 0.56f, 0.16f), new Vector3(22f, 0f, 18f), trunkMat);
+                }
             }
 
             // 1. Southwest Lighthouse Islet (outside beach shoal)
@@ -1308,6 +1369,8 @@ namespace SunnySettlers.World
             Mesh lhFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(7.6f, 9.8f, 0f, 32);
             ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, "LighthouseSurfFoam", lhFoam, new Vector3(lhPos.x, -0.96f, lhPos.z), Quaternion.identity, foamMat), ShadowCastingMode.Off, false);
 
+            GameObject isletPinePrefab = Resources.Load<GameObject>("Prefabs/World/Tree_Pine");
+
             for (int i = 0; i < islets.Length; i++)
             {
                 Vector3 ip = islets[i];
@@ -1320,47 +1383,121 @@ namespace SunnySettlers.World
                 Mesh isoFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(6.2f, 8.4f, 0f, 28);
                 ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletSurfFoam_{i}", isoFoam, new Vector3(ip.x, -0.96f, ip.z), Quaternion.Euler(0f, i * 42f, 0f), foamMat), ShadowCastingMode.Off, false);
 
-                // Sculpted coastal pine duo per islet
                 Vector3 pBase = ip + new Vector3(-1.3f, 0.65f, 0.9f);
-                Mesh trA = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(590 + i, 0.20f, 0.05f, 2.75f, 8, 5, 0.10f, 1.55f);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineTrunkA_{i}", trA, pBase, Quaternion.identity, isletBark);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(591 + i, 1.32f, 1.0f, 9, 0.24f), pBase + Vector3.up * 0.95f, Quaternion.Euler(0f, i * 45f, 0f), pineDeep);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(592 + i, 1.02f, 0.90f, 8, 0.20f), pBase + Vector3.up * 1.62f, Quaternion.Euler(0f, i * 85f, 0f), pineMid);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA2_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(593 + i, 0.64f, 0.88f, 7, 0.14f), pBase + Vector3.up * 2.24f, Quaternion.Euler(0f, i * 25f, 0f), pineMid);
-
                 Vector3 pBase2 = ip + new Vector3(0.4f, 0.60f, 1.9f);
-                Mesh trB = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(595 + i, 0.15f, 0.04f, 2.0f, 7, 4, 0.08f, 1.45f);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineTrunkB_{i}", trB, pBase2, Quaternion.identity, isletBark);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughB0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(596 + i, 0.96f, 0.80f, 8, 0.20f), pBase2 + Vector3.up * 0.72f, Quaternion.Euler(0f, i * 60f, 0f), pineDeep);
-                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughB1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(597 + i, 0.60f, 0.78f, 7, 0.15f), pBase2 + Vector3.up * 1.28f, Quaternion.Euler(0f, i * 15f, 0f), pineMid);
+                if (isletPinePrefab != null)
+                {
+                    SpawnIsletPinePrefab(isletPinePrefab, coastalStatic, pBase, 1.05f, i * 65f, i % 4);
+                    SpawnIsletPinePrefab(isletPinePrefab, coastalStatic, pBase2, 0.78f, i * 95f + 40f, (i + 2) % 4);
+                }
+                else
+                {
+                    Mesh trA = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(590 + i, 0.20f, 0.05f, 2.75f, 8, 5, 0.10f, 1.55f);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineTrunkA_{i}", trA, pBase, Quaternion.identity, isletBark);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(591 + i, 1.32f, 1.0f, 9, 0.24f), pBase + Vector3.up * 0.95f, Quaternion.Euler(0f, i * 45f, 0f), pineDeep);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(592 + i, 1.02f, 0.90f, 8, 0.20f), pBase + Vector3.up * 1.62f, Quaternion.Euler(0f, i * 85f, 0f), pineMid);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughA2_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(593 + i, 0.64f, 0.88f, 7, 0.14f), pBase + Vector3.up * 2.24f, Quaternion.Euler(0f, i * 25f, 0f), pineMid);
+
+                    Mesh trB = ToyTerrainMeshFactory.CreateTaperedTrunkMesh(595 + i, 0.15f, 0.04f, 2.0f, 7, 4, 0.08f, 1.45f);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineTrunkB_{i}", trB, pBase2, Quaternion.identity, isletBark);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughB0_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(596 + i, 0.96f, 0.80f, 8, 0.20f), pBase2 + Vector3.up * 0.72f, Quaternion.Euler(0f, i * 60f, 0f), pineDeep);
+                    ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletPineBoughB1_{i}", ToyTerrainMeshFactory.CreatePineBoughTierMesh(597 + i, 0.60f, 0.78f, 7, 0.15f), pBase2 + Vector3.up * 1.28f, Quaternion.Euler(0f, i * 15f, 0f), pineMid);
+                }
 
                 Mesh iBoulder = ToyTerrainMeshFactory.CreateFacetedRockMesh(580 + i, 1.45f, 1.35f, 1.25f, 0.24f, 0.33f);
                 ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"IsletBoulder_{i}", iBoulder, ip + new Vector3(2.4f, 0.55f, -1.5f), Quaternion.Euler(0f, 30f * i, 0f), rockLight);
             }
 
+            // Dramatic offshore coastal sea-stacks with white surf foam rings
+            for (int st = 0; st < 3; st++)
+            {
+                float stackAng = lhAng + 0.52f + st * 2.05f;
+                float stackRad = Topology.SampleShoalRadius(stackAng) + 11.5f;
+                Vector3 stPos = new Vector3(Mathf.Cos(stackAng) * stackRad, -1.10f, Mathf.Sin(stackAng) * stackRad);
+                Mesh stMain = ToyTerrainMeshFactory.CreateFacetedRockMesh(610 + st, 2.3f, 2.8f, 2.1f, 0.26f, 0.34f);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"SeaStack_{st}", stMain, stPos + Vector3.up * 0.4f, Quaternion.Euler(0f, st * 55f, 0f), rockDark);
+                Mesh stSide = ToyTerrainMeshFactory.CreateFacetedRockMesh(620 + st, 1.4f, 1.6f, 1.3f, 0.26f, 0.34f);
+                ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"SeaStackSpur_{st}", stSide, stPos + new Vector3(1.6f, 0.2f, -1.1f), Quaternion.Euler(0f, st * 80f, 0f), rockLight);
+                Mesh stFoam = ToyTerrainMeshFactory.CreateHollowRingMesh(2.6f, 3.8f, 0f, 22);
+                ProceduralMeshCombiner.SetShadowMode(ToyTerrainMeshFactory.CreateMeshObject(coastalStatic, $"SeaStackFoam_{st}", stFoam, new Vector3(stPos.x, -0.96f, stPos.z), Quaternion.identity, foamMat), ShadowCastingMode.Off, false);
+            }
+
             ProceduralMeshCombiner.CombineStaticHierarchy(coastalStatic);
 
-            // 3. Miniature animated toy sailboats cruising around the island
-            Vector3[] boatSpots = new Vector3[3];
-            float[] boatAngles = { lhAng + 0.72f, lhAng + Mathf.PI + 0.75f, lhAng + 2.35f };
-            for (int i = 0; i < 3; i++)
-            {
-                float rBoat = Topology.SampleShoalRadius(boatAngles[i]) + 14f;
-                boatSpots[i] = new Vector3(Mathf.Cos(boatAngles[i]) * rBoat, -0.92f, Mathf.Sin(boatAngles[i]) * rBoat);
-            }
+            // 3. Sculpted toy sailboats (5) cruising around the island + bobbing buoys + soaring seabirds
+            float[] boatAngles = { lhAng + 0.42f, lhAng + 1.45f, lhAng + Mathf.PI + 0.65f, lhAng - 0.85f, lhAng + 2.55f };
             Material hullMat = Palette.GetLit("SailHull", Palette.RoofCedar, 0.3f, 0f, "wood");
-            Material sailMat = Palette.GetLit("SailWhite", Palette.SailWhite, 0.25f, 0f, "cloth");
-            for (int i = 0; i < boatSpots.Length; i++)
+            Material sailWhite = Palette.GetLit("SailWhite", Palette.SailWhite, 0.25f, 0f, "cloth");
+            Material sailCrimson = Palette.GetLit("SailCrimson", Palette.TeamRedLight, 0.25f, 0f, "cloth");
+            Material sailAmber = Palette.GetLit("SailAmber", Palette.AutumnGoldLeaf, 0.25f, 0f, "cloth");
+            Material brassMat = Palette.GetLit("SeaBrass", Palette.BronzeAged, 0.55f, 0.6f);
+            Mesh skiffHullMesh = MedievalBuildingMeshFactory.CreateWoodenSkiffMesh(3.4f, 1.35f, 0.65f);
+
+            for (int i = 0; i < boatAngles.Length; i++)
             {
+                float rBoat = Topology.SampleShoalRadius(boatAngles[i]) + 13.5f + (i % 2) * 3.0f;
+                Vector3 boatPos = new Vector3(Mathf.Cos(boatAngles[i]) * rBoat, -0.95f, Mathf.Sin(boatAngles[i]) * rBoat);
                 var boat = new GameObject($"ToySailboat_{i}").transform;
                 boat.SetParent(parent, false);
-                boat.position = boatSpots[i];
-                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cube, "Hull", new Vector3(0f, 0.22f, 0f), new Vector3(1.5f, 0.55f, 3.6f), Vector3.zero, hullMat);
-                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cylinder, "Mast", new Vector3(0f, 1.65f, 0f), new Vector3(0.14f, 1.35f, 0.14f), Vector3.zero, trunkMat);
-                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cube, "MainSail", new Vector3(0f, 1.85f, 0.28f), new Vector3(0.10f, 1.85f, 1.55f), new Vector3(0f, 12f, 0f), sailMat);
+                boat.position = boatPos;
+                Material sailColor = i % 3 == 0 ? sailWhite : (i % 3 == 1 ? sailCrimson : sailAmber);
+                ToyTerrainMeshFactory.CreateMeshObject(boat, "Hull", skiffHullMesh, new Vector3(0f, 0.16f, 0f), Quaternion.Euler(0f, 90f, 0f), hullMat);
+                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cylinder, "Mast", new Vector3(0f, 1.55f, 0f), new Vector3(0.14f, 1.35f, 0.14f), Vector3.zero, trunkMat);
+                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cube, "MainSail", new Vector3(0f, 1.75f, 0.12f), new Vector3(0.10f, 1.75f, 1.45f), new Vector3(0f, 14f, 0f), sailColor);
+                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cube, "ForeJib", new Vector3(0f, 1.38f, 1.08f), new Vector3(0.08f, 1.15f, 0.78f), new Vector3(14f, 10f, 0f), sailWhite);
+                ToyBuildingFactory.AddPart(boat, PrimitiveType.Cube, "MastPennant", new Vector3(0f, 2.84f, -0.24f), new Vector3(0.06f, 0.14f, 0.48f), Vector3.zero, sailColor);
                 _sailboats.Add(boat);
-                _sailboatBasePos.Add(boatSpots[i]);
-                _sailboatPhases.Add(i * 2.1f);
+                _sailboatBasePos.Add(boatPos);
+                _sailboatPhases.Add(i * 1.65f);
+            }
+
+            // 4 Bobbing striped harbor channel buoys along ocean approaches
+            for (int b = 0; b < 4; b++)
+            {
+                float bAng = lhAng + b * (Mathf.PI * 0.5f) + 0.25f;
+                float rBuoy = Topology.SampleShoalRadius(bAng) + 7.2f;
+                Vector3 bPos = new Vector3(Mathf.Cos(bAng) * rBuoy, -0.96f, Mathf.Sin(bAng) * rBuoy);
+                var buoy = new GameObject($"ChannelBuoy_{b}").transform;
+                buoy.SetParent(parent, false);
+                buoy.position = bPos;
+                ToyBuildingFactory.AddPart(buoy, PrimitiveType.Cylinder, "Float", new Vector3(0f, 0.12f, 0f), new Vector3(0.85f, 0.18f, 0.85f), Vector3.zero, hullMat);
+                ToyBuildingFactory.AddPart(buoy, PrimitiveType.Cylinder, "StripeRed", new Vector3(0f, 0.52f, 0f), new Vector3(0.40f, 0.35f, 0.40f), Vector3.zero, sailCrimson);
+                ToyBuildingFactory.AddPart(buoy, PrimitiveType.Cube, "TopBeacon", new Vector3(0f, 0.94f, 0f), Vector3.one * 0.24f, Vector3.zero, brassMat);
+                _buoys.Add(buoy);
+                _buoyBasePos.Add(bPos);
+                _buoyPhases.Add(b * 1.57f);
+            }
+
+            // 7 Soaring coastal seabirds circling above beaches and islets
+            for (int g = 0; g < 7; g++)
+            {
+                float gAng = (g / 7f) * Mathf.PI * 2f;
+                float rGull = Topology.SampleBeachRadius(gAng) + 4.5f;
+                Vector3 center = new Vector3(Mathf.Cos(gAng) * rGull, 10.2f + (g % 3) * 1.4f, Mathf.Sin(gAng) * rGull);
+                var gull = new GameObject($"CoastalGull_{g}").transform;
+                gull.SetParent(parent, false);
+                gull.position = center;
+                ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(gull, PrimitiveType.Cube, "Body", Vector3.zero, new Vector3(0.14f, 0.10f, 0.46f), Vector3.zero, sailWhite), ShadowCastingMode.Off, false);
+                ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(gull, PrimitiveType.Cube, "WingL", new Vector3(-0.34f, 0.08f, 0f), new Vector3(0.68f, 0.04f, 0.20f), new Vector3(0f, 10f, 18f), sailWhite), ShadowCastingMode.Off, false);
+                ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(gull, PrimitiveType.Cube, "WingR", new Vector3(0.34f, 0.08f, 0f), new Vector3(0.68f, 0.04f, 0.20f), new Vector3(0f, -10f, -18f), sailWhite), ShadowCastingMode.Off, false);
+                _seagulls.Add(gull);
+                _seagullCenters.Add(center);
+                _seagullPhases.Add(g * 0.90f);
+            }
+        }
+
+        private static void SpawnIsletPinePrefab(GameObject prefab, Transform parent, Vector3 pos, float scale, float yawDeg, int variant)
+        {
+            GameObject inst = Object.Instantiate(prefab, parent, false);
+            inst.transform.localPosition = pos;
+            inst.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+            inst.transform.localScale = Vector3.one * scale;
+            var tvp = inst.GetComponent<TreeVisualPrefab>();
+            if (tvp != null)
+            {
+                tvp.StripChildColliders();
+                tvp.ApplyVariant(variant);
+                tvp.PruneInactiveVariants();
             }
         }
 
@@ -1586,9 +1723,19 @@ namespace SunnySettlers.World
                 bridgeInst.name = $"WoodenBridge_{b}";
                 bridgeInst.transform.position = center + Vector3.up * 0.14f;
                 bridgeInst.transform.rotation = Quaternion.Euler(0f, crossYaw, 0f);
-                foreach (Collider col in bridgeInst.GetComponentsInChildren<Collider>(true))
+                var bridgeVp = bridgeInst.GetComponent<WorldPropVariantPrefab>();
+                if (bridgeVp != null)
                 {
-                    if (col != null) Object.DestroyImmediate(col);
+                    bridgeVp.StripChildColliders();
+                    bridgeVp.ApplyVariant(b);
+                    bridgeVp.PruneInactiveVariants();
+                }
+                else
+                {
+                    foreach (Collider col in bridgeInst.GetComponentsInChildren<Collider>(true))
+                    {
+                        if (col != null) Object.DestroyImmediate(col);
+                    }
                 }
                 return;
             }
@@ -2718,8 +2865,13 @@ namespace SunnySettlers.World
             Material bushDeepMat = Palette.GetLit("BerryBushDeep", Palette.OakDeep, 0.20f, 0f, "foliage");
             Material capMat = Palette.GetLit("MushCap", Palette.MushroomRed, 0.3f, 0f);
             Material stalkMat = Palette.GetLit("MushStalk", Palette.PlasterCream, 0.2f, 0f);
-            Material hayMat = Palette.GetLit("HayBale", Palette.StrawGold, 0.16f, 0f, "wood");
             Material logMat = Palette.GetLit("FallenLog", Palette.BarkBrown, 0.20f, 0f, "bark");
+            Material mossMat = Palette.GetLit("DecorMoss", Palette.GrassTuftLush, 0.18f, 0f);
+            Material fungiMat = Palette.GetLit("DecorFungi", Palette.SandstoneWarm, 0.18f, 0f);
+            Material rockMat = Palette.GetLit("DecorRock", Palette.GraniteMid, 0.20f, 0f, "rock");
+            Material pinkMat = Palette.GetLit("DecorPink", Palette.FlowerPink, 0.26f, 0f);
+            Material yellowMat = Palette.GetLit("DecorYellow", Palette.FlowerYellow, 0.26f, 0f);
+            Material lavMat = Palette.GetLit("DecorLavender", Palette.FlowerLavender, 0.26f, 0f);
 
             int decorCount = 0;
             int decorAttempts = 0;
@@ -2730,30 +2882,53 @@ namespace SunnySettlers.World
                 if (!IsInsidePlayableIsland(p, 2.0f) || !IsSpotClearForNode(p, 2.4f) || IsNearRoad(p, 2.2f)) continue;
                 p.y = SampleHeight(p.x, p.z);
 
+                var item = new GameObject($"ForestDecor_{decorCount}").transform;
+                item.SetParent(decorStatic, false);
+                item.position = p;
+                item.rotation = Quaternion.Euler(0f, decorCount * 47f, 0f);
+
                 int kind = decorCount % 4;
                 if (kind == 0)
                 {
-                    var shrub = new GameObject("BerryShrub").transform;
-                    shrub.SetParent(decorStatic, false);
-                    shrub.position = p;
-                    shrub.rotation = Quaternion.Euler(0f, decorCount * 47f, 0f);
-                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubA", ToyTerrainMeshFactory.CreateCanopyClusterMesh(900 + (decorCount % 6), 0.48f, 0.38f, 0.46f, 0.26f), Vector3.up * 0.24f, Quaternion.identity, bushMat);
-                    ToyTerrainMeshFactory.CreateMeshObject(shrub, "ShrubB", ToyTerrainMeshFactory.CreateCanopyClusterMesh(950 + (decorCount % 6), 0.34f, 0.28f, 0.34f, 0.26f), new Vector3(0.28f, 0.18f, 0.18f), Quaternion.Euler(0f, 60f, 0f), bushDeepMat);
-                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Cube, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.08f, new Vector3(35f, 45f, 0f), capMat), ShadowCastingMode.Off, false);
-                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(shrub, PrimitiveType.Cube, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.075f, new Vector3(35f, 45f, 0f), capMat), ShadowCastingMode.Off, false);
+                    // Layered berry bush + fern frond
+                    ToyTerrainMeshFactory.CreateMeshObject(item, "ShrubA", ToyTerrainMeshFactory.CreateCanopyClusterMesh(900 + (decorCount % 6), 0.48f, 0.38f, 0.46f, 0.26f), Vector3.up * 0.24f, Quaternion.identity, bushMat);
+                    ToyTerrainMeshFactory.CreateMeshObject(item, "ShrubB", ToyTerrainMeshFactory.CreateCanopyClusterMesh(950 + (decorCount % 6), 0.34f, 0.28f, 0.34f, 0.26f), new Vector3(0.28f, 0.18f, 0.18f), Quaternion.Euler(0f, 60f, 0f), bushDeepMat);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, "Berry0", new Vector3(0.18f, 0.44f, -0.24f), Vector3.one * 0.08f, new Vector3(35f, 45f, 0f), capMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, "Berry1", new Vector3(-0.22f, 0.36f, 0.20f), Vector3.one * 0.075f, new Vector3(35f, 45f, 0f), capMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, "FernFrond", new Vector3(-0.34f, 0.10f, -0.18f), new Vector3(0.10f, 0.03f, 0.36f), new Vector3(-22f, -35f, 0f), bushMat), ShadowCastingMode.Off, false);
                 }
                 else if (kind == 1)
                 {
-                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Cylinder, "MushroomStalk", p + Vector3.up * 0.14f, new Vector3(0.14f, 0.15f, 0.14f), Vector3.zero, stalkMat), ShadowCastingMode.Off, false);
-                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Sphere, "MushroomCap", p + Vector3.up * 0.30f, new Vector3(0.36f, 0.22f, 0.36f), Vector3.zero, capMat), ShadowCastingMode.Off, false);
+                    // Fairy toadstool ring of 3 staggered mushrooms + mossy pebble
+                    for (int m = 0; m < 3; m++)
+                    {
+                        float a = m * 2.1f;
+                        float sc = m == 0 ? 1.0f : (m == 1 ? 0.72f : 0.56f);
+                        Vector3 mp = new Vector3(Mathf.Cos(a) * 0.22f, 0f, Mathf.Sin(a) * 0.22f);
+                        ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cylinder, $"Stem_{m}", mp + Vector3.up * (0.12f * sc), new Vector3(0.11f * sc, 0.12f * sc, 0.11f * sc), Vector3.zero, stalkMat), ShadowCastingMode.Off, false);
+                        ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, $"Cap_{m}", mp + Vector3.up * (0.26f * sc), new Vector3(0.32f * sc, 0.14f * sc, 0.32f * sc), new Vector3(0f, m * 35f, 0f), capMat), ShadowCastingMode.Off, false);
+                    }
+                    ToyTerrainMeshFactory.CreateMeshObject(item, "Pebble", ToyTerrainMeshFactory.CreateFacetedRockMesh(920 + (decorCount % 5), 0.18f, 0.12f, 0.16f, 0.24f, 0.30f), Vector3.zero, Quaternion.identity, rockMat);
                 }
                 else if (kind == 2)
                 {
-                    ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Cylinder, "HayBale", p + Vector3.up * 0.28f, new Vector3(0.62f, 0.44f, 0.62f), new Vector3(90f, decorCount * 35f, 0f), hayMat);
+                    // Mossy fallen hollow log + shelf bracket fungi
+                    ToyBuildingFactory.AddPart(item, PrimitiveType.Cylinder, "MossLog", Vector3.up * 0.16f, new Vector3(0.26f, 0.72f, 0.26f), new Vector3(90f, 0f, 0f), logMat);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, "LogMoss", new Vector3(0f, 0.28f, 0.08f), new Vector3(0.20f, 0.06f, 0.52f), Vector3.zero, mossMat), ShadowCastingMode.Off, false);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cylinder, "LogFungi", new Vector3(0.13f, 0.18f, -0.22f), new Vector3(0.18f, 0.02f, 0.16f), Vector3.zero, fungiMat), ShadowCastingMode.Off, false);
                 }
                 else
                 {
-                    ToyBuildingFactory.AddPart(decorStatic, PrimitiveType.Cylinder, "MossLog", p + Vector3.up * 0.18f, new Vector3(0.28f, 0.75f, 0.28f), new Vector3(90f, decorCount * 42f, 0f), logMat);
+                    // Wildflower & fern rockery
+                    ToyTerrainMeshFactory.CreateMeshObject(item, "FieldRock", ToyTerrainMeshFactory.CreateFacetedRockMesh(940 + (decorCount % 6), 0.34f, 0.24f, 0.30f, 0.25f, 0.32f), Vector3.zero, Quaternion.identity, rockMat);
+                    ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, "RockMoss", new Vector3(0.06f, 0.18f, 0f), new Vector3(0.24f, 0.07f, 0.22f), Vector3.zero, mossMat), ShadowCastingMode.Off, false);
+                    Material flMat = decorCount % 3 == 0 ? pinkMat : (decorCount % 3 == 1 ? yellowMat : lavMat);
+                    for (int f = 0; f < 3; f++)
+                    {
+                        float a = f * 2.1f;
+                        ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, $"Frond_{f}", new Vector3(Mathf.Cos(a) * 0.26f, 0.08f, Mathf.Sin(a) * 0.26f), new Vector3(0.09f, 0.025f, 0.32f), new Vector3(-25f, f * 120f, 0f), bushMat), ShadowCastingMode.Off, false);
+                        ProceduralMeshCombiner.SetShadowMode(ToyBuildingFactory.AddPart(item, PrimitiveType.Cube, $"Flower_{f}", new Vector3(Mathf.Cos(a + 0.5f) * 0.28f, 0.10f, Mathf.Sin(a + 0.5f) * 0.28f), Vector3.one * 0.09f, new Vector3(0f, f * 45f, 0f), flMat), ShadowCastingMode.Off, false);
+                    }
                 }
                 decorCount++;
             }

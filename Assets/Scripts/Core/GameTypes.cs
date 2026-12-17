@@ -66,6 +66,12 @@ namespace SunnySettlers.Core
         Militia = 8
     }
 
+    public enum UnitGender
+    {
+        Male = 0,
+        Female = 1
+    }
+
     public enum GathererRole
     {
         Woodcutter = 0,

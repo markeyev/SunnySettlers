@@ -219,6 +219,23 @@ namespace SunnySettlers.Tests.EditMode
                             AssertRoofMatchesFaction(uncombined.Root.GetComponent<BuildingVisualPrefab>(), testFaction);
                         }
                     }
+
+                    if (vp.VariantCount > 0)
+                    {
+                        for (int v = 0; v < vp.VariantCount; v++)
+                        {
+                            BuildingVisualRefs vRefs = ToyBuildingFactory.Build(vp.buildingType, Faction.Blue, holder.transform, true, false, v);
+                            Assert.AreEqual(v, vRefs.VariantIndex, $"Expected VariantIndex={v} on {vp.buildingType}");
+                            BuildingVisualPrefab instVp = vRefs.Root.GetComponent<BuildingVisualPrefab>();
+                            Assert.IsNotNull(instVp, $"Missing BuildingVisualPrefab on variant {v} of {vp.buildingType}");
+                            Assert.AreEqual(vp.VariantCount, instVp.VariantCount, $"VariantCount mismatch on {vp.buildingType}");
+                            for (int k = 0; k < instVp.VariantCount; k++)
+                            {
+                                Assert.IsNotNull(instVp.variantRoots[k], $"Null variantRoots[{k}] on {vp.buildingType}");
+                                Assert.AreEqual(k == v, instVp.variantRoots[k].activeSelf, $"Variant {k} activeSelf mismatch when Variant {v} selected on {vp.buildingType}");
+                            }
+                        }
+                    }
                 }
                 finally
                 {
@@ -314,6 +331,87 @@ namespace SunnySettlers.Tests.EditMode
                             }
                         }
                     }
+
+                    if (vp.LookVariantCount > 0 || vp.HasGenderParts)
+                    {
+                        int checkCount = Mathf.Max(1, vp.LookVariantCount);
+                        UnitGender[] genders = { UnitGender.Male, UnitGender.Female };
+                        for (int g = 0; g < genders.Length; g++)
+                        {
+                            UnitGender gender = genders[g];
+                            for (int l = 0; l < checkCount; l++)
+                            {
+                                ToyUnitRig appRig = ToyUnitFactory.Build(vp.unitType, Faction.Blue, holder.transform, true, false, gender, l);
+                                Assert.IsNotNull(appRig, $"Appearance build returned null for {vp.unitType} ({gender}, {l})");
+                                Assert.AreEqual(gender, appRig.Gender, $"Gender mismatch on {vp.unitType}");
+                                int expectedLook = vp.LookVariantCount > 0 ? l : -1;
+                                Assert.AreEqual(expectedLook, appRig.LookVariantIndex, $"LookVariantIndex mismatch on {vp.unitType}");
+
+                                UnitVisualPrefab instVp = appRig.Root.GetComponent<UnitVisualPrefab>();
+                                Assert.IsNotNull(instVp, $"Missing UnitVisualPrefab on {vp.unitType} ({gender}, {l})");
+                                Assert.AreEqual(0, appRig.Root.GetComponentsInChildren<Collider>(true).Length, $"Zero child colliders on {vp.unitType} ({gender}, {l})");
+
+                                if (instVp.maleOnlyParts != null)
+                                {
+                                    for (int mp = 0; mp < instVp.maleOnlyParts.Length; mp++)
+                                    {
+                                        if (instVp.maleOnlyParts[mp] != null)
+                                        {
+                                            Assert.AreEqual(gender == UnitGender.Male, instVp.maleOnlyParts[mp].activeSelf,
+                                                $"Male part {instVp.maleOnlyParts[mp].name} state mismatch on {vp.unitType} ({gender})");
+                                        }
+                                    }
+                                }
+
+                                if (instVp.femaleOnlyParts != null)
+                                {
+                                    for (int fp = 0; fp < instVp.femaleOnlyParts.Length; fp++)
+                                    {
+                                        if (instVp.femaleOnlyParts[fp] != null)
+                                        {
+                                            Assert.AreEqual(gender == UnitGender.Female, instVp.femaleOnlyParts[fp].activeSelf,
+                                                $"Female part {instVp.femaleOnlyParts[fp].name} state mismatch on {vp.unitType} ({gender})");
+                                        }
+                                    }
+                                }
+
+                                if (instVp.lookVariants != null)
+                                {
+                                    for (int k = 0; k < instVp.lookVariants.Length; k++)
+                                    {
+                                        GameObject[] parts = instVp.lookVariants[k].activeParts;
+                                        if (parts == null) continue;
+                                        for (int pIdx = 0; pIdx < parts.Length; pIdx++)
+                                        {
+                                            if (parts[pIdx] != null)
+                                            {
+                                                Assert.AreEqual(k == l, parts[pIdx].activeSelf,
+                                                    $"Look part {parts[pIdx].name} active mismatch for Look {l} on {vp.unitType}");
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Renderer[] appRenderers = appRig.Root.GetComponentsInChildren<Renderer>(true);
+                                for (int r = 0; r < appRenderers.Length; r++)
+                                {
+                                    Material[] mats = appRenderers[r].sharedMaterials;
+                                    for (int m = 0; m < mats.Length; m++)
+                                    {
+                                        Assert.IsNotNull(mats[m], $"Null material on {vp.unitType} ({gender}, {l}) {appRenderers[r].name}");
+                                        Assert.AreNotEqual("Hidden/InternalErrorShader", mats[m].shader.name, $"Error shader on {vp.unitType} ({gender}, {l}) {appRenderers[r].name}");
+                                    }
+                                }
+
+                                MeshFilter[] appFilters = appRig.Root.GetComponentsInChildren<MeshFilter>(true);
+                                for (int f = 0; f < appFilters.Length; f++)
+                                {
+                                    Assert.IsNotNull(appFilters[f].sharedMesh, $"Null mesh on {vp.unitType} ({gender}, {l}) {appFilters[f].name}");
+                                    Assert.Greater(appFilters[f].sharedMesh.vertexCount, 0, $"Empty mesh on {vp.unitType} ({gender}, {l}) {appFilters[f].name}");
+                                }
+                            }
+                        }
+                    }
                 }
                 finally
                 {
@@ -329,7 +427,11 @@ namespace SunnySettlers.Tests.EditMode
             {
                 "Prefabs/World/WoodenBridge",
                 "Prefabs/World/StoneDeposit_Large",
-                "Prefabs/World/StoneDeposit_Small"
+                "Prefabs/World/StoneDeposit_Small",
+                "Prefabs/World/Tree_Pine",
+                "Prefabs/World/Tree_Oak",
+                "Prefabs/World/Tree_AutumnOak",
+                "Prefabs/World/Tree_Birch"
             };
 
             for (int p = 0; p < worldPaths.Length; p++)
@@ -393,6 +495,54 @@ namespace SunnySettlers.Tests.EditMode
                         for (int c = 0; c < stoneVp.rockChunks.Length; c++)
                         {
                             Assert.IsFalse(stoneVp.rockChunks[c].gameObject.activeSelf, $"Depleted deposit chunk {c} must be inactive");
+                        }
+
+                        Assert.GreaterOrEqual(stoneVp.VariantCount, 3, $"Expected >= 3 variants on '{worldPaths[p]}'");
+                        stoneVp.ApplyRemainingState(8, 8);
+                        for (int sv = 0; sv < stoneVp.VariantCount; sv++)
+                        {
+                            int sResolved = stoneVp.ApplyVariant(sv);
+                            Assert.AreEqual(sv, sResolved, $"Stone ApplyVariant({sv}) mismatch on '{worldPaths[p]}'");
+                            for (int sk = 0; sk < stoneVp.VariantCount; sk++)
+                            {
+                                Assert.IsNotNull(stoneVp.variantOverlays[sk], $"Null stone variantOverlays[{sk}] on '{worldPaths[p]}'");
+                                Assert.AreEqual(sk == sv, stoneVp.variantOverlays[sk].activeSelf, $"Stone variant {sk} active mismatch when {sv} active on '{worldPaths[p]}'");
+                            }
+                        }
+                        stoneVp.ApplyRemainingState(0, 8);
+                        Assert.IsFalse(stoneVp.activeBaseGroup.activeSelf, "Depleted deposit must still hide activeBaseGroup after variant toggles");
+                    }
+
+                    var propVp = inst.GetComponent<WorldPropVariantPrefab>();
+                    if (propVp != null)
+                    {
+                        Assert.GreaterOrEqual(propVp.VariantCount, 3, $"Expected >= 3 variants on '{worldPaths[p]}'");
+                        for (int pv = 0; pv < propVp.VariantCount; pv++)
+                        {
+                            int pResolved = propVp.ApplyVariant(pv);
+                            Assert.AreEqual(pv, pResolved, $"Prop ApplyVariant({pv}) mismatch on '{worldPaths[p]}'");
+                            for (int pk = 0; pk < propVp.VariantCount; pk++)
+                            {
+                                Assert.IsNotNull(propVp.variantRoots[pk], $"Null prop variantRoots[{pk}] on '{worldPaths[p]}'");
+                                Assert.AreEqual(pk == pv, propVp.variantRoots[pk].activeSelf, $"Prop variant {pk} active mismatch when {pv} active on '{worldPaths[p]}'");
+                            }
+                        }
+                    }
+
+                    var treeVp = inst.GetComponent<TreeVisualPrefab>();
+                    if (treeVp != null)
+                    {
+                        Assert.GreaterOrEqual(treeVp.VariantCount, 4, $"Expected >= 4 variants on '{worldPaths[p]}'");
+                        for (int v = 0; v < treeVp.VariantCount; v++)
+                        {
+                            int resolved = treeVp.ApplyVariant(v);
+                            Assert.AreEqual(v, resolved, $"ApplyVariant({v}) mismatch on '{worldPaths[p]}'");
+                            Assert.AreEqual(v, treeVp.ActiveVariantIndex, $"ActiveVariantIndex mismatch on '{worldPaths[p]}'");
+                            for (int k = 0; k < treeVp.VariantCount; k++)
+                            {
+                                Assert.IsNotNull(treeVp.variantRoots[k], $"Null variantRoots[{k}] on '{worldPaths[p]}'");
+                                Assert.AreEqual(k == v, treeVp.variantRoots[k].activeSelf, $"Variant {k} active state mismatch when {v} active on '{worldPaths[p]}'");
+                            }
                         }
                     }
                 }

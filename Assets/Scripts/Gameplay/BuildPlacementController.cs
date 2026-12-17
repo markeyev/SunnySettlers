@@ -92,7 +92,11 @@ namespace SunnySettlers.Gameplay
             return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
-        public void SetPointerOverride(Vector2? screenPos) => _pointerOverride = screenPos;
+        public void SetPointerOverride(Vector2? screenPos)
+        {
+            _pointerOverride = screenPos;
+            _hoverCacheValid = false;
+        }
 
         public void Initialize(SettlementDirector director)
         {
@@ -123,7 +127,7 @@ namespace SunnySettlers.Gameplay
             }
 
             _previewRoot = new GameObject($"Preview_{type.Value}");
-            BuildingVisualRefs refs = ToyBuildingFactory.Build(type.Value, LocalFaction, _previewRoot.transform);
+            BuildingVisualRefs refs = ToyBuildingFactory.Build(type.Value, LocalFaction, _previewRoot.transform, true, true, 0);
             ToyBuildingFactory.SetVisibleStage(refs, BuildingState.Complete, 1f);
             foreach (ParticleSystem ps in _previewRoot.GetComponentsInChildren<ParticleSystem>(true))
             {

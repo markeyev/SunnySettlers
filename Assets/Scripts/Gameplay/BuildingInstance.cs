@@ -97,6 +97,8 @@ namespace SunnySettlers.Gameplay
         public bool HasPickupReady =>
             State == BuildingState.Complete && OutputAvailable > OutputReservedForPickup;
 
+        public int VariantIndex { get; private set; } = -1;
+
         public void Initialize(BuildingType type, Faction owner, BuildingState initialState, Vector3 pos)
         {
             Type = type;
@@ -123,6 +125,7 @@ namespace SunnySettlers.Gameplay
             col.center = new Vector3(0f, colH * 0.5f, 0f);
 
             _visuals = ToyBuildingFactory.Build(type, owner, transform);
+            VariantIndex = _visuals != null ? _visuals.VariantIndex : -1;
 
             if (initialState == BuildingState.Complete)
             {

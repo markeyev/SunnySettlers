@@ -22,9 +22,12 @@ namespace SunnySettlers.Editor
         private BuildingType _selectedType = BuildingType.Woodcutter;
         private BuildingState _previewStage = BuildingState.Complete;
         private Faction _previewFaction = Faction.Blue;
+        private int _previewVariant = 0;
 
         private UnitType _selectedUnit = UnitType.Pathfinder;
         private Faction _unitFaction = Faction.Blue;
+        private UnitGender _unitGender = UnitGender.Male;
+        private int _unitLook = 0;
         private string _unitPose = "Neutral";
         private ResourceType? _unitCargo;
         private GathererRole _gathererRole = GathererRole.Woodcutter;
@@ -127,6 +130,7 @@ namespace SunnySettlers.Editor
                             BuildingAssetWorkbench.LoadBuildingOnWorkbench(captured);
                             _previewStage = BuildingState.Complete;
                             _previewFaction = Faction.Blue;
+                            _previewVariant = 0;
                             _statusMessage = $"Loaded {captured} on workbench.";
                         });
                     }
@@ -146,6 +150,7 @@ namespace SunnySettlers.Editor
                         BuildingAssetWorkbench.LoadBuildingOnWorkbench(captured);
                         _previewStage = BuildingState.Complete;
                         _previewFaction = Faction.Blue;
+                        _previewVariant = 0;
                         _statusMessage = $"Loaded {captured}.";
                     });
                 }
@@ -167,6 +172,7 @@ namespace SunnySettlers.Editor
                             BuildingAssetWorkbench.LoadBuildingOnWorkbench(captured);
                             _previewStage = BuildingState.Complete;
                             _previewFaction = Faction.Blue;
+                            _previewVariant = 0;
                             _statusMessage = $"Baked {captured} prefab and loaded on workbench.";
                         }
                     });
@@ -254,6 +260,32 @@ namespace SunnySettlers.Editor
                     _statusMessage = "Previewing Red faction heraldry.";
                 }
             }
+
+            int variantCount = BuildingAssetWorkbench.GetActiveBuildingVariantCount();
+            if (variantCount > 0)
+            {
+                EditorGUILayout.Space(4f);
+                EditorGUILayout.LabelField($"Building Variants ({variantCount})", EditorStyles.boldLabel);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    for (int v = 0; v < variantCount; v++)
+                    {
+                        GUIStyle style = v == 0 ? EditorStyles.miniButtonLeft : EditorStyles.miniButtonMid;
+                        bool active = _previewVariant == v;
+                        if (GUILayout.Toggle(active, $"V{v}", style) && !active)
+                        {
+                            _previewVariant = BuildingAssetWorkbench.SetPreviewVariant(v);
+                            _statusMessage = $"Previewing variant V{_previewVariant}.";
+                        }
+                    }
+
+                    if (GUILayout.Button("Random", EditorStyles.miniButtonRight, GUILayout.Width(68f)))
+                    {
+                        _previewVariant = BuildingAssetWorkbench.SetPreviewVariant(-1);
+                        _statusMessage = $"Randomized variant -> V{_previewVariant}.";
+                    }
+                }
+            }
         }
 
         private void DrawUnitsTab()
@@ -284,6 +316,8 @@ namespace SunnySettlers.Editor
                             _selectedUnit = captured;
                             BuildingAssetWorkbench.LoadUnitOnWorkbench(captured);
                             _unitFaction = Faction.Blue;
+                            _unitGender = UnitGender.Male;
+                            _unitLook = 0;
                             _unitPose = "Neutral";
                             _unitCargo = null;
                             _statusMessage = $"Loaded unit {captured} on workbench.";
@@ -304,6 +338,8 @@ namespace SunnySettlers.Editor
                     {
                         BuildingAssetWorkbench.LoadUnitOnWorkbench(captured);
                         _unitFaction = Faction.Blue;
+                        _unitGender = UnitGender.Male;
+                        _unitLook = 0;
                         _unitPose = "Neutral";
                         _unitCargo = null;
                         _statusMessage = $"Loaded unit {captured}.";
@@ -326,6 +362,8 @@ namespace SunnySettlers.Editor
                             UnitAssetBaker.BakeUnitToPrefab(captured, overwrite: true);
                             BuildingAssetWorkbench.LoadUnitOnWorkbench(captured);
                             _unitFaction = Faction.Blue;
+                            _unitGender = UnitGender.Male;
+                            _unitLook = 0;
                             _unitPose = "Neutral";
                             _unitCargo = null;
                             _statusMessage = $"Baked unit {captured} prefab and loaded on workbench.";
@@ -404,6 +442,46 @@ namespace SunnySettlers.Editor
                     _unitFaction = Faction.Red;
                     BuildingAssetWorkbench.SetUnitPreviewFaction(Faction.Red);
                     _statusMessage = "Previewing Red unit livery.";
+                }
+            }
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Toggle(_unitGender == UnitGender.Male, "Man", EditorStyles.miniButtonLeft) && _unitGender != UnitGender.Male)
+                {
+                    _unitGender = UnitGender.Male;
+                    BuildingAssetWorkbench.SetUnitPreviewGender(UnitGender.Male);
+                    _statusMessage = "Previewing Man.";
+                }
+                if (GUILayout.Toggle(_unitGender == UnitGender.Female, "Woman", EditorStyles.miniButtonRight) && _unitGender != UnitGender.Female)
+                {
+                    _unitGender = UnitGender.Female;
+                    BuildingAssetWorkbench.SetUnitPreviewGender(UnitGender.Female);
+                    _statusMessage = "Previewing Woman.";
+                }
+            }
+
+            int lookCount = BuildingAssetWorkbench.GetActiveUnitLookCount();
+            if (lookCount > 0)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    for (int v = 0; v < lookCount; v++)
+                    {
+                        GUIStyle style = v == 0 ? EditorStyles.miniButtonLeft : EditorStyles.miniButtonMid;
+                        bool active = _unitLook == v;
+                        if (GUILayout.Toggle(active, $"V{v}", style) && !active)
+                        {
+                            _unitLook = BuildingAssetWorkbench.SetUnitPreviewLook(v);
+                            _statusMessage = $"Previewing Look V{_unitLook}.";
+                        }
+                    }
+
+                    if (GUILayout.Button("Random", EditorStyles.miniButtonRight, GUILayout.Width(68f)))
+                    {
+                        _unitLook = BuildingAssetWorkbench.SetUnitPreviewLook(-1);
+                        _statusMessage = $"Randomized Look -> V{_unitLook}.";
+                    }
                 }
             }
 
