@@ -884,5 +884,157 @@ namespace SunnySettlers.Tests.PlayMode
             }
             Assert.AreEqual(1, nonAssaultTowersInCenter, "Strictly 1 non-assault Watchtower may ever exist in a zone");
         }
+
+        private static bool TryFindValidBuildingSpotInZone(
+            SettlementDirector director,
+            Faction faction,
+            BuildingType type,
+            Vector2Int zone,
+            out Vector3 spot,
+            out string lastReason)
+        {
+            Vector3 center = director.Territory.GetZoneCenter(zone);
+            lastReason = $"No valid {type} spot in zone {zone}";
+            for (float dz = -22f; dz <= 22f; dz += 2.0f)
+            {
+                for (float dx = -22f; dx <= 22f; dx += 2.0f)
+                {
+                    Vector3 candidate = center + new Vector3(dx, 0f, dz);
+                    if (director.Territory.WorldToZone(candidate) != zone) continue;
+                    if (!director.World.IsInsidePlayableIsland(candidate, 2.5f)) continue;
+                    if (director.Territory.IsValidBuildSpot(type, faction, candidate, director.Buildings, director.ActiveAssaults, out _, out string reason))
+                    {
+                        spot = candidate;
+                        lastReason = string.Empty;
+                        return true;
+                    }
+                    lastReason = reason;
+                }
+            }
+            spot = Vector3.zero;
+            return false;
+        }
+
+        [UnityTest]
+        public IEnumerator ThreePlayer_CombatToasts_NeverClaimThirdPartyAttackTargetsLocalPlayer()
+        {
+            MatchConfig cfg = MatchConfig.Create3PFreeForAll(Faction.Blue);
+            yield return BootConfiguredMatch(cfg);
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            Assert.IsNotNull(director);
+            Assert.AreEqual(Faction.Blue, director.LocalFaction);
+
+            director.SetBridgesOpenForTest(true);
+            director.Territory.Recalculate(director.Buildings, director.ActiveAssaults);
+
+            var captured = new List<(string msg, bool alert)>();
+            void OnToast(string msg, bool alert) => captured.Add((msg, alert));
+            director.OnStatusToast += OnToast;
+
+            try
+            {
+                Vector2Int goldHome = director.World.Topology.GetHomeZoneCoord(Faction.Gold);
+                Vector2Int redHome = director.World.Topology.GetHomeZoneCoord(Faction.Red);
+                Vector2Int blueHome = director.World.Topology.GetHomeZoneCoord(Faction.Blue);
+
+                // Stage Gold next to Red so Gold can legally launch a Militia siege on Red
+                Vector2Int goldRedStage = goldHome;
+                IReadOnlyList<Vector2Int> redNeighbors = director.World.Topology.GetNeighbors(redHome);
+                for (int i = 0; i < redNeighbors.Count; i++)
+                {
+                    Vector2Int n = redNeighbors[i];
+                    if (director.Territory.GetZoneOwner(n) == Faction.None && n != blueHome)
+                    {
+                        goldRedStage = n;
+                        break;
+                    }
+                }
+
+                float towerR = GameConfig.GetSpec(BuildingType.DefenseTower).FootprintRadius;
+                Vector3 stageRPos = director.Territory.GetZoneCenter(goldRedStage);
+                stageRPos.y = director.World.SampleBuildingBaseHeight(stageRPos.x, stageRPos.z, towerR);
+                BuildingInstance stageRTower = director.SpawnNetworkReplicaBuilding(9201, BuildingType.DefenseTower, Faction.Gold, BuildingState.Complete, stageRPos, 0f);
+                stageRTower.IsNetworkReplica = false;
+                stageRTower.ZoneCoord = goldRedStage;
+                director.Territory.Recalculate(director.Buildings, director.ActiveAssaults);
+
+                // Give Red a completed Militia Bellhouse in Red's home zone, and Gold Soldiers to attack it
+                director.GetEconomy(Faction.Red).AddResource(ResourceType.Wood, 20);
+                Assert.IsTrue(TryFindValidBuildingSpotInZone(director, Faction.Red, BuildingType.MilitiaGarrison, redHome, out Vector3 redMilitiaSpot, out string mSpotErr), mSpotErr);
+                Assert.IsTrue(director.TryPlaceBuilding(Faction.Red, BuildingType.MilitiaGarrison, redMilitiaSpot, out string mErr), mErr);
+                BuildingInstance redMilitia = director.Buildings[director.Buildings.Count - 1];
+                for (int w = 0; w < redMilitia.RequiredWood; w++) redMilitia.DeliverMaterial(ResourceType.Wood);
+                redMilitia.AdvanceBuildWork(999f, out _);
+                director.OnBuildingCompleted(redMilitia);
+
+                BuildingInstance goldHall = director.GetTownHall(Faction.Gold);
+                director.SpawnUnit(UnitType.Soldier, Faction.Gold, goldHall.GetFrontEntryPoint(), goldHall);
+                director.SpawnUnit(UnitType.Soldier, Faction.Gold, goldHall.GetFrontEntryPoint(), goldHall);
+
+                director.Fog.RevealZone(Faction.Gold, redHome);
+                director.Fog.RevealZone(Faction.Red, goldRedStage);
+                director.Fog.RevealZone(Faction.Blue, redHome);
+                captured.Clear();
+
+                Assert.IsTrue(director.TryStartMilitiaSiege(Faction.Gold, redHome, out string siegeErr), siegeErr);
+                yield return null;
+
+                for (int i = 0; i < captured.Count; i++)
+                {
+                    Assert.IsFalse(captured[i].alert, $"Third-party Gold vs Red toast '{captured[i].msg}' must not set isAlert=true for Blue");
+                    StringAssert.DoesNotContain("your", captured[i].msg.ToLowerInvariant());
+                    StringAssert.DoesNotContain("our", captured[i].msg.ToLowerInvariant());
+                    StringAssert.Contains("Gold", captured[i].msg);
+                    StringAssert.Contains("Red", captured[i].msg);
+                }
+
+                // Now verify Gold attacking Blue's Militia Bellhouse DOES alert Blue properly
+                director.GetEconomy(Faction.Blue).AddResource(ResourceType.Wood, 20);
+                Assert.IsTrue(TryFindValidBuildingSpotInZone(director, Faction.Blue, BuildingType.MilitiaGarrison, blueHome, out Vector3 blueMilitiaSpot, out string bmSpotErr), bmSpotErr);
+                Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.MilitiaGarrison, blueMilitiaSpot, out string bmErr), bmErr);
+                BuildingInstance blueMilitia = director.Buildings[director.Buildings.Count - 1];
+                for (int w = 0; w < blueMilitia.RequiredWood; w++) blueMilitia.DeliverMaterial(ResourceType.Wood);
+                blueMilitia.AdvanceBuildWork(999f, out _);
+                director.OnBuildingCompleted(blueMilitia);
+
+                IReadOnlyList<Vector2Int> blueNeighbors = director.World.Topology.GetNeighbors(blueHome);
+                for (int i = 0; i < blueNeighbors.Count; i++)
+                {
+                    Vector2Int n = blueNeighbors[i];
+                    if (director.Territory.GetZoneOwner(n) == Faction.None && n != redHome)
+                    {
+                        Vector3 stageBPos = director.Territory.GetZoneCenter(n);
+                        stageBPos.y = director.World.SampleBuildingBaseHeight(stageBPos.x, stageBPos.z, towerR);
+                        BuildingInstance stageBTower = director.SpawnNetworkReplicaBuilding(9202, BuildingType.DefenseTower, Faction.Gold, BuildingState.Complete, stageBPos, 0f);
+                        stageBTower.IsNetworkReplica = false;
+                        stageBTower.ZoneCoord = n;
+                        director.Territory.Recalculate(director.Buildings, director.ActiveAssaults);
+                        break;
+                    }
+                }
+                director.Fog.RevealZone(Faction.Gold, blueHome);
+                director.SpawnUnit(UnitType.Soldier, Faction.Gold, goldHall.GetFrontEntryPoint(), goldHall);
+
+                captured.Clear();
+                Assert.IsTrue(director.TryStartMilitiaSiege(Faction.Gold, blueHome, out string siegeBlueErr), siegeBlueErr);
+                yield return null;
+
+                bool sawRealAlert = false;
+                for (int i = 0; i < captured.Count; i++)
+                {
+                    if (captured[i].alert && captured[i].msg.Contains("Gold") && captured[i].msg.Contains("your Militia Bellhouse"))
+                    {
+                        sawRealAlert = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(sawRealAlert, "Blue must receive an ALERT naming Gold and 'your Militia Bellhouse' when Gold attacks Blue.");
+            }
+            finally
+            {
+                director.OnStatusToast -= OnToast;
+            }
+        }
     }
 }

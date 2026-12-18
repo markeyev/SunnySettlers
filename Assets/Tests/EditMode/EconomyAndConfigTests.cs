@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using SunnySettlers.CameraRig;
 using SunnySettlers.Core;
+using SunnySettlers.Gameplay;
 using SunnySettlers.Networking;
 using SunnySettlers.World;
 using UnityEngine;
@@ -453,6 +454,111 @@ namespace SunnySettlers.Tests.EditMode
             }
             Assert.Greater(opaqueCount, 60, "Rally banner cursor icon must draw clearly visible opaque artwork");
             Assert.IsTrue(differsFromAttack, "Rally cursor texture must be visually distinct from Attack cursor texture");
+        }
+
+        [Test]
+        public void TownHall_HasAtLeastThreeTimesWatchtowerHp()
+        {
+            BuildingSpec hall = GameConfig.GetSpec(BuildingType.TownHall);
+            BuildingSpec tower = GameConfig.GetSpec(BuildingType.DefenseTower);
+            Assert.AreEqual(1000f, hall.MaxHp, 0.01f);
+            Assert.GreaterOrEqual(hall.MaxHp, tower.MaxHp * 3f,
+                "Town Hall must have at least 3x Watchtower HP.");
+        }
+
+        [Test]
+        public void FormatBuildCost_OmitsZeroStone_AndFormatsBothWhenNonZero()
+        {
+            Assert.AreEqual("2 Wood", GameConfig.FormatBuildCost(2, 0));
+            Assert.AreEqual("3 Wood", GameConfig.FormatBuildCost(3, 0));
+            Assert.AreEqual("10 Wood", GameConfig.FormatBuildCost(10, 0));
+            Assert.AreEqual("4 Wood & 3 Stone", GameConfig.FormatBuildCost(4, 3));
+            Assert.AreEqual("2 Stone", GameConfig.FormatBuildCost(0, 2));
+            Assert.AreEqual("Free", GameConfig.FormatBuildCost(0, 0));
+
+            Assert.AreEqual("2W", GameConfig.FormatBuildCostShort(2, 0));
+            Assert.AreEqual("+2W", GameConfig.FormatBuildCostShort(2, 0, "+", " "));
+            Assert.AreEqual("4W & 3S", GameConfig.FormatBuildCostShort(4, 3));
+            Assert.AreEqual("+4W +3S", GameConfig.FormatBuildCostShort(4, 3, "+", " "));
+
+            BuildingType[] woodOnly =
+            {
+                BuildingType.Woodcutter,
+                BuildingType.StoneQuarry,
+                BuildingType.PathfinderLodge,
+                BuildingType.MilitiaGarrison
+            };
+            for (int i = 0; i < woodOnly.Length; i++)
+            {
+                BuildingSpec spec = GameConfig.GetSpec(woodOnly[i]);
+                string formatted = GameConfig.FormatBuildCost(spec.WoodCost, spec.StoneCost);
+                Assert.IsFalse(formatted.Contains("Stone"), $"{woodOnly[i]} cost '{formatted}' must not mention 0 Stone.");
+            }
+        }
+
+        [Test]
+        public void CombatMessageFormatter_CoversAllNoticeKindsAndPerspectives_NeverMislabelsYourOrAlert()
+        {
+            var kinds = (CombatNoticeKind[])Enum.GetValues(typeof(CombatNoticeKind));
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                var notice = new CombatNotice
+                {
+                    Kind = kinds[i],
+                    Attacker = Faction.Gold,
+                    Defender = Faction.Red,
+                    Zone = new Vector2Int(2, 2),
+                    Count = 4,
+                    Wood = 4,
+                    Stone = 3
+                };
+
+                // 1. Third-party fogged (Blue watching Gold vs Red while fogged):
+                bool fogShown = CombatMessageFormatter.TryFormat(notice, Faction.Blue, false, false, false, out string fogMsg, out bool fogAlert);
+                if (kinds[i] == CombatNoticeKind.KingdomEliminated)
+                {
+                    Assert.IsTrue(fogShown);
+                    Assert.IsFalse(fogAlert);
+                    StringAssert.Contains("Red", fogMsg);
+                }
+                else
+                {
+                    Assert.IsFalse(fogShown, $"{kinds[i]} should stay hidden for fogged third-party viewer");
+                }
+
+                // 2. Third-party explored (Blue watching Gold vs Red): NEVER say "your" or "our", NEVER alert
+                bool expShown = CombatMessageFormatter.TryFormat(notice, Faction.Blue, false, false, true, out string expMsg, out bool expAlert);
+                if (expShown)
+                {
+                    Assert.IsFalse(expAlert, $"{kinds[i]} must not raise a defensive ALERT for third-party viewer");
+                    StringAssert.DoesNotContain("your", expMsg.ToLowerInvariant(), $"{kinds[i]} third-party '{expMsg}' leaked 'your'");
+                    StringAssert.DoesNotContain("our", expMsg.ToLowerInvariant(), $"{kinds[i]} third-party '{expMsg}' leaked 'our'");
+                }
+
+                // 3. Direct defender (Red watching Gold attack Red)
+                Assert.IsTrue(CombatMessageFormatter.TryFormat(notice, Faction.Red, false, false, true, out string defMsg, out bool defAlert));
+                if (kinds[i] == CombatNoticeKind.BorderAttackStarted || kinds[i] == CombatNoticeKind.MilitiaSiegeStarted)
+                {
+                    Assert.IsTrue(defAlert, $"{kinds[i]} must alert the defender");
+                    StringAssert.Contains("your", defMsg.ToLowerInvariant());
+                    StringAssert.Contains("Gold", defMsg);
+                }
+
+                // 4. Direct attacker (Gold watching Gold attack Red)
+                if (kinds[i] != CombatNoticeKind.KingdomEliminated)
+                {
+                    Assert.IsTrue(CombatMessageFormatter.TryFormat(notice, Faction.Gold, false, false, true, out string atkMsg, out _));
+                    StringAssert.Contains("Red", atkMsg);
+                }
+
+                // 5. Ally defender (Blue allied with Red watching Gold attack Red in 2v2)
+                Assert.IsTrue(CombatMessageFormatter.TryFormat(notice, Faction.Blue, false, true, true, out string allyDefMsg, out bool allyDefAlert));
+                if (kinds[i] == CombatNoticeKind.BorderAttackStarted || kinds[i] == CombatNoticeKind.MilitiaSiegeStarted || kinds[i] == CombatNoticeKind.KingdomEliminated)
+                {
+                    Assert.IsTrue(allyDefAlert);
+                    StringAssert.Contains("Red", allyDefMsg);
+                }
+            }
         }
     }
 }

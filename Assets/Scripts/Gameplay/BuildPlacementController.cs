@@ -1069,7 +1069,7 @@ namespace SunnySettlers.Gameplay
             string fishMod = GameConfig.FormatFishingModifier(_director.HasBridgeInZone(zone));
 
             if (!validSpot) HoverStatusText = reason;
-            else if (!canAfford) HoverStatusText = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone";
+            else if (!canAfford) HoverStatusText = $"Need {GameConfig.FormatBuildCost(spec.WoodCost, spec.StoneCost)}";
             else if (isAssault && !hasSoldiers) HoverStatusText = "Need at least 1 idle Soldier to attack an enemy zone!";
             else if (isAssault) HoverStatusText = $"ATTACK THIS ZONE! Soldiers fight & destroy rival Watchtower first ({availableSoldiers} ready)";
             else if (bType == BuildingType.DefenseTower)

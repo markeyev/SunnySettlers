@@ -297,6 +297,7 @@ namespace SunnySettlers.Networking
             {
                 director.OnArrowFiredVisual -= HandleHostArrowFiredVisual;
                 director.OnMatchWinnerResolved -= HandleAuthoritativeMatchWinner;
+                director.OnCombatNotice -= HandleHostCombatNotice;
             }
 
             var gm = GameManager.Instance;
@@ -557,7 +558,6 @@ namespace SunnySettlers.Networking
 
                     if (!IsDedicatedServerRuntime)
                     {
-                        GameShellUI.Instance?.ShowToast("Red opponent disconnected — Blue wins by forfeit!", false);
                         SettlementDirector.Instance?.EndMatchWithWinner(winner);
                     }
                     return;
@@ -629,6 +629,8 @@ namespace SunnySettlers.Networking
                 director.OnArrowFiredVisual += HandleHostArrowFiredVisual;
                 director.OnMatchWinnerResolved -= HandleAuthoritativeMatchWinner;
                 director.OnMatchWinnerResolved += HandleAuthoritativeMatchWinner;
+                director.OnCombatNotice -= HandleHostCombatNotice;
+                director.OnCombatNotice += HandleHostCombatNotice;
             }
 
             if (!dedicated)
@@ -1044,6 +1046,54 @@ namespace SunnySettlers.Networking
             {
                 ToyAudioManager.Instance?.PlayUiClick();
             }
+        }
+
+        private void HandleHostCombatNotice(CombatNotice notice)
+        {
+            if (!IsServer || !IsSpawned) return;
+            CombatNoticeRpc(
+                (byte)notice.Kind,
+                (byte)notice.Attacker,
+                (byte)notice.Defender,
+                (byte)Mathf.Clamp(notice.Zone.x, 0, 255),
+                (byte)Mathf.Clamp(notice.Zone.y, 0, 255),
+                notice.Count,
+                notice.Wood,
+                notice.Stone);
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void CombatNoticeRpc(
+            byte kindByte,
+            byte attackerByte,
+            byte defenderByte,
+            byte zoneX,
+            byte zoneY,
+            int count,
+            int wood,
+            int stone)
+        {
+            SettlementDirector director = SettlementDirector.Instance;
+            if (director == null) return;
+
+            var notice = new CombatNotice
+            {
+                Kind = (CombatNoticeKind)kindByte,
+                Attacker = (Faction)attackerByte,
+                Defender = (Faction)defenderByte,
+                Zone = new Vector2Int(zoneX, zoneY),
+                Count = count,
+                Wood = wood,
+                Stone = stone
+            };
+
+            if (notice.Attacker == director.LocalFaction
+                && (notice.Kind == CombatNoticeKind.BorderAttackStarted || notice.Kind == CombatNoticeKind.MilitiaSiegeStarted))
+            {
+                return;
+            }
+
+            director.ShowCombatNoticeForLocal(notice);
         }
 
         [Rpc(SendTo.NotServer, Delivery = RpcDelivery.Unreliable)]

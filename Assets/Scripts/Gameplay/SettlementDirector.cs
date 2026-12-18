@@ -44,6 +44,7 @@ namespace SunnySettlers.Gameplay
         public int ActiveFighterCount { get; private set; }
 
         public event Action<string, bool> OnStatusToast;
+        public event Action<CombatNotice> OnCombatNotice;
         public event Action<Vector3, Vector3> OnArrowFiredVisual;
         public event Action<Faction> OnMatchWinnerResolved;
 
@@ -461,7 +462,7 @@ namespace SunnySettlers.Gameplay
 
             if (!econ.CanAfford(spec.WoodCost, spec.StoneCost, spec.FoodCost))
             {
-                feedback = $"Need {spec.WoodCost} Wood & {spec.StoneCost} Stone!";
+                feedback = $"Need {GameConfig.FormatBuildCost(spec.WoodCost, spec.StoneCost)}!";
                 return false;
             }
 
@@ -514,16 +515,15 @@ namespace SunnySettlers.Gameplay
                 Territory.Recalculate(Buildings, ActiveAssaults);
                 ToyAudioManager.Instance?.PlayWarHorn(pos);
 
-                if (faction == LocalFaction)
+                feedback = $"Army marching to attack {FactionUtility.GetDisplayName(defender)}! ({sendCount} Soldiers)";
+                EmitCombatNotice(new CombatNotice
                 {
-                    feedback = $"Army marching to attack! ({sendCount} Soldiers)";
-                    OnStatusToast?.Invoke(feedback, false);
-                }
-                else
-                {
-                    feedback = $"ALERT: {FactionUtility.GetDisplayName(faction)} army ({sendCount} Soldiers) is attacking your border!";
-                    OnStatusToast?.Invoke(feedback, true);
-                }
+                    Kind = CombatNoticeKind.BorderAttackStarted,
+                    Attacker = faction,
+                    Defender = defender,
+                    Zone = zone,
+                    Count = sendCount
+                });
                 return true;
             }
 
@@ -632,7 +632,7 @@ namespace SunnySettlers.Gameplay
                     _soldierScratch[i].AssignToMilitiaSiege(existing);
                     existing.Attackers.Add(_soldierScratch[i]);
                 }
-                feedback = $"Sent +{sendCount} Soldiers to attack the Militia Bellhouse!";
+                feedback = $"Sent +{sendCount} Soldiers against {FactionUtility.GetDisplayName(defender)}'s Militia Bellhouse!";
                 if (faction == LocalFaction) OnStatusToast?.Invoke(feedback, false);
                 return true;
             }
@@ -651,16 +651,15 @@ namespace SunnySettlers.Gameplay
             Fences?.StartCooldown(zone);
             ToyAudioManager.Instance?.PlayWarHorn(garrison.transform.position);
 
-            if (faction == LocalFaction)
+            feedback = $"Soldiers marching to defeat {FactionUtility.GetDisplayName(defender)}'s Militia! ({sendCount} Soldiers)";
+            EmitCombatNotice(new CombatNotice
             {
-                feedback = $"Soldiers marching to defeat the Militia! ({sendCount} Soldiers)";
-                OnStatusToast?.Invoke(feedback, false);
-            }
-            else
-            {
-                feedback = $"ALERT: {FactionUtility.GetDisplayName(faction)} army ({sendCount} Soldiers) is attacking your Militia Bellhouse!";
-                OnStatusToast?.Invoke(feedback, true);
-            }
+                Kind = CombatNoticeKind.MilitiaSiegeStarted,
+                Attacker = faction,
+                Defender = defender,
+                Zone = zone,
+                Count = sendCount
+            });
             return true;
         }
 
@@ -1265,7 +1264,13 @@ namespace SunnySettlers.Gameplay
                 return;
             }
 
-            OnStatusToast?.Invoke($"{FactionUtility.GetDisplayName(victim)} Kingdom eliminated!", victim == LocalFaction);
+            EmitCombatNotice(new CombatNotice
+            {
+                Kind = CombatNoticeKind.KingdomEliminated,
+                Attacker = Faction.None,
+                Defender = victim,
+                Zone = (World != null && World.Topology != null) ? World.Topology.GetHomeZoneCoord(victim) : Vector2Int.zero
+            });
             if (victim == LocalFaction)
             {
                 GameManager.Instance?.SetLocalEliminatedSpectating(true);
@@ -1493,14 +1498,13 @@ namespace SunnySettlers.Gameplay
                     ActiveMilitiaSieges.RemoveAt(i);
                     Fences?.StartCooldown(siege.TargetZone);
                     Fences?.SetZoneUnderSiege(siege.TargetZone, HasActiveMilitiaSiegeInZone(siege.TargetZone));
-                    if (siege.Attacker == LocalFaction)
+                    EmitCombatNotice(new CombatNotice
                     {
-                        OnStatusToast?.Invoke("Rival Militia defeated! Ready for [7] Watchtower!", false);
-                    }
-                    else if (siege.Defender == LocalFaction)
-                    {
-                        OnStatusToast?.Invoke("ALERT: Your Militia Bellhouse fell! (60s rebuild cooldown)", true);
-                    }
+                        Kind = CombatNoticeKind.MilitiaDefeated,
+                        Attacker = siege.Attacker,
+                        Defender = siege.Defender,
+                        Zone = siege.TargetZone
+                    });
                 }
                 else if (!siege.HasLivingAttackers())
                 {
@@ -1508,10 +1512,13 @@ namespace SunnySettlers.Gameplay
                     garrison.IsUnderMilitiaSiege = false;
                     ActiveMilitiaSieges.RemoveAt(i);
                     Fences?.SetZoneUnderSiege(siege.TargetZone, HasActiveMilitiaSiegeInZone(siege.TargetZone));
-                    if (siege.Defender == LocalFaction)
+                    EmitCombatNotice(new CombatNotice
                     {
-                        OnStatusToast?.Invoke("Your Militia repelled the attack!", false);
-                    }
+                        Kind = CombatNoticeKind.MilitiaRepelled,
+                        Attacker = siege.Attacker,
+                        Defender = siege.Defender,
+                        Zone = siege.TargetZone
+                    });
                 }
                 else
                 {
@@ -1572,17 +1579,26 @@ namespace SunnySettlers.Gameplay
                     if (op.Attacker == LocalFaction)
                     {
                         PlayerBattlesWon++;
-                        string stoneMsg = salvagedStone > 0 ? $" (+{salvagedStone} Stone salvaged!)" : "";
-                        OnStatusToast?.Invoke($"Rival Watchtower destroyed{stoneMsg} Builders are raising ours!", false);
                     }
+                    EmitCombatNotice(new CombatNotice
+                    {
+                        Kind = CombatNoticeKind.EnemyTowerDestroyed,
+                        Attacker = op.Attacker,
+                        Defender = op.Defender,
+                        Zone = op.TargetZone,
+                        Stone = salvagedStone
+                    });
                 }
 
                 if (enteredDemolition)
                 {
-                    if (op.Attacker == LocalFaction)
+                    EmitCombatNotice(new CombatNotice
                     {
-                        OnStatusToast?.Invoke("Our soldiers fell! The rival army is tearing down our Watchtower!", true);
-                    }
+                        Kind = CombatNoticeKind.AssaultSoldiersFellDemolishing,
+                        Attacker = op.Attacker,
+                        Defender = op.Defender,
+                        Zone = op.TargetZone
+                    });
                 }
 
                 if (lostAndRefunded)
@@ -1592,12 +1608,16 @@ namespace SunnySettlers.Gameplay
                     {
                         PlayerAssaultsLost++;
                         ToyAudioManager.Instance?.PlayRefundChime(op.RallyPoint);
-                        OnStatusToast?.Invoke($"Attack repelled! Watchtower refunded — {op.ReservedWood}W & {op.ReservedStone}S returned.", true);
                     }
-                    else
+                    EmitCombatNotice(new CombatNotice
                     {
-                        OnStatusToast?.Invoke("Defended our territory! Rival attack repelled!", false);
-                    }
+                        Kind = CombatNoticeKind.AttackRepelledRefunded,
+                        Attacker = op.Attacker,
+                        Defender = op.Defender,
+                        Zone = op.TargetZone,
+                        Wood = op.ReservedWood,
+                        Stone = op.ReservedStone
+                    });
                 }
 
                 if (enemyDemolishedOurs)
@@ -1607,8 +1627,14 @@ namespace SunnySettlers.Gameplay
                     {
                         PlayerAssaultsLost++;
                         ToyAudioManager.Instance?.PlayRefundChime(op.RallyPoint);
-                        OnStatusToast?.Invoke("Our unfinished Watchtower was destroyed!", true);
                     }
+                    EmitCombatNotice(new CombatNotice
+                    {
+                        Kind = CombatNoticeKind.UnfinishedTowerDestroyed,
+                        Attacker = op.Attacker,
+                        Defender = op.Defender,
+                        Zone = op.TargetZone
+                    });
 
                     // Counter-capture: if defender has resources (2W + 3S), place their own Watchtower in that zone!
                     FactionEconomy defEcon = GetEconomy(op.Defender);
@@ -1618,7 +1644,13 @@ namespace SunnySettlers.Gameplay
                         Vector3 zoneCenter = Territory.GetZoneCenter(op.TargetZone);
                         if (TryPlaceBuilding(op.Defender, BuildingType.DefenseTower, zoneCenter, out _))
                         {
-                            OnStatusToast?.Invoke($"{FactionUtility.GetDisplayName(op.Defender)} is rebuilding their Watchtower!", op.Defender != LocalFaction);
+                            EmitCombatNotice(new CombatNotice
+                            {
+                                Kind = CombatNoticeKind.DefenderRebuildingTower,
+                                Attacker = op.Attacker,
+                                Defender = op.Defender,
+                                Zone = op.TargetZone
+                            });
                         }
                     }
                 }
@@ -2315,6 +2347,24 @@ namespace SunnySettlers.Gameplay
                     count++;
             }
             return count;
+        }
+
+        private void EmitCombatNotice(CombatNotice notice)
+        {
+            OnCombatNotice?.Invoke(notice);
+            ShowCombatNoticeForLocal(notice);
+        }
+
+        public void ShowCombatNoticeForLocal(CombatNotice notice)
+        {
+            if (LocalFaction == Faction.None) return;
+            bool explored = Fog == null || Fog.IsZoneExplored(LocalFaction, notice.Zone);
+            bool allyAtk = notice.Attacker != Faction.None && AreAllies(LocalFaction, notice.Attacker);
+            bool allyDef = notice.Defender != Faction.None && AreAllies(LocalFaction, notice.Defender);
+            if (CombatMessageFormatter.TryFormat(notice, LocalFaction, allyAtk, allyDef, explored, out string message, out bool isAlert))
+            {
+                OnStatusToast?.Invoke(message, isAlert);
+            }
         }
 
         public Vector3 ComputeSeparationVector(SettlerUnit self)

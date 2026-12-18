@@ -84,8 +84,8 @@ namespace SunnySettlers.Core
         public const float SoldierRegenDamageCooldownSeconds = 8.0f;
         public const float UnfinishedTowerDemolitionHp = 90f;
 
-        // Zone Protection (Wooden Fence with Gates) & Building Collision
         // Zone Protection (Citizen Militia Reserve) & Building Collision
+        public const float TownHallMaxHp = 1000f;
         public const float MilitiaGarrisonMaxHp = 1000f;
         public const int MilitiaGarrisonWoodCost = 10;
         public const int MilitiaDefenderVisualCount = 4;
@@ -297,6 +297,22 @@ namespace SunnySettlers.Core
             return Mathf.Max(1, occupiedZones);
         }
 
+        public static string FormatBuildCost(int wood, int stone)
+        {
+            if (wood > 0 && stone > 0) return $"{wood} Wood & {stone} Stone";
+            if (wood > 0) return $"{wood} Wood";
+            if (stone > 0) return $"{stone} Stone";
+            return "Free";
+        }
+
+        public static string FormatBuildCostShort(int wood, int stone, string prefix = "", string separator = " & ")
+        {
+            if (wood > 0 && stone > 0) return $"{prefix}{wood}W{separator}{prefix}{stone}S";
+            if (wood > 0) return $"{prefix}{wood}W";
+            if (stone > 0) return $"{prefix}{stone}S";
+            return "";
+        }
+
         public static readonly BuildingType[] BuildableOrder =
         {
             BuildingType.Woodcutter,
@@ -325,7 +341,7 @@ namespace SunnySettlers.Core
                     FootprintRadius = 4.2f,
                     TerritoryRadius = 0f,
                     BuildWorkSeconds = 12f,
-                    MaxHp = 320f,
+                    MaxHp = TownHallMaxHp,
                     CanPlaceOnEnemyLand = false,
                     ShortSummary = "Heart of your settlement. Holds your starting zone and stores resources."
                 }

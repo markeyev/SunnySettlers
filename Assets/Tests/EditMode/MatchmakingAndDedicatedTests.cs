@@ -173,5 +173,32 @@ namespace SunnySettlers.Tests.EditMode
                 UnityEngine.Object.DestroyImmediate(battle);
             }
         }
+
+        [Test]
+        public void ImportedAudioAssets_MusicAmbienceAndSfx_LoadFromResourcesCleanly()
+        {
+            string[] singleClips =
+            {
+                "Audio/Music/MUS_Peace_SunlitVillage",
+                "Audio/Music/MUS_Combat_Skirmish",
+                "Audio/Ambience/AMB_RiverFlow",
+                "Audio/Ambience/AMB_ForestWind",
+                "Audio/SFX/SFX_Hammer_0",
+                "Audio/SFX/SFX_SwordClash_0",
+                "Audio/SFX/SFX_AxeChop_0",
+                "Audio/SFX/SFX_PickaxeMine_0",
+                "Audio/SFX/SFX_UiClick_0",
+                "Audio/SFX/SFX_Blueprint",
+                "Audio/SFX/SFX_Defeat"
+            };
+
+            for (int i = 0; i < singleClips.Length; i++)
+            {
+                var clip = UnityEngine.Resources.Load<UnityEngine.AudioClip>(singleClips[i]);
+                Assert.IsNotNull(clip, $"Missing Resources AudioClip at '{singleClips[i]}'.");
+                Assert.Greater(clip.length, 0.01f, $"AudioClip '{singleClips[i]}' has invalid duration.");
+                Assert.GreaterOrEqual(clip.frequency, 22050, $"AudioClip '{singleClips[i]}' has invalid sample rate.");
+            }
+        }
     }
 }

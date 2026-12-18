@@ -29,42 +29,58 @@ if (-not $CoordinatorOnly -and -not $SkipBuild) {
 }
 
 $target = "${VmUser}@${VmHost}"
+$sshOpts = @(
+    "-i", $SshKey,
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=20",
+    "-o", "ServerAliveInterval=15",
+    "-o", "ServerAliveCountMax=4"
+)
 Write-Host "Uploading ServerCoordinator and systemd unit to $target..."
-& ssh -i $SshKey -o BatchMode=yes $target "rm -rf /tmp/ss-coord-stage && mkdir -p /tmp/ss-coord-stage"
+& ssh @sshOpts $target "rm -rf /tmp/ss-coord-stage && mkdir -p /tmp/ss-coord-stage"
 if ($LASTEXITCODE -ne 0) { throw "SSH stage init failed" }
 
 $coordItems = Get-ChildItem -Path $CoordDir | Where-Object { $_.Name -ne "data" }
-& scp -i $SshKey -r @($coordItems.FullName) "${target}:/tmp/ss-coord-stage/"
+& scp @sshOpts -r @($coordItems.FullName) "${target}:/tmp/ss-coord-stage/"
 if ($LASTEXITCODE -ne 0) { throw "SCP coordinator upload failed" }
 
-& scp -i $SshKey $SetupScript $ServiceFile $CaddyFile "${target}:/tmp/"
+& scp @sshOpts $SetupScript $ServiceFile $CaddyFile "${target}:/tmp/"
 if ($LASTEXITCODE -ne 0) { throw "SCP deploy unit upload failed" }
 
-& ssh -i $SshKey -o BatchMode=yes $target "sudo bash /tmp/setup-vm.sh && sudo cp -r /tmp/ss-coord-stage/* /opt/sunnysettlers/coordinator/ && rm -rf /tmp/ss-coord-stage"
+& ssh @sshOpts $target "sudo bash /tmp/setup-vm.sh && sudo cp -r /tmp/ss-coord-stage/* /opt/sunnysettlers/coordinator/ && rm -rf /tmp/ss-coord-stage"
 if ($LASTEXITCODE -ne 0) { throw "Remote setup-vm failed" }
 
 if (-not $CoordinatorOnly) {
     if (-not (Test-Path $ServerBinPath)) {
         throw "Linux Dedicated Server binary missing at $ServerBinPath"
     }
-    Write-Host "Uploading Linux Dedicated Server build ($ServerBuildDir)..."
-    & ssh -i $SshKey -o BatchMode=yes $target "rm -rf /tmp/ss-server-stage && mkdir -p /tmp/ss-server-stage"
+    Write-Host "Packaging and uploading Linux Dedicated Server build ($ServerBuildDir)..."
     $serverItems = Get-ChildItem -Path $ServerBuildDir | Where-Object {
         $_.Name -notlike "*_BackUpThisFolder_ButDontShipItWithYourGame" -and
         $_.Name -notlike "*_BurstDebugInformation_DoNotShip" -and
         $_.Extension -ne ".json"
     }
-    & scp -i $SshKey -r @($serverItems.FullName) "${target}:/tmp/ss-server-stage/"
-    if ($LASTEXITCODE -ne 0) { throw "SCP server binary upload failed" }
+    $tmpTar = Join-Path $env:TEMP "sunnysettlers-server-stage.tar.gz"
+    try {
+        if (Test-Path $tmpTar) { Remove-Item -Force $tmpTar }
+        & tar -czf $tmpTar -C $ServerBuildDir @($serverItems.Name)
+        if ($LASTEXITCODE -ne 0) { throw "tar packaging of Linux Dedicated Server failed" }
 
-    & ssh -i $SshKey -o BatchMode=yes $target "sudo mkdir -p /opt/sunnysettlers/server && sudo cp -r /tmp/ss-server-stage/* /opt/sunnysettlers/server/ && sudo chmod +x /opt/sunnysettlers/server/SunnySettlers.x86_64 && rm -rf /tmp/ss-server-stage"
-    if ($LASTEXITCODE -ne 0) { throw "Remote server binary install failed" }
+        & scp @sshOpts $tmpTar "${target}:/tmp/sunnysettlers-server-stage.tar.gz"
+        if ($LASTEXITCODE -ne 0) { throw "SCP server tarball upload failed" }
+
+        & ssh @sshOpts $target "sudo mkdir -p /opt/sunnysettlers/server && sudo tar -xzf /tmp/sunnysettlers-server-stage.tar.gz -C /opt/sunnysettlers/server && sudo chmod +x /opt/sunnysettlers/server/SunnySettlers.x86_64 && rm -f /tmp/sunnysettlers-server-stage.tar.gz"
+        if ($LASTEXITCODE -ne 0) { throw "Remote server tarball install failed" }
+    }
+    finally {
+        if (Test-Path $tmpTar) { Remove-Item -Force $tmpTar }
+    }
 }
 
 Write-Host "Restarting sunnysettlers-coordinator..."
-& ssh -i $SshKey -o BatchMode=yes $target "sudo systemctl restart sunnysettlers-coordinator && sudo systemctl status sunnysettlers-coordinator --no-pager -n 10"
+& ssh @sshOpts $target "sudo systemctl restart sunnysettlers-coordinator && sudo systemctl status sunnysettlers-coordinator --no-pager -n 10"
 if ($LASTEXITCODE -ne 0) { throw "Remote service restart failed" }
 
 Start-Sleep -Seconds 2
-$health = Invoke-RestMethod "http://${VmHost}:8080/health"
+$health = Invoke-RestMethod "http://${VmHost}:8080/health" -TimeoutSec 15
 Write-Host ("LIVE_HEALTH=" + ($health | ConvertTo-Json -Compress))

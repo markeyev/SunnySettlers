@@ -8,8 +8,8 @@ using SunnySettlers.World;
 namespace SunnySettlers.Audio
 {
     /// <summary>
-    /// Complete procedural audio controller providing medieval D Dorian peace music (automatically silenced during combat),
-    /// spatially tracked nature ambience (river, forest wind, birds, battle clamor), and camera-distance-attenuated 3D foley.
+    /// Audio controller managing a Settlers-style peace music playlist (alternating tracks with pure nature-ambience
+    /// gaps), dynamic combat music, spatially tracked nature ambience, and camera-distance-attenuated 3D foley.
     /// </summary>
     public class ToyAudioManager : MonoBehaviour
     {
@@ -17,17 +17,36 @@ namespace SunnySettlers.Audio
 
         public const float AudioMinDistance = 10f;
         public const float AudioMaxDistance = 85f;
+        private const float PeaceSilenceGapMinSec = 8f;
+        private const float PeaceSilenceGapMaxSec = 12f;
+        private const float PeaceTrackFadeInSec = 1.8f;
+        private const float PeaceTrackFadeOutSec = 2.8f;
+
+        private struct PeaceTrackEntry
+        {
+            public AudioClip Clip;
+            public float BaseGain;
+            public bool PlayOnce;
+            public float MaxPlayDuration;
+        }
 
         public float MusicVolume { get; private set; } = 0.65f;
         public float SfxVolume { get; private set; } = 0.85f;
         public bool IsMusicSilencedForCombat => _musicCombatFade <= 0.01f;
         public float CurrentMusicGain => _musicSource != null ? _musicSource.volume : 0f;
+        public float CurrentCombatMusicGain => _combatMusicSource != null ? _combatMusicSource.volume : 0f;
+        public bool IsInMusicSilenceGap => _inPeaceSilenceGap;
+        public string CurrentPeaceTrackName =>
+            (!_inPeaceSilenceGap && _peaceTrackIndex >= 0 && _peaceTrackIndex < _peacePlaylist.Count && _peacePlaylist[_peaceTrackIndex].Clip != null)
+                ? _peacePlaylist[_peaceTrackIndex].Clip.name
+                : "AmbienceGap";
         public float CurrentBattleAmbientVolume => _battleAmbientSource != null ? _battleAmbientSource.volume : 0f;
         public float CurrentRiverAmbientVolume => _riverAmbientSource != null ? _riverAmbientSource.volume : 0f;
         public float CurrentForestWindVolume => _forestWindSource != null ? _forestWindSource.volume : 0f;
 
         private AudioSource _uiSource;
         private AudioSource _musicSource;
+        private AudioSource _combatMusicSource;
         private AudioSource _riverAmbientSource;
         private AudioSource _forestWindSource;
         private AudioSource _battleAmbientSource;
@@ -42,6 +61,17 @@ namespace SunnySettlers.Audio
         private float _musicCombatFade = 1f;
         private float _musicEndFade = 1f;
         private float _peaceCooldown;
+        private float _combatMusicFade;
+        private readonly List<PeaceTrackEntry> _peacePlaylist = new List<PeaceTrackEntry>();
+        private int _peaceTrackIndex;
+        private float _peaceTrackElapsed;
+        private float _peaceTrackFade = 1f;
+        private bool _inPeaceSilenceGap;
+        private float _peaceSilenceGapTimer;
+        private bool _peacePausedForCombat;
+        private bool _peacePlaybackStarted;
+        private bool _usingCustomRiverAmb;
+        private bool _usingCustomWindAmb;
         private float _battleAmbientFade;
         private float _birdTimer = 2.2f;
         private float _spatialPollTimer;
@@ -52,36 +82,38 @@ namespace SunnySettlers.Audio
 
         // Clips
         private AudioClip _clipMedievalMusic;
+        private AudioClip _clipPeaceVillage;
+        private AudioClip _clipCombatMusic;
         private AudioClip _clipRiverLoop;
         private AudioClip _clipWindLoop;
         private AudioClip _clipBattleLoop;
         private AudioClip[] _clipsBird;
         private AudioClip[] _clipsSword;
-        private AudioClip _clipShieldParry;
+        private AudioClip[] _clipsShieldParry;
         private AudioClip[] _clipsWarScream;
-        private AudioClip _clipSoldierDefeat;
-        private AudioClip _clipSiegeImpact;
-        private AudioClip _clipBuildingCollapse;
+        private AudioClip[] _clipsSoldierDefeat;
+        private AudioClip[] _clipsSiegeImpact;
+        private AudioClip[] _clipsBuildingCollapse;
         private AudioClip[] _clipsHammer;
-        private AudioClip _clipSaw;
-        private AudioClip _clipAxe;
-        private AudioClip _clipTreeFall;
-        private AudioClip _clipPickaxe;
-        private AudioClip _clipStoneCrumble;
-        private AudioClip _clipBow;
-        private AudioClip _clipArrowHit;
-        private AudioClip _clipFarmScythe;
-        private AudioClip _clipFishingCast;
-        private AudioClip _clipFishingReel;
-        private AudioClip _clipPickup;
-        private AudioClip _clipUiClick;
-        private AudioClip _clipBlueprint;
-        private AudioClip _clipHorn;
-        private AudioClip _clipBuildDone;
-        private AudioClip _clipZoneDiscovered;
-        private AudioClip _clipRefund;
-        private AudioClip _clipVictory;
-        private AudioClip _clipDefeat;
+        private AudioClip[] _clipsSaw;
+        private AudioClip[] _clipsAxe;
+        private AudioClip[] _clipsTreeFall;
+        private AudioClip[] _clipsPickaxe;
+        private AudioClip[] _clipsStoneCrumble;
+        private AudioClip[] _clipsBow;
+        private AudioClip[] _clipsArrowHit;
+        private AudioClip[] _clipsFarmScythe;
+        private AudioClip[] _clipsFishingCast;
+        private AudioClip[] _clipsFishingReel;
+        private AudioClip[] _clipsPickup;
+        private AudioClip[] _clipsUiClick;
+        private AudioClip[] _clipsBlueprint;
+        private AudioClip[] _clipsHorn;
+        private AudioClip[] _clipsBuildDone;
+        private AudioClip[] _clipsZoneDiscovered;
+        private AudioClip[] _clipsRefund;
+        private AudioClip[] _clipsVictory;
+        private AudioClip[] _clipsDefeat;
 
         private readonly List<AudioClip> _allClips = new List<AudioClip>();
 
@@ -144,6 +176,7 @@ namespace SunnySettlers.Audio
             _uiSource.playOnAwake = false;
 
             _musicSource = CreateChildLoopSource("MedievalMusicSource", false, false);
+            _combatMusicSource = CreateChildLoopSource("CombatMusicSource", false, false);
             _riverAmbientSource = CreateChildLoopSource("RiverAmbientSource", true, true);
             _forestWindSource = CreateChildLoopSource("ForestWindSource", true, true);
             _battleAmbientSource = CreateChildLoopSource("BattleAmbientSource", true, true);
@@ -193,39 +226,99 @@ namespace SunnySettlers.Audio
             _allClips.Clear();
 
             _clipMedievalMusic = Register(MedievalMusicSynthesizer.CreateMedievalPeaceTrack());
-            _clipRiverLoop = Register(ProceduralSfxSynthesizer.CreateRiverFlowLoop(5.0f));
-            _clipWindLoop = Register(ProceduralSfxSynthesizer.CreateForestWindLoop(6.0f));
-            _clipBattleLoop = Register(ProceduralSfxSynthesizer.CreateBattleAmbianceLoop(4.5f));
+            // Imported Streaming clips are loaded from Resources and intentionally excluded from _allClips (GetData fails on Streaming).
+            _clipPeaceVillage = Resources.Load<AudioClip>("Audio/Music/MUS_Peace_SunlitVillage");
+            _clipCombatMusic = Resources.Load<AudioClip>("Audio/Music/MUS_Combat_Skirmish");
 
-            _clipsBird = RegisterAll(ProceduralSfxSynthesizer.CreateBirdChirpVariations());
-            _clipsSword = RegisterAll(ProceduralSfxSynthesizer.CreateSwordClashVariations());
-            _clipShieldParry = Register(ProceduralSfxSynthesizer.CreateShieldParry());
-            _clipsWarScream = RegisterAll(ProceduralSfxSynthesizer.CreateWarScreamVariations());
-            _clipSoldierDefeat = Register(ProceduralSfxSynthesizer.CreateSoldierDefeat());
-            _clipSiegeImpact = Register(ProceduralSfxSynthesizer.CreateSiegeImpact());
-            _clipBuildingCollapse = Register(ProceduralSfxSynthesizer.CreateBuildingCollapse());
+            _peacePlaylist.Clear();
+            if (_clipPeaceVillage != null)
+            {
+                _peacePlaylist.Add(new PeaceTrackEntry
+                {
+                    Clip = _clipPeaceVillage,
+                    BaseGain = 0.24f,
+                    PlayOnce = true,
+                    MaxPlayDuration = _clipPeaceVillage.length
+                });
+            }
+            else if (_clipMedievalMusic != null)
+            {
+                _peacePlaylist.Add(new PeaceTrackEntry
+                {
+                    Clip = _clipMedievalMusic,
+                    BaseGain = 0.44f,
+                    PlayOnce = false,
+                    MaxPlayDuration = _clipMedievalMusic.length * 2f
+                });
+            }
+            AudioClip customRiver = Resources.Load<AudioClip>("Audio/Ambience/AMB_RiverFlow");
+            AudioClip fallbackRiver = Register(ProceduralSfxSynthesizer.CreateRiverFlowLoop(5.0f));
+            _usingCustomRiverAmb = customRiver != null;
+            _clipRiverLoop = _usingCustomRiverAmb ? customRiver : fallbackRiver;
 
-            _clipsHammer = RegisterAll(ProceduralSfxSynthesizer.CreateBuilderHammerVariations());
-            _clipSaw = Register(ProceduralSfxSynthesizer.CreateBuilderSaw());
-            _clipAxe = Register(ProceduralSfxSynthesizer.CreateAxeChop());
-            _clipTreeFall = Register(ProceduralSfxSynthesizer.CreateTreeFall());
-            _clipPickaxe = Register(ProceduralSfxSynthesizer.CreatePickaxeMine());
-            _clipStoneCrumble = Register(ProceduralSfxSynthesizer.CreateStoneCrumble());
-            _clipBow = Register(ProceduralSfxSynthesizer.CreateBowShot());
-            _clipArrowHit = Register(ProceduralSfxSynthesizer.CreateArrowHit());
-            _clipFarmScythe = Register(ProceduralSfxSynthesizer.CreateFarmScythe());
-            _clipFishingCast = Register(ProceduralSfxSynthesizer.CreateFishingCast());
-            _clipFishingReel = Register(ProceduralSfxSynthesizer.CreateFishingReel());
-            _clipPickup = Register(ProceduralSfxSynthesizer.CreateDeliveryPickup());
+            AudioClip customWind = Resources.Load<AudioClip>("Audio/Ambience/AMB_ForestWind");
+            AudioClip fallbackWind = Register(ProceduralSfxSynthesizer.CreateForestWindLoop(6.0f));
+            _usingCustomWindAmb = customWind != null;
+            _clipWindLoop = _usingCustomWindAmb ? customWind : fallbackWind;
 
-            _clipUiClick = Register(ProceduralSfxSynthesizer.CreateUiClick());
-            _clipBlueprint = Register(ProceduralSfxSynthesizer.CreateBlueprintPlace());
-            _clipHorn = Register(ProceduralSfxSynthesizer.CreateWarHorn());
-            _clipBuildDone = Register(ProceduralSfxSynthesizer.CreateBuildComplete());
-            _clipZoneDiscovered = Register(ProceduralSfxSynthesizer.CreateZoneDiscovered());
-            _clipRefund = Register(ProceduralSfxSynthesizer.CreateRefundChime());
-            _clipVictory = Register(ProceduralSfxSynthesizer.CreateVictoryFanfare());
-            _clipDefeat = Register(ProceduralSfxSynthesizer.CreateDefeatHorn());
+            _clipBattleLoop = LoadAmbienceOrFallback("AMB_BattleSkirmish", Register(ProceduralSfxSynthesizer.CreateBattleAmbianceLoop(4.5f)));
+
+            _clipsBird = LoadSfxPoolOrFallback("SFX_Bird", RegisterAll(ProceduralSfxSynthesizer.CreateBirdChirpVariations()));
+            _clipsSword = LoadSfxPoolOrFallback("SFX_SwordClash", RegisterAll(ProceduralSfxSynthesizer.CreateSwordClashVariations()));
+            _clipsShieldParry = LoadSfxPoolOrFallback("SFX_ShieldParry", Register(ProceduralSfxSynthesizer.CreateShieldParry()));
+            _clipsWarScream = LoadSfxPoolOrFallback("SFX_WarScream", RegisterAll(ProceduralSfxSynthesizer.CreateWarScreamVariations()));
+            _clipsSoldierDefeat = LoadSfxPoolOrFallback("SFX_SoldierDefeat", Register(ProceduralSfxSynthesizer.CreateSoldierDefeat()));
+            _clipsSiegeImpact = LoadSfxPoolOrFallback("SFX_SiegeImpact", Register(ProceduralSfxSynthesizer.CreateSiegeImpact()));
+            _clipsBuildingCollapse = LoadSfxPoolOrFallback("SFX_BuildingCollapse", Register(ProceduralSfxSynthesizer.CreateBuildingCollapse()));
+
+            _clipsHammer = LoadSfxPoolOrFallback("SFX_Hammer", RegisterAll(ProceduralSfxSynthesizer.CreateBuilderHammerVariations()));
+            _clipsSaw = LoadSfxPoolOrFallback("SFX_BuilderSaw", Register(ProceduralSfxSynthesizer.CreateBuilderSaw()));
+            _clipsAxe = LoadSfxPoolOrFallback("SFX_AxeChop", Register(ProceduralSfxSynthesizer.CreateAxeChop()));
+            _clipsTreeFall = LoadSfxPoolOrFallback("SFX_TreeFall", Register(ProceduralSfxSynthesizer.CreateTreeFall()));
+            _clipsPickaxe = LoadSfxPoolOrFallback("SFX_PickaxeMine", Register(ProceduralSfxSynthesizer.CreatePickaxeMine()));
+            _clipsStoneCrumble = LoadSfxPoolOrFallback("SFX_StoneCrumble", Register(ProceduralSfxSynthesizer.CreateStoneCrumble()));
+            _clipsBow = LoadSfxPoolOrFallback("SFX_BowShot", Register(ProceduralSfxSynthesizer.CreateBowShot()));
+            _clipsArrowHit = LoadSfxPoolOrFallback("SFX_ArrowHit", Register(ProceduralSfxSynthesizer.CreateArrowHit()));
+            _clipsFarmScythe = LoadSfxPoolOrFallback("SFX_FarmScythe", Register(ProceduralSfxSynthesizer.CreateFarmScythe()));
+            _clipsFishingCast = LoadSfxPoolOrFallback("SFX_FishingCast", Register(ProceduralSfxSynthesizer.CreateFishingCast()));
+            _clipsFishingReel = LoadSfxPoolOrFallback("SFX_FishingReel", Register(ProceduralSfxSynthesizer.CreateFishingReel()));
+            _clipsPickup = LoadSfxPoolOrFallback("SFX_Pickup", Register(ProceduralSfxSynthesizer.CreateDeliveryPickup()));
+
+            _clipsUiClick = LoadSfxPoolOrFallback("SFX_UiClick", Register(ProceduralSfxSynthesizer.CreateUiClick()));
+            _clipsBlueprint = LoadSfxPoolOrFallback("SFX_Blueprint", Register(ProceduralSfxSynthesizer.CreateBlueprintPlace()));
+            _clipsHorn = LoadSfxPoolOrFallback("SFX_WarHorn", Register(ProceduralSfxSynthesizer.CreateWarHorn()));
+            _clipsBuildDone = LoadSfxPoolOrFallback("SFX_BuildComplete", Register(ProceduralSfxSynthesizer.CreateBuildComplete()));
+            _clipsZoneDiscovered = LoadSfxPoolOrFallback("SFX_ZoneDiscovered", Register(ProceduralSfxSynthesizer.CreateZoneDiscovered()));
+            _clipsRefund = LoadSfxPoolOrFallback("SFX_Refund", Register(ProceduralSfxSynthesizer.CreateRefundChime()));
+            _clipsVictory = LoadSfxPoolOrFallback("SFX_Victory", Register(ProceduralSfxSynthesizer.CreateVictoryFanfare()));
+            _clipsDefeat = LoadSfxPoolOrFallback("SFX_Defeat", Register(ProceduralSfxSynthesizer.CreateDefeatHorn()));
+        }
+
+        private static AudioClip LoadAmbienceOrFallback(string resourceName, AudioClip fallback)
+        {
+            AudioClip loaded = Resources.Load<AudioClip>("Audio/Ambience/" + resourceName);
+            return loaded != null ? loaded : fallback;
+        }
+
+        private static AudioClip[] LoadSfxPoolOrFallback(string baseName, params AudioClip[] fallback)
+        {
+            var variations = new List<AudioClip>();
+            for (int i = 0; i < 8; i++)
+            {
+                AudioClip variant = Resources.Load<AudioClip>($"Audio/SFX/{baseName}_{i}");
+                if (variant != null) variations.Add(variant);
+            }
+            if (variations.Count > 0)
+            {
+                return variations.ToArray();
+            }
+
+            AudioClip single = Resources.Load<AudioClip>("Audio/SFX/" + baseName);
+            if (single != null)
+            {
+                return new[] { single };
+            }
+            return fallback;
         }
 
         private AudioClip Register(AudioClip clip)
@@ -249,10 +342,9 @@ namespace SunnySettlers.Audio
             {
                 return;
             }
-            if (_musicSource != null && _clipMedievalMusic != null)
+            if (_musicSource != null && _peacePlaylist.Count > 0)
             {
-                _musicSource.clip = _clipMedievalMusic;
-                _musicSource.Play();
+                StartPeaceTrack(0);
             }
             if (_riverAmbientSource != null && _clipRiverLoop != null)
             {
@@ -305,8 +397,20 @@ namespace SunnySettlers.Audio
             float duck = _isDucked ? 0.45f : 1f;
             if (_musicSource != null)
             {
-                float gain = _musicCombatFade <= 0.01f ? 0f : MusicVolume * 0.44f * duck * _musicCombatFade * _musicEndFade;
+                float baseGain = (_peaceTrackIndex >= 0 && _peaceTrackIndex < _peacePlaylist.Count)
+                    ? _peacePlaylist[_peaceTrackIndex].BaseGain
+                    : 0.44f;
+                float gain = (_inPeaceSilenceGap || _musicCombatFade <= 0.01f)
+                    ? 0f
+                    : MusicVolume * baseGain * duck * _peaceTrackFade * _musicCombatFade * _musicEndFade;
                 _musicSource.volume = gain;
+            }
+            if (_combatMusicSource != null)
+            {
+                float combatGain = (_clipCombatMusic == null || _combatMusicFade <= 0.005f)
+                    ? 0f
+                    : MusicVolume * 0.26f * duck * _combatMusicFade * _musicEndFade;
+                _combatMusicSource.volume = combatGain;
             }
             if (_uiSource != null)
             {
@@ -314,12 +418,14 @@ namespace SunnySettlers.Audio
             }
             if (_riverAmbientSource != null)
             {
-                _riverAmbientSource.volume = GetEffectiveSfxVolume(0.28f * duck);
+                float riverBase = _usingCustomRiverAmb ? 0.065f : 0.22f;
+                _riverAmbientSource.volume = GetEffectiveSfxVolume(riverBase * duck);
             }
             if (_forestWindSource != null)
             {
                 float densityScale = Mathf.Lerp(0.35f, 1.0f, Mathf.Clamp01(_localTreeCount / 7f));
-                _forestWindSource.volume = GetEffectiveSfxVolume(0.24f * densityScale * duck);
+                float windBase = _usingCustomWindAmb ? 0.055f : 0.18f;
+                _forestWindSource.volume = GetEffectiveSfxVolume(windBase * densityScale * duck);
             }
             if (_battleAmbientSource != null)
             {
@@ -333,7 +439,7 @@ namespace SunnySettlers.Audio
             {
                 return;
             }
-            float udt = Time.unscaledDeltaTime;
+            float udt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             var director = SettlementDirector.Instance;
             bool inCombat = director != null && director.IsCombatActive;
             GameState gState = GameManager.Instance != null ? GameManager.Instance.State : GameState.Playing;
@@ -359,6 +465,80 @@ namespace SunnySettlers.Audio
             }
 
             _musicEndFade = Mathf.MoveTowards(_musicEndFade, endScreen ? 0f : 1f, udt / 1.2f);
+
+            // Pause peace track during combat and resume when peace returns
+            if (_musicCombatFade <= 0.01f && _musicSource != null && _musicSource.isPlaying)
+            {
+                _musicSource.Pause();
+                _peacePausedForCombat = true;
+            }
+            else if (_musicCombatFade > 0.01f && _peacePausedForCombat && !_inPeaceSilenceGap && !endScreen)
+            {
+                if (_musicSource != null) _musicSource.UnPause();
+                _peacePausedForCombat = false;
+            }
+
+            // Classic Settlers-style peace playlist: play track, then pause for pure nature ambience before next track
+            if (!inCombat && !endScreen && _peacePlaylist.Count > 0)
+            {
+                if (_inPeaceSilenceGap)
+                {
+                    _peaceSilenceGapTimer -= udt;
+                    if (_peaceSilenceGapTimer <= 0f)
+                    {
+                        StartPeaceTrack((_peaceTrackIndex + 1) % _peacePlaylist.Count);
+                    }
+                }
+                else if (!_peacePausedForCombat)
+                {
+                    if (_musicSource != null && _musicSource.isPlaying)
+                    {
+                        _peacePlaybackStarted = true;
+                    }
+                    PeaceTrackEntry entry = _peacePlaylist[_peaceTrackIndex];
+                    if (entry.PlayOnce)
+                    {
+                        _peaceTrackFade = Mathf.MoveTowards(_peaceTrackFade, 1f, udt / 0.4f);
+                        if (_peacePlaybackStarted && (_musicSource == null || !_musicSource.isPlaying) && Application.isFocused)
+                        {
+                            EnterPeaceSilenceGap();
+                        }
+                    }
+                    else
+                    {
+                        _peaceTrackElapsed += udt;
+                        float fadeTarget = _peaceTrackElapsed >= (entry.MaxPlayDuration - PeaceTrackFadeOutSec) ? 0f : 1f;
+                        float fadeDur = fadeTarget > _peaceTrackFade ? PeaceTrackFadeInSec : PeaceTrackFadeOutSec;
+                        _peaceTrackFade = Mathf.MoveTowards(_peaceTrackFade, fadeTarget, udt / fadeDur);
+                        if (_peaceTrackElapsed >= entry.MaxPlayDuration)
+                        {
+                            EnterPeaceSilenceGap();
+                        }
+                    }
+                }
+            }
+
+            // Dynamic combat music cue
+            if (inCombat && !endScreen && _clipCombatMusic != null)
+            {
+                if (_combatMusicSource != null && !_combatMusicSource.isPlaying)
+                {
+                    _combatMusicSource.clip = _clipCombatMusic;
+                    _combatMusicSource.loop = true;
+                    _combatMusicSource.time = 0f;
+                    _combatMusicSource.Play();
+                }
+                _combatMusicFade = Mathf.MoveTowards(_combatMusicFade, 1f, udt / 0.85f);
+            }
+            else
+            {
+                _combatMusicFade = Mathf.MoveTowards(_combatMusicFade, 0f, udt / 1.5f);
+                if (_combatMusicFade <= 0.005f && _combatMusicSource != null && _combatMusicSource.isPlaying)
+                {
+                    _combatMusicSource.Stop();
+                    _combatMusicFade = 0f;
+                }
+            }
 
             float targetBattleFade = (inCombat && director.ActiveFighterCount >= 2 && !endScreen) ? 1f : 0f;
             _battleAmbientFade = Mathf.MoveTowards(_battleAmbientFade, targetBattleFade, udt / 0.5f);
@@ -418,6 +598,37 @@ namespace SunnySettlers.Audio
             RefreshVolumes();
         }
 
+        private void StartPeaceTrack(int idx)
+        {
+            if (_musicSource == null || _peacePlaylist.Count == 0)
+            {
+                return;
+            }
+            _peaceTrackIndex = ((idx % _peacePlaylist.Count) + _peacePlaylist.Count) % _peacePlaylist.Count;
+            PeaceTrackEntry entry = _peacePlaylist[_peaceTrackIndex];
+            _inPeaceSilenceGap = false;
+            _peaceTrackElapsed = 0f;
+            _peaceTrackFade = 0f;
+            _peacePausedForCombat = false;
+            _peacePlaybackStarted = false;
+            _musicSource.clip = entry.Clip;
+            _musicSource.loop = !entry.PlayOnce;
+            _musicSource.time = 0f;
+            _musicSource.Play();
+        }
+
+        private void EnterPeaceSilenceGap()
+        {
+            if (_musicSource != null)
+            {
+                _musicSource.Stop();
+            }
+            _inPeaceSilenceGap = true;
+            _peaceSilenceGapTimer = Random.Range(PeaceSilenceGapMinSec, PeaceSilenceGapMaxSec);
+            _peaceTrackFade = 0f;
+            _peacePlaybackStarted = false;
+        }
+
         private Vector3 GetCameraFocusPoint()
         {
             if (_mainCam == null) _mainCam = Camera.main;
@@ -427,22 +638,22 @@ namespace SunnySettlers.Audio
         }
 
         // Public SFX playback API
-        public void PlayUiClick() => Play2D(_clipUiClick, 0.65f);
-        public void PlayPickupBlip(Vector3 pos) => Play3D(_clipPickup, pos, 0.42f, Random.Range(0.92f, 1.08f));
-        public void PlayPlaceBlueprint(Vector3 pos) => Play3D(_clipBlueprint, pos, 0.56f, 1f);
+        public void PlayUiClick() => Play2DVariation(_clipsUiClick, 0.36f);
+        public void PlayPickupBlip(Vector3 pos) => Play3DVariation(_clipsPickup, pos, 0.42f, Random.Range(0.92f, 1.08f));
+        public void PlayPlaceBlueprint(Vector3 pos) => Play3DVariation(_clipsBlueprint, pos, 0.56f, 1f);
         public void PlayHammer(Vector3 pos) => Play3DVariation(_clipsHammer, pos, 0.52f, Random.Range(0.92f, 1.12f));
-        public void PlaySaw(Vector3 pos) => Play3D(_clipSaw, pos, 0.34f, Random.Range(0.95f, 1.08f));
-        public void PlayAxeChop(Vector3 pos) => Play3D(_clipAxe, pos, 0.54f, Random.Range(0.90f, 1.10f));
-        public void PlayTreeFall(Vector3 pos) => Play3D(_clipTreeFall, pos, 0.58f, Random.Range(0.94f, 1.06f));
-        public void PlayPickaxe(Vector3 pos) => Play3D(_clipPickaxe, pos, 0.48f, Random.Range(0.92f, 1.12f));
-        public void PlayStoneCrumble(Vector3 pos) => Play3D(_clipStoneCrumble, pos, 0.55f, Random.Range(0.94f, 1.06f));
-        public void PlayBowTwang(Vector3 pos) => Play3D(_clipBow, pos, 0.52f, Random.Range(0.95f, 1.06f));
-        public void PlayArrowHit(Vector3 pos) => Play3D(_clipArrowHit, pos, 0.44f, Random.Range(0.92f, 1.08f));
-        public void PlayFarmSwish(Vector3 pos) => Play3D(_clipFarmScythe, pos, 0.40f, Random.Range(0.92f, 1.10f));
-        public void PlayFishingCast(Vector3 pos) => Play3D(_clipFishingCast, pos, 0.48f, Random.Range(0.94f, 1.06f));
-        public void PlayFishingReel(Vector3 pos) => Play3D(_clipFishingReel, pos, 0.48f, Random.Range(0.92f, 1.08f));
+        public void PlaySaw(Vector3 pos) => Play3DVariation(_clipsSaw, pos, 0.34f, Random.Range(0.95f, 1.08f));
+        public void PlayAxeChop(Vector3 pos) => Play3DVariation(_clipsAxe, pos, 0.54f, Random.Range(0.90f, 1.10f));
+        public void PlayTreeFall(Vector3 pos) => Play3DVariation(_clipsTreeFall, pos, 0.58f, Random.Range(0.94f, 1.06f));
+        public void PlayPickaxe(Vector3 pos) => Play3DVariation(_clipsPickaxe, pos, 0.48f, Random.Range(0.92f, 1.12f));
+        public void PlayStoneCrumble(Vector3 pos) => Play3DVariation(_clipsStoneCrumble, pos, 0.55f, Random.Range(0.94f, 1.06f));
+        public void PlayBowTwang(Vector3 pos) => Play3DVariation(_clipsBow, pos, 0.52f, Random.Range(0.95f, 1.06f));
+        public void PlayArrowHit(Vector3 pos) => Play3DVariation(_clipsArrowHit, pos, 0.44f, Random.Range(0.92f, 1.08f));
+        public void PlayFarmSwish(Vector3 pos) => Play3DVariation(_clipsFarmScythe, pos, 0.40f, Random.Range(0.92f, 1.10f));
+        public void PlayFishingCast(Vector3 pos) => Play3DVariation(_clipsFishingCast, pos, 0.48f, Random.Range(0.94f, 1.06f));
+        public void PlayFishingReel(Vector3 pos) => Play3DVariation(_clipsFishingReel, pos, 0.48f, Random.Range(0.92f, 1.08f));
         public void PlayWaterSplash(Vector3 pos) => PlayFishingReel(pos);
-        public void PlayBirdChirp(Vector3 pos) => Play3DVariation(_clipsBird, pos, 0.34f, Random.Range(0.92f, 1.12f));
+        public void PlayBirdChirp(Vector3 pos) => Play3DVariation(_clipsBird, pos, 0.20f, Random.Range(0.92f, 1.12f));
 
         public void PlaySwordClash(Vector3 pos)
         {
@@ -451,7 +662,7 @@ namespace SunnySettlers.Audio
             Play3DVariation(_clipsSword, pos, 0.58f, Random.Range(0.90f, 1.14f));
         }
 
-        public void PlayShieldParry(Vector3 pos) => Play3D(_clipShieldParry, pos, 0.52f, Random.Range(0.92f, 1.08f));
+        public void PlayShieldParry(Vector3 pos) => Play3DVariation(_clipsShieldParry, pos, 0.52f, Random.Range(0.92f, 1.08f));
 
         public void PlayWarScream(Vector3 pos)
         {
@@ -460,21 +671,27 @@ namespace SunnySettlers.Audio
             Play3DVariation(_clipsWarScream, pos, 0.52f, Random.Range(0.90f, 1.10f));
         }
 
-        public void PlaySoldierDefeat(Vector3 pos) => Play3D(_clipSoldierDefeat, pos, 0.56f, Random.Range(0.92f, 1.06f));
-        public void PlaySiegeImpact(Vector3 pos) => Play3D(_clipSiegeImpact, pos, 0.62f, Random.Range(0.92f, 1.08f));
-        public void PlayBuildingCollapse(Vector3 pos) => Play3D(_clipBuildingCollapse, pos, 0.72f, Random.Range(0.95f, 1.05f));
+        public void PlaySoldierDefeat(Vector3 pos) => Play3DVariation(_clipsSoldierDefeat, pos, 0.56f, Random.Range(0.92f, 1.06f));
+        public void PlaySiegeImpact(Vector3 pos) => Play3DVariation(_clipsSiegeImpact, pos, 0.62f, Random.Range(0.92f, 1.08f));
+        public void PlayBuildingCollapse(Vector3 pos) => Play3DVariation(_clipsBuildingCollapse, pos, 0.72f, Random.Range(0.95f, 1.05f));
 
         public void PlayWarHorn(Vector3 pos)
         {
             var director = SettlementDirector.Instance;
             if (director != null && director.Fog != null && !director.Fog.IsPositionExplored(director.LocalFaction, pos)) return;
-            Play2D(_clipHorn, 0.66f);
+            Play2DVariation(_clipsHorn, 0.66f);
         }
-        public void PlayBuildComplete(Vector3 pos) => Play2D(_clipBuildDone, 0.58f);
-        public void PlayZoneDiscovered(Vector3 pos) => Play2D(_clipZoneDiscovered, 0.55f);
-        public void PlayRefundChime(Vector3 pos) => Play2D(_clipRefund, 0.60f);
-        public void PlayVictoryFanfare() => Play2D(_clipVictory, 0.76f);
-        public void PlayDefeatHorn() => Play2D(_clipDefeat, 0.74f);
+        public void PlayBuildComplete(Vector3 pos) => Play2DVariation(_clipsBuildDone, 0.45f);
+        public void PlayZoneDiscovered(Vector3 pos) => Play2DVariation(_clipsZoneDiscovered, 0.36f);
+        public void PlayRefundChime(Vector3 pos) => Play2DVariation(_clipsRefund, 0.50f);
+        public void PlayVictoryFanfare() => Play2DVariation(_clipsVictory, 0.46f);
+        public void PlayDefeatHorn() => Play2DVariation(_clipsDefeat, 0.48f);
+
+        private void Play2DVariation(AudioClip[] pool, float gain)
+        {
+            if (pool == null || pool.Length == 0) return;
+            Play2D(pool[Random.Range(0, pool.Length)], gain);
+        }
 
         private void Play2D(AudioClip clip, float gain)
         {

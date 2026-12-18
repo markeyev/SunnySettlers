@@ -183,7 +183,7 @@ namespace SunnySettlers.Gameplay
                     attackerEconomy.RefundReserved(ReservedWood, ReservedStone);
                     FloatingFeedback.SpawnText(
                         RallyPoint + Vector3.up * 2.4f,
-                        $"Attack Repelled! +{ReservedWood}W +{ReservedStone}S Refunded",
+                        $"Attack Repelled! {GameConfig.FormatBuildCostShort(ReservedWood, ReservedStone, "+", " ")} Refunded",
                         Palette.AccentGold,
                         1.1f);
                     TargetTower.DestroyBuilding(true);

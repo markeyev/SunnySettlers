@@ -1,5 +1,22 @@
 # Sunny Settlers — Release Notes
 
+## v0.39.0 (2026-12-18)
+
+### Client (v0.39.0)
+
+- **Brand-New Soundtrack & Sound Effects**:
+  - Replaced legacy synthesized music and ambient tracks with a full new **Peace** and **Combat** soundtrack, stereo nature ambience (`AMB_RiverFlow`, `AMB_ForestWind`), and rich spatialized **SFX** across gathering, construction, combat, alarms, and UI interactions.
+- **Reinforced Town Halls (1,000 HP)**:
+  - Increased **Town Hall** health from `320 HP` to **`1,000 HP`** (more than 3× Watchtower health), giving defenders real breathing room to rally against early rushes and match the resilience of a fortified Militia Bellhouse.
+- **Accurate Multi-Player Combat Alerts (1v1, 2v2 & 3P/4P Free-for-All)**:
+  - Rebuilt all battle, Militia Bellhouse, Watchtower siege, and kingdom elimination messages around the viewing player's faction, alliance, and Fog of War visibility — third-party clashes (such as Gold vs. Red while playing Blue) never falsely claim your own forces or Militia are under attack, and fogged battles stay hidden.
+- **Cleaner Build Cost Tooltips**:
+  - Removed redundant `"0 Stone"` entries from Wood-only building hover hints, insufficient-resource notices, and assault refund popups so buildings like Woodcutter's Hut and Stone Quarry simply show `"2 Wood"` or `"3 Wood"`.
+
+### Server (v0.39.0)
+
+- Updated dedicated multiplayer server binary to **v0.39.0** with reinforced `1,000 HP` Town Halls and perspective-aware combat alert broadcasting across 2–4 player matches (minimum compatible client version **0.39.0**).
+
 ## v0.38.1 (2026-12-18)
 
 ### Client (v0.38.1)
