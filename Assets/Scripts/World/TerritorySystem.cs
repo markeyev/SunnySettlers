@@ -349,8 +349,9 @@ namespace SunnySettlers.World
                     if (b.Type != BuildingType.TownHall && b.Type != BuildingType.DefenseTower) continue;
 
                     Vector2Int zc = WorldToZone(b.transform.position);
-                    // Completed TownHall or DefenseTower controls its zone
-                    if (_zoneControllers[zc.x, zc.y] == null || b.Type == BuildingType.DefenseTower)
+                    // Completed TownHall or first completed DefenseTower controls its zone
+                    if (_zoneControllers[zc.x, zc.y] == null
+                        || (b.Type == BuildingType.DefenseTower && _zoneControllers[zc.x, zc.y].Type != BuildingType.TownHall && _zoneControllers[zc.x, zc.y].Type != BuildingType.DefenseTower))
                     {
                         _zoneOwners[zc.x, zc.y] = b.Owner;
                         _zoneControllers[zc.x, zc.y] = b;
@@ -589,17 +590,24 @@ namespace SunnySettlers.World
                 return false;
             }
 
-            // Reject if builder already has a DefenseTower / blueprint / assault inside this zone
+            // Reject if builder or an ally already has a DefenseTower / blueprint / TownHall inside this zone
             if (buildings != null)
             {
                 for (int i = 0; i < buildings.Count; i++)
                 {
                     BuildingInstance b = buildings[i];
                     if (b == null || b.IsDestroyed) continue;
-                    if (WorldToZone(b.transform.position) != zone) continue;
-                    if (b.Owner == builderFaction && (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall))
+                    if (WorldToZone(b.transform.position) != zone && b.ZoneCoord != zone) continue;
+                    if (b.Type != BuildingType.DefenseTower && b.Type != BuildingType.TownHall) continue;
+
+                    if (b.Owner == builderFaction)
                     {
                         reason = "Only 1 Watchtower allowed per zone!";
+                        return false;
+                    }
+                    if (AreAllies(builderFaction, b.Owner))
+                    {
+                        reason = $"Ally {FactionUtility.GetDisplayName(b.Owner)} already has a Watchtower in this zone!";
                         return false;
                     }
                 }
@@ -709,7 +717,7 @@ namespace SunnySettlers.World
             {
                 BuildingInstance b = buildings[i];
                 if (b == null || b.IsDestroyed || b.Owner != enemyFaction) continue;
-                if (WorldToZone(b.transform.position) != zone) continue;
+                if (WorldToZone(b.transform.position) != zone && b.ZoneCoord != zone) continue;
                 if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
                 {
                     if (b.State == BuildingState.Complete) return b;
@@ -727,7 +735,7 @@ namespace SunnySettlers.World
             {
                 BuildingInstance b = buildings[i];
                 if (b == null || b.IsDestroyed || !AreEnemies(attackerFaction, b.Owner)) continue;
-                if (WorldToZone(b.transform.position) != zone) continue;
+                if (WorldToZone(b.transform.position) != zone && b.ZoneCoord != zone) continue;
                 if (b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
                 {
                     if (b.State == BuildingState.Complete) return b;

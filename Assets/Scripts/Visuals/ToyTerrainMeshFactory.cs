@@ -1688,12 +1688,164 @@ namespace SunnySettlers.Visuals
         }
 
         /// <summary>
+        /// Builds a solid 3D terrain-conforming plowed earth bed with lengthwise crop furrows and
+        /// a sloped outer embankment skirt embedded into the hillside so it never floats on slopes.
+        /// </summary>
+        public static Mesh Create3DFurrowedSoilBedMesh(
+            int seed,
+            float halfWidth,
+            float halfDepth,
+            Func<float, float, float> sampleLocalGroundY,
+            int gridX = 14,
+            int gridZ = 12,
+            float bedRise = 0.14f,
+            float furrowAmp = 0.055f,
+            float skirtDepth = 0.55f)
+        {
+            gridX = Mathf.Max(4, gridX);
+            gridZ = Mathf.Max(4, gridZ);
+
+            int strideX = gridX + 1;
+            int topVertCount = strideX * (gridZ + 1);
+            int rimCount = 2 * (gridX + gridZ);
+            var verts = new List<Vector3>(topVertCount + rimCount * 2);
+            var uvs = new List<Vector2>(topVertCount + rimCount * 2);
+            var tris = new List<int>(gridX * gridZ * 6 + rimCount * 6);
+
+            var topPositions = new Vector3[topVertCount];
+            var groundHeights = new float[topVertCount];
+            var topUvs = new Vector2[topVertCount];
+
+            for (int iz = 0; iz <= gridZ; iz++)
+            {
+                float v = iz / (float)gridZ;
+                float szRaw = v * 2f - 1f;
+                for (int ix = 0; ix <= gridX; ix++)
+                {
+                    float u = ix / (float)gridX;
+                    float sxRaw = u * 2f - 1f;
+
+                    float maxAbs = Mathf.Max(Mathf.Abs(sxRaw), Mathf.Abs(szRaw));
+                    float sx = sxRaw;
+                    float sz = szRaw;
+                    if (maxAbs > 0.0001f)
+                    {
+                        float superR = Mathf.Pow(
+                            Mathf.Pow(Mathf.Abs(sxRaw), 3.8f) + Mathf.Pow(Mathf.Abs(szRaw), 3.8f),
+                            1f / 3.8f);
+                        float scale = maxAbs / Mathf.Max(0.0001f, superR);
+                        sx *= scale;
+                        sz *= scale;
+                    }
+
+                    // Gentle deterministic organic waviness near outer rim
+                    float edgeFactor = Mathf.SmoothStep(0.55f, 1.0f, maxAbs);
+                    float ang = Mathf.Atan2(sz, sx);
+                    float wobble = 1f + edgeFactor * (
+                        Mathf.Sin(ang * 3f + seed * 0.37f) * 0.035f +
+                        Mathf.Cos(ang * 5f + seed * 0.71f) * 0.025f);
+                    float lx = sx * halfWidth * wobble;
+                    float lz = sz * halfDepth * wobble;
+
+                    float groundY = sampleLocalGroundY != null ? sampleLocalGroundY(lx, lz) : 0f;
+                    float interiorMask = 1f - Mathf.SmoothStep(0.76f, 1.0f, maxAbs);
+                    float furrowWave = Mathf.Cos(v * Mathf.PI * 12f) * furrowAmp;
+                    float topY = groundY + 0.04f + interiorMask * (bedRise + furrowWave);
+
+                    int idx = iz * strideX + ix;
+                    topPositions[idx] = new Vector3(lx, topY, lz);
+                    groundHeights[idx] = groundY;
+                    topUvs[idx] = new Vector2(u, v);
+                    verts.Add(topPositions[idx]);
+                    uvs.Add(topUvs[idx]);
+                }
+            }
+
+            for (int iz = 0; iz < gridZ; iz++)
+            {
+                for (int ix = 0; ix < gridX; ix++)
+                {
+                    int i00 = iz * strideX + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + strideX;
+                    int i11 = i01 + 1;
+
+                    tris.Add(i00); tris.Add(i01); tris.Add(i11);
+                    tris.Add(i00); tris.Add(i11); tris.Add(i10);
+                }
+            }
+
+            // Collect CCW perimeter loop so side embankment walls wrap seamlessly into terrain
+            var perimeterIndices = new List<int>(rimCount);
+            for (int ix = 0; ix <= gridX; ix++) perimeterIndices.Add(ix);
+            for (int iz = 1; iz <= gridZ; iz++) perimeterIndices.Add(iz * strideX + gridX);
+            for (int ix = gridX - 1; ix >= 0; ix--) perimeterIndices.Add(gridZ * strideX + ix);
+            for (int iz = gridZ - 1; iz >= 1; iz--) perimeterIndices.Add(iz * strideX);
+
+            int skirtStartVert = verts.Count;
+            for (int k = 0; k < perimeterIndices.Count; k++)
+            {
+                int topIdx = perimeterIndices[k];
+                Vector3 tp = topPositions[topIdx];
+                Vector2 outXZ = new Vector2(tp.x, tp.z);
+                outXZ = outXZ.sqrMagnitude > 0.0001f ? outXZ.normalized : Vector2.up;
+
+                verts.Add(tp);
+                uvs.Add(topUvs[topIdx]);
+
+                Vector3 bp = new Vector3(
+                    tp.x + outXZ.x * 0.28f,
+                    groundHeights[topIdx] - skirtDepth,
+                    tp.z + outXZ.y * 0.28f);
+                verts.Add(bp);
+                uvs.Add(topUvs[topIdx]);
+            }
+
+            for (int k = 0; k < perimeterIndices.Count; k++)
+            {
+                int next = (k + 1) % perimeterIndices.Count;
+                int t0 = skirtStartVert + k * 2;
+                int b0 = t0 + 1;
+                int t1 = skirtStartVert + next * 2;
+                int b1 = t1 + 1;
+
+                tris.Add(t0); tris.Add(t1); tris.Add(b1);
+                tris.Add(t0); tris.Add(b1); tris.Add(b0);
+            }
+
+            Mesh mesh = new Mesh { name = $"M_FurrowedSoilBed3D_{seed}" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.SetUVs(0, uvs);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>
         /// Builds a batched double-sided golden wheat crop field arranged along tilled rows with fuller nodding ears.
         /// </summary>
         public static Mesh CreateBatchedWheatFieldMesh(int seed, float halfWidth, float halfDepth, int rowCount, int stalksPerRow)
         {
-            string key = $"wheat:{seed}:{halfWidth:F2}:{halfDepth:F2}:{rowCount}:{stalksPerRow}";
-            if (MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+            return CreateBatchedWheatFieldMesh(seed, halfWidth, halfDepth, rowCount, stalksPerRow, null, 0f);
+        }
+
+        /// <summary>
+        /// Builds a batched double-sided golden wheat crop field conformed onto sampled local ground heights.
+        /// </summary>
+        public static Mesh CreateBatchedWheatFieldMesh(
+            int seed,
+            float halfWidth,
+            float halfDepth,
+            int rowCount,
+            int stalksPerRow,
+            Func<float, float, float> sampleLocalGroundY,
+            float baseSoilOffset = 0.14f)
+        {
+            string key = sampleLocalGroundY == null
+                ? $"wheat:{seed}:{halfWidth:F2}:{halfDepth:F2}:{rowCount}:{stalksPerRow}:{baseSoilOffset:F3}"
+                : null;
+            if (key != null && MeshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
 
             int clusters = rowCount * stalksPerRow * 2;
             int vertsPerStalk = 12; // 6 front + 6 back (stem + plump grain ear)
@@ -1713,10 +1865,10 @@ namespace SunnySettlers.Visuals
                     for (int sub = 0; sub < 2; sub++)
                     {
                         int salt = r * 73 + c * 19 + sub * 7;
-                        Vector3 pos = new Vector3(
-                            xBase + HashSigned(seed, salt + 1) * 0.24f,
-                            0f,
-                            zBase + HashSigned(seed, salt + 2) * 0.16f);
+                        float px = xBase + HashSigned(seed, salt + 1) * 0.24f;
+                        float pz = zBase + HashSigned(seed, salt + 2) * 0.16f;
+                        float py = (sampleLocalGroundY != null ? sampleLocalGroundY(px, pz) : 0f) + baseSoilOffset;
+                        Vector3 pos = new Vector3(px, py, pz);
 
                         float yaw = HashFloat(seed, salt + 3) * Mathf.PI * 2f;
                         Vector3 leanDir = new Vector3(Mathf.Cos(yaw), 0f, Mathf.Sin(yaw));
@@ -1775,7 +1927,7 @@ namespace SunnySettlers.Visuals
             mesh.uv = uvs;
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            MeshCache[key] = mesh;
+            if (key != null) MeshCache[key] = mesh;
             return mesh;
         }
 

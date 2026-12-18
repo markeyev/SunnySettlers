@@ -2327,6 +2327,11 @@ namespace SunnySettlers.World
                 Vector3 pos = Topology.ClampInsideZone(center + new Vector3(Mathf.Cos(ang) * 5.2f, 0f, Mathf.Sin(ang) * 5.2f), zone, 0.8f);
                 if (WorldToZoneCoord(pos) != zone) continue;
                 bool tooClose = false;
+                for (int h = 0; h < _townHallPositions.Length; h++)
+                {
+                    if (_townHallPositions[h] != Vector3.zero && PlanarDist(pos, _townHallPositions[h]) < 4.5f) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
                 for (int n = 0; n < ResourceNodes.Count; n++)
                 {
                     if (PlanarDist(pos, ResourceNodes[n].transform.position) < 1.6f) { tooClose = true; break; }
@@ -3104,8 +3109,14 @@ namespace SunnySettlers.World
             // Collect river sample indices along Arm 0 cleanly away from center hub & bridges, then rotate to all N arms
             float arm0Ang = Topology.GetRiverArmAngle(0);
             Vector2 arm0Dir = new Vector2(Mathf.Cos(arm0Ang), Mathf.Sin(arm0Ang));
+            Vector2 perp = new Vector2(-arm0Dir.y, arm0Dir.x);
+            Vector2 sector0Dir = new Vector2(Mathf.Cos(Topology.Sector0CenterAngle), Mathf.Sin(Topology.Sector0CenterAngle));
+            Vector2 bankDir0 = Vector2.Dot(perp, sector0Dir) >= 0f ? perp : -perp;
+            Vector2Int centerCoord = Topology.GetCenterZoneCoord();
+
             var arm0Quiet = new List<int>();
             var arm0Fallback = new List<int>();
+            var arm0Any = new List<int>();
 
             for (int i = 0; i < _riverSamples.Count; i++)
             {
@@ -3113,12 +3124,12 @@ namespace SunnySettlers.World
                 Vector2 p2 = new Vector2(p.x, p.z);
                 float along = Vector2.Dot(p2, arm0Dir);
                 if (along < 12.0f) continue;
-                Vector2 perp = new Vector2(-arm0Dir.y, arm0Dir.x);
                 if (Mathf.Abs(Vector2.Dot(p2, perp) - SampleRiverArmWobble(along)) > 0.65f) continue;
+                if (!IsInsidePlayableIsland(p, 5.5f)) continue;
 
-                Vector2Int zone = WorldToZoneCoord(p);
-                if (IsAnyHomeZoneCoord(zone)) continue;
-                if (Topology.GetDistanceToZoneBorder(zone, p) < 2.2f) continue;
+                Vector3 bankSample = p + new Vector3(bankDir0.x, 0f, bankDir0.y) * 3.0f;
+                Vector2Int zone = WorldToZoneCoord(bankSample);
+                if (IsAnyHomeZoneCoord(zone) || zone == centerCoord) continue;
 
                 bool nearBridge = false;
                 for (int b = 0; b < Bridges.Count; b++)
@@ -3127,11 +3138,13 @@ namespace SunnySettlers.World
                 }
                 if (nearBridge) continue;
 
-                if (HasBridgeInZone(zone)) arm0Fallback.Add(i);
-                else arm0Quiet.Add(i);
+                arm0Any.Add(i);
+                float bankBorderDist = Topology.GetDistanceToZoneBorder(zone, bankSample);
+                if (!HasBridgeInZone(zone) && bankBorderDist >= 1.2f) arm0Quiet.Add(i);
+                else if (HasBridgeInZone(zone) || bankBorderDist >= 0.4f) arm0Fallback.Add(i);
             }
 
-            List<int> pool = arm0Quiet.Count > 0 ? arm0Quiet : arm0Fallback;
+            List<int> pool = arm0Quiet.Count > 0 ? arm0Quiet : (arm0Fallback.Count > 0 ? arm0Fallback : arm0Any);
             if (pool.Count == 0) return;
 
             int chosenIdx = pool[Random.Range(0, pool.Count)];
@@ -3148,12 +3161,15 @@ namespace SunnySettlers.World
                 float rot = arm * sectorStep;
                 Vector3 waterCenter = RotateXZ(water0, rot);
                 Vector3 riverDir = RotateXZ(rDir0, rot).normalized;
-                Vector3 crossDir = Vector3.Cross(Vector3.up, riverDir).normalized;
-                Vector2Int zone = WorldToZoneCoord(waterCenter);
+                Vector3 bankSideVec = RotateXZ(new Vector3(bankDir0.x, 0f, bankDir0.y), rot).normalized;
+                Vector2Int zone = WorldToZoneCoord(waterCenter + bankSideVec * 3.0f);
                 bool hasBridge = HasBridgeInZone(zone);
 
-                Vector3 bankA = ComputeSafeFishBankSpot(waterCenter, -crossDir, -1f, zone);
-                Vector3 bankB = ComputeSafeFishBankSpot(waterCenter, crossDir, 1f, zone);
+                float sideSign = Mathf.Sign(GetRiverSignedDistance(waterCenter + bankSideVec * 3.0f));
+                if (Mathf.Approximately(sideSign, 0f)) sideSign = 1f;
+
+                Vector3 bankA = ComputeSafeFishBankSpot(waterCenter, bankSideVec, sideSign, zone);
+                Vector3 bankB = ComputeSafeFishBankSpot(waterCenter + riverDir * 1.4f, bankSideVec, sideSign, zone);
 
                 var go = new GameObject($"FishShoal_{arm}_{zone.x}_{zone.y}");
                 go.transform.SetParent(fishRoot, false);
@@ -3330,7 +3346,7 @@ namespace SunnySettlers.World
             var go = new GameObject($"FertileField_{zone.x}_{zone.y}");
             go.transform.SetParent(root, false);
             var field = go.AddComponent<FertileFieldNode>();
-            field.Initialize(zone, pos, yawDeg, seed);
+            field.Initialize(zone, pos, yawDeg, seed, this);
             FertileFields.Add(field);
             BlockedLandmarks.Add(new Vector4(pos.x, pos.z, 3.1f, 3f));
         }

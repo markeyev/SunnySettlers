@@ -1,5 +1,22 @@
 # Sunny Settlers — Release Notes
 
+## v0.38.1 (2026-12-18)
+
+### Client (v0.38.1)
+
+- **Neutral Watchtower Race Condition Fixed**:
+  - Simultaneous Watchtower placements in an unowned zone can no longer allow two towers to finish peacefully side by side. Allies are blocked from stacking a second Watchtower in the same contested neutral zone, rival factions must contest normally, and cancelled or duplicate build reserves are refunded cleanly.
+- **3-Player & 4-Player River Border Geometry Fixed**:
+  - Clipped 3-player (**Three Rivers**) and 4-player (**Crossroads Isle**) territory polygons cleanly along river arms and hardened concave coastal clamping so thin cross-river slivers no longer appear and fish shoals and home resources spawn symmetrically across all sectors.
+- **Grounded 3D Farmland**:
+  - Reworked Fertile Fields from flat ground patches into sculpted 3D furrowed earth beds with sloped embankment skirts and terrain-conforming wheat, fences, and props so farm plots hug hillsides cleanly without floating corners.
+- **Militia Bellhouse Belfry Polish**:
+  - Grounded all four belfry pillars solidly into the lower roof with a timber belfry sill curb.
+
+### Server (v0.38.1)
+
+- Updated dedicated multiplayer server binary to **v0.38.1** with synchronized 3-player and 4-player island topology and Watchtower contest handling (minimum compatible client version **0.38.1**).
+
 ## v0.38.0 (2026-12-17)
 
 ### Client (v0.38.0)

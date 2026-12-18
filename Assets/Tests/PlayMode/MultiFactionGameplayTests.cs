@@ -779,5 +779,110 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsNull(goldDemoTower.ActiveAssault);
             Assert.IsTrue(goldDemoTower.NeedsWoodDelivery || goldDemoTower.NeedsStoneDelivery);
         }
+
+        [UnityTest]
+        public IEnumerator WatchtowerNeutralRace_AlliesBlockedAndEnemiesMustFight_NeverTwoTowersInOneZone()
+        {
+            MatchConfig cfg = MatchConfig.Create4PTeams2v2(Faction.Blue);
+            yield return BootConfiguredMatch(cfg);
+
+            var director = Object.FindAnyObjectByType<SettlementDirector>();
+            IslandTopology topo = director.World.Topology;
+
+            director.SetBridgesOpenForTest(true);
+            director.BlueEconomy.AddResource(ResourceType.Wood, 120);
+            director.BlueEconomy.AddResource(ResourceType.Stone, 120);
+            director.GoldEconomy.AddResource(ResourceType.Wood, 120);
+            director.GoldEconomy.AddResource(ResourceType.Stone, 120);
+            director.RedEconomy.AddResource(ResourceType.Wood, 120);
+            director.RedEconomy.AddResource(ResourceType.Stone, 120);
+
+            Vector2Int centerZone = topo.GetCenterZoneCoord();
+            IReadOnlyList<Vector2Int> centerNeighbors = topo.GetNeighbors(centerZone);
+
+            Vector2Int blueStaging = Vector2Int.zero;
+            Vector2Int goldStaging = Vector2Int.zero;
+            Vector2Int redStaging = Vector2Int.zero;
+            bool foundBlue = false, foundGold = false, foundRed = false;
+            for (int i = 0; i < centerNeighbors.Count; i++)
+            {
+                Vector2Int nb = centerNeighbors[i];
+                int sec = topo.GetZoneSector(nb);
+                if (sec == topo.GetSectorIndexForFaction(Faction.Blue) && !foundBlue) { blueStaging = nb; foundBlue = true; }
+                else if (sec == topo.GetSectorIndexForFaction(Faction.Gold) && !foundGold) { goldStaging = nb; foundGold = true; }
+                else if (sec == topo.GetSectorIndexForFaction(Faction.Red) && !foundRed) { redStaging = nb; foundRed = true; }
+            }
+            Assert.IsTrue(foundBlue && foundGold && foundRed, "Expected adjacent sector zones around CenterZone");
+
+            float towerR = GameConfig.GetSpec(BuildingType.DefenseTower).FootprintRadius;
+            Vector3 pB = director.Territory.GetZoneCenter(blueStaging);
+            pB.y = director.World.SampleBuildingBaseHeight(pB.x, pB.z, towerR);
+            BuildingInstance stageB = director.SpawnNetworkReplicaBuilding(9101, BuildingType.DefenseTower, Faction.Blue, BuildingState.Complete, pB, 0f);
+            stageB.IsNetworkReplica = false; stageB.ZoneCoord = blueStaging;
+
+            Vector3 pG = director.Territory.GetZoneCenter(goldStaging);
+            pG.y = director.World.SampleBuildingBaseHeight(pG.x, pG.z, towerR);
+            BuildingInstance stageG = director.SpawnNetworkReplicaBuilding(9102, BuildingType.DefenseTower, Faction.Gold, BuildingState.Complete, pG, 0f);
+            stageG.IsNetworkReplica = false; stageG.ZoneCoord = goldStaging;
+
+            Vector3 pR = director.Territory.GetZoneCenter(redStaging);
+            pR.y = director.World.SampleBuildingBaseHeight(pR.x, pR.z, towerR);
+            BuildingInstance stageR = director.SpawnNetworkReplicaBuilding(9103, BuildingType.DefenseTower, Faction.Red, BuildingState.Complete, pR, 0f);
+            stageR.IsNetworkReplica = false; stageR.ZoneCoord = redStaging;
+
+            director.Territory.Recalculate(director.Buildings, director.ActiveAssaults);
+            director.Fog.RevealZone(Faction.Blue, centerZone);
+            director.Fog.RevealZone(Faction.Gold, centerZone);
+            director.Fog.RevealZone(Faction.Red, centerZone);
+
+            // 1. Blue places Watchtower blueprint in neutral CenterZone
+            Assert.IsTrue(TryFindValidTowerSpotInZone(director, Faction.Blue, centerZone, out Vector3 blueSpot, out string blueSpotErr), blueSpotErr);
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Blue, BuildingType.DefenseTower, blueSpot, out string placeErr), placeErr);
+            BuildingInstance blueTower = director.Buildings[director.Buildings.Count - 1];
+            Assert.AreEqual(BuildingState.Blueprint, blueTower.State);
+
+            // 2. Ally Gold MUST NOT place a second peaceful Watchtower blueprint in the same neutral zone
+            bool goldValid = TryFindValidTowerSpotInZone(director, Faction.Gold, centerZone, out _, out _);
+            Assert.IsFalse(goldValid, "Ally Gold must be blocked from racing an unfinished Blue Watchtower in the same neutral zone");
+            Assert.IsFalse(director.TryPlaceBuilding(Faction.Gold, BuildingType.DefenseTower, blueSpot, out _));
+
+            // 3. Enemy Red MUST launch an AssaultContested siege rather than placing a second peaceful Blueprint
+            BuildingInstance redHall = director.GetTownHall(Faction.Red);
+            director.SpawnUnit(UnitType.Soldier, Faction.Red, redHall.GetFrontEntryPoint(), redHall);
+            Assert.IsTrue(TryFindValidTowerSpotInZone(director, Faction.Red, centerZone, out Vector3 redSpot, out string redSpotErr), redSpotErr);
+            Assert.IsTrue(director.Territory.IsValidBuildSpot(BuildingType.DefenseTower, Faction.Red, redSpot, director.Buildings, director.ActiveAssaults, out bool redIsAssault, out _));
+            Assert.IsTrue(redIsAssault, "Enemy Red placing Watchtower on an existing Blue blueprint must enter Assault mode");
+            Assert.IsTrue(director.TryPlaceBuilding(Faction.Red, BuildingType.DefenseTower, redSpot, out string redPlaceErr), redPlaceErr);
+            BuildingInstance redAssaultSite = director.Buildings[director.Buildings.Count - 1];
+            Assert.AreEqual(BuildingState.AssaultContested, redAssaultSite.State);
+            Assert.AreEqual(1, director.ActiveAssaults.Count);
+            Assert.AreSame(blueTower, director.ActiveAssaults[0].EnemyControllingTower);
+
+            // 4. Completing Blue's Watchtower claims CenterZone while keeping Red's active AssaultContested intact,
+            //    and never leaves any duplicate ally/non-assault Watchtower in the zone.
+            for (int w = 0; w < blueTower.RequiredWood; w++) blueTower.DeliverMaterial(ResourceType.Wood);
+            for (int s = 0; s < blueTower.RequiredStone; s++) blueTower.DeliverMaterial(ResourceType.Stone);
+            blueTower.AdvanceBuildWork(999f, out bool justCompleted);
+            Assert.IsTrue(justCompleted);
+            director.OnBuildingCompleted(blueTower);
+            yield return null;
+
+            Assert.AreEqual(Faction.Blue, director.Territory.GetZoneOwner(centerZone));
+            Assert.AreEqual(1, director.ActiveAssaults.Count, "Active enemy assault against Blue's newly completed tower must stay alive");
+            Assert.IsFalse(redAssaultSite.IsDestroyed);
+
+            int nonAssaultTowersInCenter = 0;
+            for (int i = 0; i < director.Buildings.Count; i++)
+            {
+                BuildingInstance b = director.Buildings[i];
+                if (b != null && !b.IsDestroyed && b.Type == BuildingType.DefenseTower
+                    && b.State != BuildingState.AssaultContested
+                    && (director.Territory.WorldToZone(b.transform.position) == centerZone || b.ZoneCoord == centerZone))
+                {
+                    nonAssaultTowersInCenter++;
+                }
+            }
+            Assert.AreEqual(1, nonAssaultTowersInCenter, "Strictly 1 non-assault Watchtower may ever exist in a zone");
+        }
     }
 }

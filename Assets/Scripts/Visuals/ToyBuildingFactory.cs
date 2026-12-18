@@ -1173,7 +1173,7 @@ namespace SunnySettlers.Visuals
                 MedievalBuildingMeshFactory.CreatePyramidalSpireMesh(2.05f, 2.02f, 0.72f, 4, 0.14f),
                 new Vector3(0f, 1.34f, 0f), Quaternion.identity, roofMat);
 
-            float belfryBaseY = 1.92f;
+            float belfryBaseY = 1.30f;
             float belfryTopY = 2.98f;
             for (int ix = -1; ix <= 1; ix += 2)
             {
@@ -1184,6 +1184,7 @@ namespace SunnySettlers.Visuals
                         new Vector3(0.13f, belfryTopY - belfryBaseY, 0.13f), Vector3.zero, timberMat);
                 }
             }
+            AddPart(p, PrimitiveType.Cube, "BelfrySillCurb", new Vector3(0f, 1.82f, 0f), new Vector3(1.06f, 0.14f, 1.06f), Vector3.zero, timberMat);
             AddPart(p, PrimitiveType.Cube, "BellCrossbeam", new Vector3(0f, belfryTopY - 0.06f, 0f), new Vector3(1.06f, 0.14f, 0.16f), Vector3.zero, timberMat);
 
             // Swinging Brass Garrison Bell Pivot (excluded from static combine so it rings when besieged)

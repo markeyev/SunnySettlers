@@ -717,6 +717,20 @@ namespace SunnySettlers.Gameplay
                 if (_director.Territory.GetZoneOwner(z) != Faction.None) continue;
                 if (!_director.Territory.IsZoneAdjacentToFaction(z, ControlledFaction)) continue;
 
+                bool hasAnyTowerInZone = false;
+                for (int bi = 0; bi < _director.Buildings.Count; bi++)
+                {
+                    BuildingInstance b = _director.Buildings[bi];
+                    if (b == null || b.IsDestroyed) continue;
+                    if ((b.Type == BuildingType.DefenseTower || b.Type == BuildingType.TownHall)
+                        && (_director.Territory.WorldToZone(b.transform.position) == z || b.ZoneCoord == z))
+                    {
+                        hasAnyTowerInZone = true;
+                        break;
+                    }
+                }
+                if (hasAnyTowerInZone) continue;
+
                 bool isHomeNeighbor = ContainsZone(_homeNeighborsScratch, z);
                 if (urgentHomeSecurityOnly && !isHomeNeighbor) continue;
 

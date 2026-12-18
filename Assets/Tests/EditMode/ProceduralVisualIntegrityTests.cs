@@ -552,5 +552,69 @@ namespace SunnySettlers.Tests.EditMode
                 }
             }
         }
+
+        [Test]
+        public void FertileFieldNode_BuildsGrounded3DSoil_ConformingToSlope_NoChildColliders()
+        {
+            var worldGo = new GameObject("TestWorld_Fertile3D");
+            try
+            {
+                var world = worldGo.AddComponent<DioramaWorldBuilder>();
+                world.BuildWorld(4242, 4);
+
+                Assert.GreaterOrEqual(world.FertileFields.Count, 4, "Expected 4 FertileFields in 4P world");
+                for (int i = 0; i < world.FertileFields.Count; i++)
+                {
+                    FertileFieldNode field = world.FertileFields[i];
+                    Assert.IsNotNull(field);
+
+                    Collider[] cols = field.GetComponentsInChildren<Collider>(true);
+                    Assert.AreEqual(1, cols.Length, $"FertileField {i} should only have its single root interaction collider");
+                    Assert.AreEqual(field.gameObject, cols[0].gameObject);
+
+                    Transform soilTf = field.transform.Find("SoilBed");
+                    Assert.IsNotNull(soilTf, $"FertileField {i} missing SoilBed");
+                    MeshFilter soilMf = soilTf.GetComponent<MeshFilter>();
+                    Assert.IsNotNull(soilMf);
+                    Assert.IsNotNull(soilMf.sharedMesh);
+                    Assert.GreaterOrEqual(soilMf.sharedMesh.bounds.size.y, 0.45f,
+                        $"SoilBed on FertileField {i} must be solid 3D terrain-conforming geometry, not a flat quad");
+
+                    Vector3[] verts = soilMf.sharedMesh.vertices;
+                    float minVertWorldY = float.MaxValue;
+                    float maxVertWorldY = float.MinValue;
+                    float minGroundY = float.MaxValue;
+                    for (int v = 0; v < verts.Length; v++)
+                    {
+                        Vector3 wp = soilTf.TransformPoint(verts[v]);
+                        if (wp.y < minVertWorldY) minVertWorldY = wp.y;
+                        if (wp.y > maxVertWorldY) maxVertWorldY = wp.y;
+                        float gy = world.SampleHeight(wp.x, wp.z);
+                        if (gy < minGroundY) minGroundY = gy;
+                    }
+
+                    Assert.LessOrEqual(minVertWorldY, minGroundY - 0.35f,
+                        $"SoilBed embankment skirt on FertileField {i} must extend cleanly below local hillside");
+                    Assert.GreaterOrEqual(maxVertWorldY, field.transform.position.y + 0.08f,
+                        $"SoilBed furrowed crown on FertileField {i} must rise naturally above terrain");
+
+                    // Static props + fence posts/rails combine into StaticBatch_Wood etc.; verify zero Renderers missing materials
+                    Renderer[] renderers = field.GetComponentsInChildren<Renderer>(true);
+                    Assert.Greater(renderers.Length, 0);
+                    for (int r = 0; r < renderers.Length; r++)
+                    {
+                        Material[] mats = renderers[r].sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            Assert.IsNotNull(mats[m]);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(worldGo);
+            }
+        }
     }
 }

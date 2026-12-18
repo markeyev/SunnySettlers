@@ -152,6 +152,17 @@ namespace SunnySettlers.Gameplay
                 }
                 else
                 {
+                    if (attackerEconomy != null)
+                    {
+                        int delivW = TargetTower != null ? Mathf.Min(ReservedWood, TargetTower.DeliveredWood) : 0;
+                        int delivS = TargetTower != null ? Mathf.Min(ReservedStone, TargetTower.DeliveredStone) : 0;
+                        int wLeft = Mathf.Min(Mathf.Max(0, ReservedWood - delivW), attackerEconomy.ReservedWood);
+                        int sLeft = Mathf.Min(Mathf.Max(0, ReservedStone - delivS), attackerEconomy.ReservedStone);
+                        if (wLeft > 0 || sLeft > 0)
+                        {
+                            attackerEconomy.RefundReserved(wLeft, sLeft);
+                        }
+                    }
                     State = AssaultState.FailedCanceled;
                 }
                 return;

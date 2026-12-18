@@ -315,5 +315,93 @@ namespace SunnySettlers.Tests.EditMode
                 }
             }
         }
+
+        private static bool IsPointInsidePolygonXZ(Vector2 pt, IReadOnlyList<Vector2> poly)
+        {
+            if (poly == null || poly.Count < 3) return false;
+            bool inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                Vector2 a = poly[i];
+                Vector2 b = poly[j];
+                bool intersect = ((a.y > pt.y) != (b.y > pt.y))
+                    && (pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y + 1e-6f) + a.x);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        [Test]
+        public void NFoldTopology_NoRiverCrossingSlivers_AndWorldToZoneMatchesPolygons_MultiSeed()
+        {
+            int[] playerCounts = { 3, 4 };
+            int[] seeds = { 101, 4242, 7777, 12345, 54321, 98765, 11111, 22222, 314159 };
+
+            for (int pi = 0; pi < playerCounts.Length; pi++)
+            {
+                int playerCount = playerCounts[pi];
+                float sectorHalfDeg = 180f / playerCount;
+                float sectorStepRad = (Mathf.PI * 2f) / playerCount;
+
+                for (int si = 0; si < seeds.Length; si++)
+                {
+                    int seed = seeds[si];
+                    var topo = new IslandTopology(seed, _ => 0f, playerCount);
+                    Vector2Int centerCoord = topo.GetCenterZoneCoord();
+
+                    Assert.Greater(topo.GetZoneArea(centerCoord), 120f,
+                        $"CenterZone too small for {playerCount}P seed={seed}");
+
+                    for (int i = 0; i < topo.AllZoneCoords.Count; i++)
+                    {
+                        Vector2Int z = topo.AllZoneCoords[i];
+                        Assert.Greater(topo.GetZoneArea(z), 120f,
+                            $"Thin/tiny zone {z} in {playerCount}P seed={seed}");
+
+                        Vector2 c = topo.GetZoneCentroidXZ(z);
+                        Assert.Greater(topo.GetDistanceToZoneBorder(z, new Vector3(c.x, 0f, c.y)), 2.8f,
+                            $"Zone {z} centroid too pinched ({playerCount}P seed={seed})");
+
+                        if (z == centerCoord) continue;
+
+                        int sec = topo.GetZoneSector(z);
+                        float secCenterDeg = (topo.Sector0CenterAngle + sec * sectorStepRad) * Mathf.Rad2Deg;
+                        IReadOnlyList<Vector2> poly = topo.GetZonePolygon(z);
+                        Assert.IsNotNull(poly);
+                        Assert.GreaterOrEqual(poly.Count, 3);
+
+                        for (int v = 0; v < poly.Count; v++)
+                        {
+                            Vector2 pt = poly[v];
+                            if (pt.sqrMagnitude < 0.01f) continue;
+                            float delta = Mathf.Abs(Mathf.DeltaAngle(secCenterDeg, Mathf.Atan2(pt.y, pt.x) * Mathf.Rad2Deg));
+                            Assert.LessOrEqual(delta, sectorHalfDeg + 0.08f,
+                                $"Zone {z} (sector {sec}) leaked across river arm at {pt} in {playerCount}P seed={seed}");
+                        }
+                    }
+
+                    // Sample across island rings away from exact border lines and ensure WorldToZone matches polygon membership
+                    for (float frac = 0.12f; frac <= 0.88f; frac += 0.19f)
+                    {
+                        for (int a = 0; a < 24; a++)
+                        {
+                            float ang = (a / 24f) * Mathf.PI * 2f;
+                            float r = topo.SamplePlayableRadius(ang) * frac;
+                            Vector3 wp = new Vector3(Mathf.Cos(ang) * r, 0f, Mathf.Sin(ang) * r);
+                            Vector2Int z = topo.WorldToZone(wp);
+                            if (topo.GetDistanceToZoneBorder(z, wp) < 0.25f) continue;
+
+                            if (z != centerCoord)
+                            {
+                                Assert.AreEqual(topo.GetSectorForPosition(wp), topo.GetZoneSector(z),
+                                    $"WorldToZone sector mismatch at {wp} ({playerCount}P seed={seed})");
+                            }
+                            Assert.IsTrue(IsPointInsidePolygonXZ(new Vector2(wp.x, wp.z), topo.GetZonePolygon(z)),
+                                $"WorldToZone returned {z} at {wp}, which lies outside its rendered polygon ({playerCount}P seed={seed})");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

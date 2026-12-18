@@ -1049,9 +1049,29 @@ namespace SunnySettlers.Gameplay
             if (victor == LocalFaction) ToyAudioManager.Instance?.PlayRefundChime(pos);
         }
 
+        private void RefundUnconsumedBuildingResources(BuildingInstance building)
+        {
+            if (building == null || building.State == BuildingState.Complete) return;
+            FactionEconomy econ = GetEconomy(building.Owner);
+            if (econ == null) return;
+
+            int delivW = Mathf.Min(building.RequiredWood, building.DeliveredWood);
+            int delivS = Mathf.Min(building.RequiredStone, building.DeliveredStone);
+            int consW = Mathf.Min(delivW, econ.ReservedWood);
+            int consS = Mathf.Min(delivS, econ.ReservedStone);
+            if (consW > 0 || consS > 0) econ.ConsumeReserved(consW, consS);
+
+            int undelivW = Mathf.Min(Mathf.Max(0, building.RequiredWood - delivW), econ.ReservedWood);
+            int undelivS = Mathf.Min(Mathf.Max(0, building.RequiredStone - delivS), econ.ReservedStone);
+            if (undelivW > 0 || undelivS > 0) econ.RefundReserved(undelivW, undelivS);
+
+            if (delivW > 0) econ.AddResource(ResourceType.Wood, delivW / 2);
+            if (delivS > 0) econ.AddResource(ResourceType.Stone, delivS);
+        }
+
         private void CheckTerritoryCaptureAfterTower(BuildingInstance newTower)
         {
-            if (_matchEnded) return;
+            if (_matchEnded || newTower == null) return;
             Vector2Int claimedZone = Territory.WorldToZone(newTower.transform.position);
 
             bool needsRecalc = false;
@@ -1059,8 +1079,34 @@ namespace SunnySettlers.Gameplay
             for (int i = Buildings.Count - 1; i >= 0; i--)
             {
                 BuildingInstance other = Buildings[i];
-                if (other == null || other.IsDestroyed || !AreEnemies(newTower.Owner, other.Owner)) continue;
-                if (Territory.WorldToZone(other.transform.position) != claimedZone) continue;
+                if (other == null || other.IsDestroyed || other == newTower) continue;
+                if (Territory.WorldToZone(other.transform.position) != claimedZone && other.ZoneCoord != claimedZone) continue;
+
+                // Keep an already-marching/fighting enemy AssaultOperation targeting this tower intact.
+                if (other.Type == BuildingType.DefenseTower
+                    && other.State == BuildingState.AssaultContested
+                    && other.ActiveAssault != null
+                    && other.ActiveAssault.EnemyControllingTower == newTower
+                    && AreEnemies(newTower.Owner, other.Owner))
+                {
+                    continue;
+                }
+
+                // Never allow a second non-assault Watchtower (even from an ally) to remain in the same zone.
+                if (!AreEnemies(newTower.Owner, other.Owner))
+                {
+                    if (other.Type != BuildingType.DefenseTower) continue;
+                    RefundUnconsumedBuildingResources(other);
+                    if (other.ActiveAssault != null && other.ActiveAssault.TargetTower == other)
+                    {
+                        other.ActiveAssault.CancelByOwner();
+                    }
+                    ReleaseSpecialistUnitsForBuilding(other);
+                    other.DestroyBuilding(true);
+                    Buildings.RemoveAt(i);
+                    needsRecalc = true;
+                    continue;
+                }
 
                 if (other.Type == BuildingType.TownHall)
                 {
@@ -1075,6 +1121,14 @@ namespace SunnySettlers.Gameplay
                     if (other.Type == BuildingType.DefenseTower)
                     {
                         TrySalvageEnemyTowerStone(newTower.Owner, other);
+                    }
+                    if (other.State != BuildingState.Complete)
+                    {
+                        RefundUnconsumedBuildingResources(other);
+                    }
+                    if (other.ActiveAssault != null && other.ActiveAssault.TargetTower == other)
+                    {
+                        other.ActiveAssault.CancelByOwner();
                     }
                     FloatingFeedback.SpawnText(other.transform.position + Vector3.up * 2f, "Captured!", Palette.GetFactionColor(newTower.Owner, true), 1f);
                     ReleaseSpecialistUnitsForBuilding(other);

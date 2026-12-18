@@ -240,6 +240,28 @@ namespace SunnySettlers.World
             return new Vector2(p.x * c - p.y * s, p.x * s + p.y * c);
         }
 
+        private Vector2 ReflectAcrossSector0Bisector(Vector2 p)
+        {
+            Vector2 axis = new Vector2(Mathf.Cos(Sector0CenterAngle), Mathf.Sin(Sector0CenterAngle));
+            return 2f * Vector2.Dot(p, axis) * axis - p;
+        }
+
+        private void GetSector0WedgeOutwardNormals(out Vector2 normalCW, out Vector2 normalCCW)
+        {
+            float sectorHalf = Mathf.PI / PlayerCount;
+            Vector2 sectorDir = new Vector2(Mathf.Cos(Sector0CenterAngle), Mathf.Sin(Sector0CenterAngle));
+
+            float armCW = Sector0CenterAngle - sectorHalf;
+            Vector2 dirCW = new Vector2(Mathf.Cos(armCW), Mathf.Sin(armCW));
+            normalCW = new Vector2(dirCW.y, -dirCW.x);
+            if (Vector2.Dot(normalCW, sectorDir) > 0f) normalCW = -normalCW;
+
+            float armCCW = Sector0CenterAngle + sectorHalf;
+            Vector2 dirCCW = new Vector2(Mathf.Cos(armCCW), Mathf.Sin(armCCW));
+            normalCCW = new Vector2(-dirCCW.y, dirCCW.x);
+            if (Vector2.Dot(normalCCW, sectorDir) > 0f) normalCCW = -normalCCW;
+        }
+
         private void ScanCoastExtremes()
         {
             MinPlayableRadius = float.MaxValue;
@@ -329,6 +351,16 @@ namespace SunnySettlers.World
                 sector0Sites.Add(bestCand);
             }
 
+            // Mirror the inner river-flank pair (slot 1 & slot 3) across Sector 0's bisector
+            // so river-arm vertices and CenterZone seams align cleanly across all sectors.
+            sector0Sites[3] = ReflectAcrossSector0Bisector(sector0Sites[1]);
+            float max3R = Mathf.Max(16f, SamplePlayableRadius(Mathf.Atan2(sector0Sites[3].y, sector0Sites[3].x)) - 7.5f);
+            if (sector0Sites[3].magnitude > max3R)
+            {
+                sector0Sites[3] = sector0Sites[3].normalized * max3R;
+                sector0Sites[1] = ReflectAcrossSector0Bisector(sector0Sites[3]);
+            }
+
             for (int s = 0; s < PlayerCount; s++)
             {
                 float rot = s * sectorSpan;
@@ -347,17 +379,26 @@ namespace SunnySettlers.World
             {
                 RebuildPolygonsOnly();
 
+                var targets = new Vector2[10];
                 for (int slot = 0; slot < 10; slot++)
                 {
                     Vector2Int coord0 = _allCoords[1 + slot];
                     ZoneCellData cell = _cells[coord0.x, coord0.y];
                     Vector2 target = Vector2.Lerp(cell.SiteXZ, cell.CentroidXZ, 0.55f);
-                    target = slot == 0 ? ClampIntoSector0(target, 10.0f, 8.0f) : ClampIntoSector0(target, 7.8f, 6.0f);
+                    targets[slot] = slot == 0 ? ClampIntoSector0(target, 10.0f, 8.0f) : ClampIntoSector0(target, 7.8f, 6.0f);
+                }
 
+                Vector2 sym13 = 0.5f * (targets[1] + ReflectAcrossSector0Bisector(targets[3]));
+                sym13 = ClampIntoSector0(sym13, 7.8f, 6.0f);
+                targets[1] = sym13;
+                targets[3] = ReflectAcrossSector0Bisector(sym13);
+
+                for (int slot = 0; slot < 10; slot++)
+                {
                     for (int s = 0; s < PlayerCount; s++)
                     {
                         Vector2Int cRot = _allCoords[1 + s * 10 + slot];
-                        _cells[cRot.x, cRot.y].SiteXZ = RotateXZ(target, s * sectorSpan);
+                        _cells[cRot.x, cRot.y].SiteXZ = RotateXZ(targets[slot], s * sectorSpan);
                     }
                 }
                 _cells[_allCoords[0].x, _allCoords[0].y].SiteXZ = Vector2.zero;
@@ -561,37 +602,161 @@ namespace SunnySettlers.World
             float bound = TerrainHalfExtent + 28f;
 
             // Compute Voronoi cells + curved coast rounding only for master wedge (+ center), then clone symmetrically
-            int masterEnd = PlayerCount == 2 ? 12 : 10;
-            for (int i = 0; i <= masterEnd; i++)
+            if (PlayerCount == 2)
             {
-                Vector2Int c = _allCoords[i];
-                ZoneCellData cell = _cells[c.x, c.y];
-                Vector2 site = cell.SiteXZ;
+                for (int i = 0; i <= 12; i++)
+                {
+                    Vector2Int c = _allCoords[i];
+                    ZoneCellData cell = _cells[c.x, c.y];
+                    Vector2 site = cell.SiteXZ;
 
+                    work.Clear();
+                    work.Add(new Vector2(-bound, -bound));
+                    work.Add(new Vector2( bound, -bound));
+                    work.Add(new Vector2( bound,  bound));
+                    work.Add(new Vector2(-bound,  bound));
+
+                    for (int j = 0; j < _allCoords.Length; j++)
+                    {
+                        if (i == j) continue;
+                        Vector2 other = _cells[_allCoords[j].x, _allCoords[j].y].SiteXZ;
+                        Vector2 mid = 0.5f * (site + other);
+                        Vector2 diff = other - site;
+                        if (diff.sqrMagnitude < 0.0001f) continue;
+                        Vector2 outwardNormal = diff.normalized;
+
+                        ClipPolygonAgainstHalfPlane(work, mid, outwardNormal, clipped);
+                        work.Clear();
+                        work.AddRange(clipped);
+                        if (work.Count < 3) break;
+                    }
+
+                    // Subdivide & project outer segments cleanly onto the organic curved coastline
+                    RoundPolygonToCoast(work, cell.PolygonXZ);
+                    ComputeCentroidAndArea(cell.PolygonXZ, site, out cell.CentroidXZ, out cell.Area);
+                }
+            }
+            else
+            {
+                GetSector0WedgeOutwardNormals(out Vector2 wedgeNormalCW, out Vector2 wedgeNormalCCW);
+
+                // Clip every Sector 0 cell strictly against the CW/CCW river arms first so no zone
+                // can ever leak across a river arm as a thin unusable sliver.
+                for (int i = 1; i <= 10; i++)
+                {
+                    Vector2Int c = _allCoords[i];
+                    ZoneCellData cell = _cells[c.x, c.y];
+                    Vector2 site = cell.SiteXZ;
+
+                    work.Clear();
+                    work.Add(new Vector2(-bound, -bound));
+                    work.Add(new Vector2( bound, -bound));
+                    work.Add(new Vector2( bound,  bound));
+                    work.Add(new Vector2(-bound,  bound));
+
+                    ClipPolygonAgainstHalfPlane(work, Vector2.zero, wedgeNormalCW, clipped);
+                    work.Clear();
+                    work.AddRange(clipped);
+                    if (work.Count >= 3)
+                    {
+                        ClipPolygonAgainstHalfPlane(work, Vector2.zero, wedgeNormalCCW, clipped);
+                        work.Clear();
+                        work.AddRange(clipped);
+                    }
+
+                    for (int j = 0; j <= 10; j++)
+                    {
+                        if (i == j || work.Count < 3) continue;
+                        Vector2 other = _cells[_allCoords[j].x, _allCoords[j].y].SiteXZ;
+                        Vector2 mid = 0.5f * (site + other);
+                        Vector2 diff = other - site;
+                        if (diff.sqrMagnitude < 0.0001f) continue;
+                        Vector2 outwardNormal = diff.normalized;
+
+                        ClipPolygonAgainstHalfPlane(work, mid, outwardNormal, clipped);
+                        work.Clear();
+                        work.AddRange(clipped);
+                    }
+
+                    RoundPolygonToCoast(work, cell.PolygonXZ);
+                    ComputeCentroidAndArea(cell.PolygonXZ, site, out cell.CentroidXZ, out cell.Area);
+                }
+
+                // Reconstruct CenterZone polygon symmetrically from its Sector 0 Voronoi wedge
                 work.Clear();
                 work.Add(new Vector2(-bound, -bound));
                 work.Add(new Vector2( bound, -bound));
                 work.Add(new Vector2( bound,  bound));
                 work.Add(new Vector2(-bound,  bound));
 
-                for (int j = 0; j < _allCoords.Length; j++)
+                ClipPolygonAgainstHalfPlane(work, Vector2.zero, wedgeNormalCW, clipped);
+                work.Clear();
+                work.AddRange(clipped);
+                if (work.Count >= 3)
                 {
-                    if (i == j) continue;
-                    Vector2 other = _cells[_allCoords[j].x, _allCoords[j].y].SiteXZ;
-                    Vector2 mid = 0.5f * (site + other);
-                    Vector2 diff = other - site;
-                    if (diff.sqrMagnitude < 0.0001f) continue;
-                    Vector2 outwardNormal = diff.normalized;
-
-                    ClipPolygonAgainstHalfPlane(work, mid, outwardNormal, clipped);
+                    ClipPolygonAgainstHalfPlane(work, Vector2.zero, wedgeNormalCCW, clipped);
                     work.Clear();
                     work.AddRange(clipped);
+                }
+                for (int j = 1; j <= 10; j++)
+                {
                     if (work.Count < 3) break;
+                    Vector2 other = _cells[_allCoords[j].x, _allCoords[j].y].SiteXZ;
+                    Vector2 mid = 0.5f * other;
+                    if (other.sqrMagnitude < 0.0001f) continue;
+                    ClipPolygonAgainstHalfPlane(work, mid, other.normalized, clipped);
+                    work.Clear();
+                    work.AddRange(clipped);
                 }
 
-                // Subdivide & project outer segments cleanly onto the organic curved coastline
-                RoundPolygonToCoast(work, cell.PolygonXZ);
-                ComputeCentroidAndArea(cell.PolygonXZ, site, out cell.CentroidXZ, out cell.Area);
+                Vector2Int centerC = _allCoords[0];
+                ZoneCellData centerCell = _cells[centerC.x, centerC.y];
+                centerCell.PolygonXZ.Clear();
+
+                int originIdx = -1;
+                float bestOriginSq = 0.04f;
+                for (int v = 0; v < work.Count; v++)
+                {
+                    float sq = work[v].sqrMagnitude;
+                    if (sq < bestOriginSq)
+                    {
+                        bestOriginSq = sq;
+                        originIdx = v;
+                    }
+                }
+
+                if (originIdx >= 0 && work.Count >= 3)
+                {
+                    var chain = new List<Vector2>(work.Count);
+                    for (int stepIdx = 1; stepIdx < work.Count; stepIdx++)
+                    {
+                        chain.Add(work[(originIdx + stepIdx) % work.Count]);
+                    }
+
+                    float sectorSpanN = (Mathf.PI * 2f) / PlayerCount;
+                    for (int s = 0; s < PlayerCount; s++)
+                    {
+                        float rot = s * sectorSpanN;
+                        for (int k = 0; k < chain.Count; k++)
+                        {
+                            Vector2 pt = RotateXZ(chain[k], rot);
+                            if (centerCell.PolygonXZ.Count == 0 || (centerCell.PolygonXZ[centerCell.PolygonXZ.Count - 1] - pt).sqrMagnitude > 0.0025f)
+                            {
+                                centerCell.PolygonXZ.Add(pt);
+                            }
+                        }
+                    }
+                    if (centerCell.PolygonXZ.Count >= 2 && (centerCell.PolygonXZ[centerCell.PolygonXZ.Count - 1] - centerCell.PolygonXZ[0]).sqrMagnitude <= 0.0025f)
+                    {
+                        centerCell.PolygonXZ.RemoveAt(centerCell.PolygonXZ.Count - 1);
+                    }
+                    ComputeCentroidAndArea(centerCell.PolygonXZ, Vector2.zero, out _, out centerCell.Area);
+                }
+                else
+                {
+                    RoundPolygonToCoast(work, centerCell.PolygonXZ);
+                    ComputeCentroidAndArea(centerCell.PolygonXZ, Vector2.zero, out _, out centerCell.Area);
+                }
             }
 
             Vector2Int centerCoord = GetCenterZoneCoord();
@@ -913,6 +1078,26 @@ namespace SunnySettlers.World
         public Vector2Int WorldToZone(Vector3 worldPos)
         {
             Vector2 p = new Vector2(worldPos.x, worldPos.z);
+            if (PlayerCount >= 3)
+            {
+                int sec = GetSectorForPosition(worldPos);
+                Vector2Int bestSecZone = _allCoords[0];
+                float bestSq = p.sqrMagnitude;
+                int startIdx = 1 + sec * 10;
+                int endIdx = startIdx + 10;
+                for (int i = startIdx; i < endIdx && i < _allCoords.Length; i++)
+                {
+                    Vector2Int c = _allCoords[i];
+                    float dSq = (_cells[c.x, c.y].SiteXZ - p).sqrMagnitude;
+                    if (dSq < bestSq)
+                    {
+                        bestSq = dSq;
+                        bestSecZone = c;
+                    }
+                }
+                return bestSecZone;
+            }
+
             Vector2Int best = default;
             float bestDistSq = float.MaxValue;
             for (int i = 0; i < _allCoords.Length; i++)
@@ -1003,25 +1188,46 @@ namespace SunnySettlers.World
             float rayLen = ray.magnitude;
             if (rayLen < 0.05f) return new Vector3(c.x, pos.y, c.y);
 
-            float minT = 1.0f;
+            Vector2 rayDir = ray / rayLen;
+            float bestHitDist = float.MaxValue;
+            bool hitBoundary = false;
+
             for (int i = 0; i < poly.Count; i++)
             {
                 Vector2 a = poly[i];
                 Vector2 b = poly[(i + 1) % poly.Count];
                 Vector2 edge = b - a;
-                Vector2 outNormal = new Vector2(edge.y, -edge.x).normalized;
-                if (Vector2.Dot(outNormal, 0.5f * (a + b) - c) < 0f) outNormal = -outNormal;
+                float denom = rayDir.x * edge.y - rayDir.y * edge.x;
+                if (Mathf.Abs(denom) < 0.00001f) continue;
 
-                float planeDistFromC = Vector2.Dot(a - c, outNormal) - margin;
-                float proj = Vector2.Dot(ray, outNormal);
-                if (proj > 0.0001f)
+                Vector2 ac = a - c;
+                float t = (ac.x * edge.y - ac.y * edge.x) / denom;
+                float u = (ac.x * rayDir.y - ac.y * rayDir.x) / denom;
+                if (t > 0.0001f && u >= -0.001f && u <= 1.001f && t < bestHitDist)
                 {
-                    float tHit = Mathf.Max(0f, planeDistFromC) / proj;
-                    if (tHit < minT) minT = tHit;
+                    bestHitDist = t;
+                    hitBoundary = true;
                 }
             }
 
-            Vector2 clamped = c + ray * minT;
+            float clampedDist = hitBoundary
+                ? Mathf.Min(rayLen, Mathf.Max(0f, bestHitDist - margin))
+                : rayLen;
+            Vector2 clamped = c + rayDir * clampedDist;
+
+            if (margin > 0f && clampedDist > 0.05f)
+            {
+                for (int iter = 0; iter < 6; iter++)
+                {
+                    float borderDist = GetDistanceToZoneBorder(zone, new Vector3(clamped.x, pos.y, clamped.y));
+                    if (borderDist >= margin - 0.05f) break;
+                    float deficit = margin - borderDist;
+                    clampedDist = Mathf.Max(0f, clampedDist - Mathf.Max(deficit, 0.35f));
+                    clamped = c + rayDir * clampedDist;
+                    if (clampedDist <= 0.05f) break;
+                }
+            }
+
             return new Vector3(clamped.x, pos.y, clamped.y);
         }
 
