@@ -1660,6 +1660,7 @@ namespace SunnySettlers.Networking
             }
 
             GameManager.Instance?.SetMatchElapsedFromNetwork(snap.MatchElapsedSeconds);
+            director.SyncBridgesOpenFromMatchTime(spawnEffects: true);
         }
 
         public static bool TryResolveClientVictory(Faction winner, Faction localFaction, out bool clientWon)

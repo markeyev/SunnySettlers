@@ -247,6 +247,21 @@ namespace SunnySettlers.Gameplay
             Territory?.Recalculate(Buildings, ActiveAssaults);
         }
 
+        public void SyncBridgesOpenFromMatchTime(bool spawnEffects = true)
+        {
+            if (World == null || World.AreBridgesOpen) return;
+            if (GameManager.Instance == null) return;
+            if (GameManager.Instance.MatchElapsedSeconds < GameConfig.BridgesOpenMatchSeconds) return;
+
+            World.SetBridgesOpen(true, spawnEffects: spawnEffects);
+            Territory?.Recalculate(Buildings, ActiveAssaults);
+            if (!GameManager.Instance.IsDedicatedServer)
+            {
+                ToyAudioManager.Instance?.PlayWarHorn(Vector3.zero);
+                OnStatusToast?.Invoke("River Bridges Opened! You can now cross to the enemy shore!", false);
+            }
+        }
+
         public void ResetForSeed(int worldSeed, Faction localFaction, bool authoritativeSim, MatchConfig matchConfig = null)
         {
             for (int i = Buildings.Count - 1; i >= 0; i--)
@@ -1449,6 +1464,8 @@ namespace SunnySettlers.Gameplay
                 World.PathWear.Tick(matchTime, dt);
             }
 
+            SyncBridgesOpenFromMatchTime(spawnEffects: true);
+
             if (!IsAuthoritativeSimulation) return;
 
             // Prune destroyed references
@@ -1459,15 +1476,6 @@ namespace SunnySettlers.Gameplay
 
             _buildingObstaclesDirty = true;
             GetBuildingObstacles();
-            if (World != null && !World.AreBridgesOpen && GameManager.Instance != null
-                && GameManager.Instance.State == GameState.Playing
-                && GameManager.Instance.MatchElapsedSeconds >= GameConfig.BridgesOpenMatchSeconds)
-            {
-                World.SetBridgesOpen(true, spawnEffects: true);
-                Territory?.Recalculate(Buildings, ActiveAssaults);
-                ToyAudioManager.Instance?.PlayWarHorn(Vector3.zero);
-                OnStatusToast?.Invoke("River Bridges Opened! You can now cross to the enemy shore!", false);
-            }
 
             RebuildUnitSpatialGrid();
             Fences?.TickCooldownsAndState(dt);

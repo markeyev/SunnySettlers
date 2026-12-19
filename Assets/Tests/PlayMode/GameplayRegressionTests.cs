@@ -2914,5 +2914,70 @@ namespace SunnySettlers.Tests.PlayMode
             Assert.IsFalse(placement.IsRallyCursorActive);
             placement.SetPointerOverride(null);
         }
+
+        [UnityTest]
+        public IEnumerator MultiplayerClient_BridgesBecomeVisibleWhenMatchElapsedReachesOpenTime()
+        {
+            yield return BootMainGameCoroutine();
+            var director = SettlementDirector.Instance;
+            var gm = GameManager.Instance;
+            Assert.IsNotNull(director);
+            Assert.IsNotNull(gm);
+
+            // 1v1 non-authoritative PvP client
+            MatchConfig cfg1v1 = MatchConfig.Create1v1(Faction.Red);
+            gm.ConfigureMatch(MatchMode.OnlinePvPClient, cfg1v1);
+            director.ResetForSeed(424242, Faction.Red, authoritativeSim: false, matchConfig: cfg1v1);
+            gm.StartNewGame();
+
+            Assert.IsFalse(director.IsAuthoritativeSimulation);
+            Assert.IsFalse(director.AreBridgesOpen);
+            Assert.IsNotNull(director.World);
+            Assert.IsNotNull(director.World.BridgesRoot);
+            Assert.IsFalse(director.World.BridgesRoot.gameObject.activeInHierarchy);
+            Assert.Greater(director.World.Bridges.Count, 0);
+
+            // Simulate server syncing elapsed time to bridge-open threshold
+            gm.SetMatchElapsedFromNetwork(GameConfig.BridgesOpenMatchSeconds);
+            yield return null;
+
+            Assert.IsTrue(director.AreBridgesOpen);
+            Assert.AreEqual(0f, director.BridgesOpenRemainingSeconds, 0.01f);
+            Assert.IsTrue(director.World.BridgesRoot.gameObject.activeInHierarchy);
+
+            MeshRenderer[] renderers = director.World.BridgesRoot.GetComponentsInChildren<MeshRenderer>(false);
+            Assert.Greater(renderers.Length, 0, "Opened bridges must have active MeshRenderers on PvP client.");
+            bool hasValidVisibleMesh = false;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer r = renderers[i];
+                if (r == null || !r.enabled || r.sharedMaterial == null) continue;
+                MeshFilter mf = r.GetComponent<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null && mf.sharedMesh.vertexCount > 0)
+                {
+                    hasValidVisibleMesh = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(hasValidVisibleMesh, "At least one active bridge renderer must have a valid material and mesh.");
+
+            // 4-player non-authoritative PvP client (immediate snapshot sync path)
+            MatchConfig cfg4p = MatchConfig.Create4PFreeForAll(Faction.Gold);
+            gm.ConfigureMatch(MatchMode.OnlinePvPClient, cfg4p);
+            director.ResetForSeed(424242, Faction.Gold, authoritativeSim: false, matchConfig: cfg4p);
+            gm.StartNewGame();
+
+            Assert.IsFalse(director.AreBridgesOpen);
+            Assert.IsNotNull(director.World.BridgesRoot);
+            Assert.IsFalse(director.World.BridgesRoot.gameObject.activeInHierarchy);
+            Assert.Greater(director.World.Bridges.Count, 0);
+
+            gm.SetMatchElapsedFromNetwork(GameConfig.BridgesOpenMatchSeconds);
+            director.SyncBridgesOpenFromMatchTime(false);
+
+            Assert.IsTrue(director.AreBridgesOpen);
+            Assert.IsTrue(director.World.BridgesRoot.gameObject.activeInHierarchy);
+            Assert.Greater(director.World.BridgesRoot.GetComponentsInChildren<MeshRenderer>(false).Length, 0);
+        }
     }
 }

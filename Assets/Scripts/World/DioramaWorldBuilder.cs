@@ -46,6 +46,7 @@ namespace SunnySettlers.World
         public readonly List<FertileFieldNode> FertileFields = new List<FertileFieldNode>();
         public readonly List<BridgeInfo> Bridges = new List<BridgeInfo>();
         public bool AreBridgesOpen { get; private set; }
+        public Transform BridgesRoot => _bridgesRoot;
         public TerrainPathWearSystem PathWear { get; private set; }
 
         // (x, z, radius, kind: 1=river, 2=cliff, 3=fertile_field)

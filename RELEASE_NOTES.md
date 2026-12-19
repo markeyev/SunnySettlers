@@ -1,5 +1,16 @@
 # Sunny Settlers — Release Notes
 
+## v0.39.2 (2026-12-19)
+
+### Client (v0.39.2)
+
+- **Fixed Invisible River Bridges in Online Multiplayer**:
+  - Fixed a bug where river bridges remained hidden on multiplayer clients (1v1, 2v2, and 3P/4P) after the 10-minute bridge-opening timer elapsed even while units crossed them. Clients now reveal bridge models, play the opening warhorn & notification, and unlock cross-river placement checks in sync with the match clock.
+
+### Server (v0.39.0 — unchanged)
+
+- No dedicated server changes required; online multiplayer servers remain on **v0.39.0** (compatible with Client **v0.39.2**).
+
 ## v0.39.1 (2026-12-19)
 
 ### Client (v0.39.1)
