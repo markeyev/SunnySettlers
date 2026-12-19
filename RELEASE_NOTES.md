@@ -1,5 +1,18 @@
 # Sunny Settlers — Release Notes
 
+## v0.39.1 (2026-12-19)
+
+### Client (v0.39.1)
+
+- **Expanded Peace & Combat Music Rotation**:
+  - Added **3 new soundtrack pieces** — *Meadow Dance* and *Evening Hearth* joining *Sunlit Village* in the Peace rotation (3 tracks total), plus *Iron March* joining *Skirmish* in the Combat rotation (2 tracks total).
+- **Shuffled Non-Repeating Playlists**:
+  - Updated audio playback to auto-discover and shuffle Peace and Combat playlists cleanly, preserving ambient nature pauses between Peace tracks and avoiding back-to-back repeats across reshuffles.
+
+### Server (v0.39.0 — unchanged)
+
+- No dedicated server changes required; online multiplayer servers remain on **v0.39.0** (compatible with Client **v0.39.1**).
+
 ## v0.39.0 (2026-12-18)
 
 ### Client (v0.39.0)

@@ -180,7 +180,10 @@ namespace SunnySettlers.Tests.EditMode
             string[] singleClips =
             {
                 "Audio/Music/MUS_Peace_SunlitVillage",
+                "Audio/Music/MUS_Peace_MeadowDance",
+                "Audio/Music/MUS_Peace_EveningHearth",
                 "Audio/Music/MUS_Combat_Skirmish",
+                "Audio/Music/MUS_Combat_IronMarch",
                 "Audio/Ambience/AMB_RiverFlow",
                 "Audio/Ambience/AMB_ForestWind",
                 "Audio/SFX/SFX_Hammer_0",

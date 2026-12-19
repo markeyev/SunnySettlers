@@ -40,6 +40,10 @@ namespace SunnySettlers.Audio
             (!_inPeaceSilenceGap && _peaceTrackIndex >= 0 && _peaceTrackIndex < _peacePlaylist.Count && _peacePlaylist[_peaceTrackIndex].Clip != null)
                 ? _peacePlaylist[_peaceTrackIndex].Clip.name
                 : "AmbienceGap";
+        public string CurrentCombatTrackName =>
+            (_combatTrackIndex >= 0 && _combatTrackIndex < _combatPlaylist.Count && _combatPlaylist[_combatTrackIndex] != null)
+                ? _combatPlaylist[_combatTrackIndex].name
+                : string.Empty;
         public float CurrentBattleAmbientVolume => _battleAmbientSource != null ? _battleAmbientSource.volume : 0f;
         public float CurrentRiverAmbientVolume => _riverAmbientSource != null ? _riverAmbientSource.volume : 0f;
         public float CurrentForestWindVolume => _forestWindSource != null ? _forestWindSource.volume : 0f;
@@ -70,6 +74,9 @@ namespace SunnySettlers.Audio
         private float _peaceSilenceGapTimer;
         private bool _peacePausedForCombat;
         private bool _peacePlaybackStarted;
+        private readonly List<AudioClip> _combatPlaylist = new List<AudioClip>();
+        private int _combatTrackIndex = -1;
+        private bool _combatPlaybackStarted;
         private bool _usingCustomRiverAmb;
         private bool _usingCustomWindAmb;
         private float _battleAmbientFade;
@@ -82,8 +89,6 @@ namespace SunnySettlers.Audio
 
         // Clips
         private AudioClip _clipMedievalMusic;
-        private AudioClip _clipPeaceVillage;
-        private AudioClip _clipCombatMusic;
         private AudioClip _clipRiverLoop;
         private AudioClip _clipWindLoop;
         private AudioClip _clipBattleLoop;
@@ -227,21 +232,36 @@ namespace SunnySettlers.Audio
 
             _clipMedievalMusic = Register(MedievalMusicSynthesizer.CreateMedievalPeaceTrack());
             // Imported Streaming clips are loaded from Resources and intentionally excluded from _allClips (GetData fails on Streaming).
-            _clipPeaceVillage = Resources.Load<AudioClip>("Audio/Music/MUS_Peace_SunlitVillage");
-            _clipCombatMusic = Resources.Load<AudioClip>("Audio/Music/MUS_Combat_Skirmish");
+            AudioClip[] musicClips = Resources.LoadAll<AudioClip>("Audio/Music");
+            System.Array.Sort(musicClips, (a, b) => System.StringComparer.Ordinal.Compare(a != null ? a.name : string.Empty, b != null ? b.name : string.Empty));
 
             _peacePlaylist.Clear();
-            if (_clipPeaceVillage != null)
+            _combatPlaylist.Clear();
+            for (int i = 0; i < musicClips.Length; i++)
             {
-                _peacePlaylist.Add(new PeaceTrackEntry
+                AudioClip clip = musicClips[i];
+                if (clip == null) continue;
+                if (clip.name.StartsWith("MUS_Peace_", System.StringComparison.OrdinalIgnoreCase))
                 {
-                    Clip = _clipPeaceVillage,
-                    BaseGain = 0.24f,
-                    PlayOnce = true,
-                    MaxPlayDuration = _clipPeaceVillage.length
-                });
+                    _peacePlaylist.Add(new PeaceTrackEntry
+                    {
+                        Clip = clip,
+                        BaseGain = 0.24f,
+                        PlayOnce = true,
+                        MaxPlayDuration = clip.length
+                    });
+                }
+                else if (clip.name.StartsWith("MUS_Combat_", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    _combatPlaylist.Add(clip);
+                }
             }
-            else if (_clipMedievalMusic != null)
+
+            if (_peacePlaylist.Count > 1)
+            {
+                ShuffleList(_peacePlaylist);
+            }
+            if (_peacePlaylist.Count == 0 && _clipMedievalMusic != null)
             {
                 _peacePlaylist.Add(new PeaceTrackEntry
                 {
@@ -251,6 +271,13 @@ namespace SunnySettlers.Audio
                     MaxPlayDuration = _clipMedievalMusic.length * 2f
                 });
             }
+
+            if (_combatPlaylist.Count > 1)
+            {
+                ShuffleList(_combatPlaylist);
+            }
+            _combatTrackIndex = -1;
+            _combatPlaybackStarted = false;
             AudioClip customRiver = Resources.Load<AudioClip>("Audio/Ambience/AMB_RiverFlow");
             AudioClip fallbackRiver = Register(ProceduralSfxSynthesizer.CreateRiverFlowLoop(5.0f));
             _usingCustomRiverAmb = customRiver != null;
@@ -407,7 +434,7 @@ namespace SunnySettlers.Audio
             }
             if (_combatMusicSource != null)
             {
-                float combatGain = (_clipCombatMusic == null || _combatMusicFade <= 0.005f)
+                float combatGain = (_combatPlaylist.Count == 0 || _combatMusicFade <= 0.005f)
                     ? 0f
                     : MusicVolume * 0.26f * duck * _combatMusicFade * _musicEndFade;
                 _combatMusicSource.volume = combatGain;
@@ -486,7 +513,23 @@ namespace SunnySettlers.Audio
                     _peaceSilenceGapTimer -= udt;
                     if (_peaceSilenceGapTimer <= 0f)
                     {
-                        StartPeaceTrack((_peaceTrackIndex + 1) % _peacePlaylist.Count);
+                        int nextIdx = _peaceTrackIndex + 1;
+                        if (nextIdx >= _peacePlaylist.Count)
+                        {
+                            if (_peacePlaylist.Count > 1)
+                            {
+                                AudioClip lastClip = _peacePlaylist[_peaceTrackIndex].Clip;
+                                ShuffleList(_peacePlaylist);
+                                if (_peacePlaylist[0].Clip == lastClip)
+                                {
+                                    PeaceTrackEntry tmp = _peacePlaylist[0];
+                                    _peacePlaylist[0] = _peacePlaylist[1];
+                                    _peacePlaylist[1] = tmp;
+                                }
+                            }
+                            nextIdx = 0;
+                        }
+                        StartPeaceTrack(nextIdx);
                     }
                 }
                 else if (!_peacePausedForCombat)
@@ -519,14 +562,15 @@ namespace SunnySettlers.Audio
             }
 
             // Dynamic combat music cue
-            if (inCombat && !endScreen && _clipCombatMusic != null)
+            if (inCombat && !endScreen && _combatPlaylist.Count > 0)
             {
-                if (_combatMusicSource != null && !_combatMusicSource.isPlaying)
+                if (_combatMusicSource != null && _combatMusicSource.isPlaying)
                 {
-                    _combatMusicSource.clip = _clipCombatMusic;
-                    _combatMusicSource.loop = true;
-                    _combatMusicSource.time = 0f;
-                    _combatMusicSource.Play();
+                    _combatPlaybackStarted = true;
+                }
+                if (_combatMusicSource != null && !_combatMusicSource.isPlaying && (!_combatPlaybackStarted || Application.isFocused))
+                {
+                    StartNextCombatTrack();
                 }
                 _combatMusicFade = Mathf.MoveTowards(_combatMusicFade, 1f, udt / 0.85f);
             }
@@ -537,6 +581,7 @@ namespace SunnySettlers.Audio
                 {
                     _combatMusicSource.Stop();
                     _combatMusicFade = 0f;
+                    _combatPlaybackStarted = false;
                 }
             }
 
@@ -627,6 +672,47 @@ namespace SunnySettlers.Audio
             _peaceSilenceGapTimer = Random.Range(PeaceSilenceGapMinSec, PeaceSilenceGapMaxSec);
             _peaceTrackFade = 0f;
             _peacePlaybackStarted = false;
+        }
+
+        private void StartNextCombatTrack()
+        {
+            if (_combatMusicSource == null || _combatPlaylist.Count == 0)
+            {
+                return;
+            }
+            int nextIdx = _combatTrackIndex + 1;
+            if (nextIdx >= _combatPlaylist.Count)
+            {
+                if (_combatPlaylist.Count > 1 && _combatTrackIndex >= 0 && _combatTrackIndex < _combatPlaylist.Count)
+                {
+                    AudioClip lastClip = _combatPlaylist[_combatTrackIndex];
+                    ShuffleList(_combatPlaylist);
+                    if (_combatPlaylist[0] == lastClip)
+                    {
+                        AudioClip tmp = _combatPlaylist[0];
+                        _combatPlaylist[0] = _combatPlaylist[1];
+                        _combatPlaylist[1] = tmp;
+                    }
+                }
+                nextIdx = 0;
+            }
+            _combatTrackIndex = nextIdx;
+            _combatMusicSource.clip = _combatPlaylist[_combatTrackIndex];
+            _combatMusicSource.loop = (_combatPlaylist.Count == 1);
+            _combatMusicSource.time = 0f;
+            _combatPlaybackStarted = false;
+            _combatMusicSource.Play();
+        }
+
+        private static void ShuffleList<T>(List<T> list)
+        {
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                T tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+            }
         }
 
         private Vector3 GetCameraFocusPoint()
